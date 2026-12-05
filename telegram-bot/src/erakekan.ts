@@ -100,8 +100,8 @@ function parseStatus(raw: unknown): WorkStatus {
   ) {
     return value;
   }
-  // Legacy rows without status stay available on point until re-managed.
-  return 'open';
+  // Legacy rows without status are selectable in info-bot until assigned.
+  return 'listed';
 }
 
 function parsePhoto(raw: unknown): WorkPhoto | null {

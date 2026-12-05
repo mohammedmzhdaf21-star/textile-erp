@@ -110,30 +110,31 @@ export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
   return { inline_keyboard: rows };
 }
 
+/** One inline button per task for multi-select assign. */
 export function controlAssignWorksInlineKeyboard(
   branch: Branch,
   listedWorks: WorkItem[],
   selectedIds: string[]
 ) {
   const selected = new Set(selectedIds);
-  const rows = listedWorks.map((work) => {
-    const mark = selected.has(work.id) ? '✅ ' : '⬜ ';
+  const rows = listedWorks.map((work, index) => {
+    const mark = selected.has(work.id) ? '✅' : '⬜️';
     return [
       {
-        text: truncateButtonText(`${mark}${work.title}`),
+        text: truncateButtonText(`${mark} ${index + 1}. ${work.title}`),
         callback_data: CONTROL_CB.toggle(branch.id, work.id),
       },
     ];
   });
   rows.push([
     {
-      text: `ناردنی هەڵبژێردراوەکان (${selectedIds.length})`,
+      text: truncateButtonText(`📤 ناردنی هەڵبژێردراوەکان (${selectedIds.length})`),
       callback_data: CONTROL_CB.assignSelected(branch.id),
     },
   ]);
   rows.push([
     {
-      text: 'ناردنی هەموو ئەم لقە',
+      text: truncateButtonText(`📤 ناردنی هەموو (${listedWorks.length})`),
       callback_data: CONTROL_CB.assignAll(branch.id),
     },
   ]);

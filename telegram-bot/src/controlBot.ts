@@ -378,12 +378,17 @@ export class ControlTelegramBot {
   }
 
   private async startAssignFlow(chatId: number, userId: number) {
+    // Touch store so legacy open→listed migration can run before we list.
     const listed = listListedWorks();
     if (listed.length === 0) {
       clearControlSession(userId);
       await this.api.sendMessage(
         chatId,
-        'هیچ ئەرکێکی نەنێردراو نییە.\nسەرەتا ئەرک زیاد بکە، پاشان دووبارە «ناردن بۆ پۆینت».',
+        [
+          'هیچ ئەرکێکی نەنێردراو نییە بۆ هەڵبژاردن.',
+          'سەرەتا لە «زیادکردنی ئەرک» ئەرک زیاد بکە،',
+          'پاشان دووبارە «ناردن بۆ پۆینت» — هەر ئەرکێک وەک دوگمە دەردەکەوێت.',
+        ].join('\n'),
         { reply_markup: controlErakekanKeyboard() }
       );
       return;
@@ -393,6 +398,7 @@ export class ControlTelegramBot {
       branch.works.some((work) => work.status === 'listed')
     );
 
+    // One branch with pending tasks → show each task as a button immediately.
     if (branches.length === 1) {
       await this.openAssignPicker(chatId, userId, branches[0]!.id);
       return;
@@ -401,7 +407,7 @@ export class ControlTelegramBot {
     setControlSession(userId, { kind: 'await_assign_branch' });
     await this.api.sendMessage(
       chatId,
-      'لقێک هەڵبژێرە بۆ ناردنی چەند ئەرک بۆ پۆینت:',
+      'لقێک هەڵبژێرە — پاشان ئەرکەکان وەک دوگمە دەردەکەون بۆ هەڵبژاردن:',
       { reply_markup: controlAssignBranchesInlineKeyboard(branches) }
     );
   }
@@ -439,14 +445,20 @@ export class ControlTelegramBot {
     });
 
     const text = [
-      `ناردن بۆ پۆینت — لقی "${branch.name}"`,
-      'ئەرکەکان دابگرە بۆ هەڵبژاردن (✅)، پاشان «ناردنی هەڵبژێردراوەکان».',
-      'یان «ناردنی هەموو ئەم لقە».',
+      `هەڵبژاردنی ئەرک — لقی "${branch.name}"`,
+      `${listed.length} ئەرک — هەر دانەیەک دوگمەیەکە.`,
+      'دابگرە بۆ هەڵبژاردن (✅)، دووبارە دابگرە بۆ لابردن.',
+      'پاشان «ناردنی هەڵبژێردراوەکان» یان «ناردنی هەموو».',
     ].join('\n');
     const markup = controlAssignWorksInlineKeyboard(branch, listed, selected);
 
     if (messageId != null) {
-      await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      try {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        // Telegram rejects "message is not modified" on no-op edits.
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
     } else {
       await this.api.sendMessage(chatId, text, { reply_markup: markup });
     }
@@ -461,15 +473,25 @@ export class ControlTelegramBot {
     const parsed = parseControlCallback(data);
 
     const access = ensureControlOwner(user.id, user.username);
-    try {
-      await this.api.answerCallbackQuery(query.id, access.allowed ? undefined : 'دەسەڵات نییە');
-    } catch {
-      // ignore
+    const answer = async (text?: string) => {
+      try {
+        await this.api.answerCallbackQuery(query.id, text);
+      } catch {
+        // ignore stale callbacks
+      }
+    };
+
+    if (!access.allowed) {
+      await answer('دەسەڵات نییە');
+      return;
+    }
+    if (!parsed || chatId == null || messageId == null) {
+      await answer();
+      return;
     }
 
-    if (!access.allowed || !parsed || chatId == null || messageId == null) return;
-
     if (parsed.kind === 'cancel') {
+      await answer();
       clearControlSession(user.id);
       await this.api.editMessageText(chatId, messageId, 'ناردن هەڵوەشایەوە.');
       await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
@@ -479,11 +501,13 @@ export class ControlTelegramBot {
     }
 
     if (parsed.kind === 'assign_branches') {
+      await answer();
       await this.startAssignFlow(chatId, user.id);
       return;
     }
 
     if (parsed.kind === 'assign_branch') {
+      await answer();
       await this.openAssignPicker(chatId, user.id, parsed.branchId, messageId);
       return;
     }
@@ -495,6 +519,7 @@ export class ControlTelegramBot {
           ? [...session.selected]
           : [];
       const index = selected.indexOf(parsed.workId);
+      const nowSelected = index < 0;
       if (index >= 0) selected.splice(index, 1);
       else selected.push(parsed.workId);
 
@@ -503,11 +528,13 @@ export class ControlTelegramBot {
         branchId: parsed.branchId,
         selected,
       });
+      await answer(nowSelected ? 'هەڵبژێردرا ✅' : 'لابرا');
       await this.openAssignPicker(chatId, user.id, parsed.branchId, messageId);
       return;
     }
 
     if (parsed.kind === 'assign_selected') {
+      await answer();
       const session = getControlSession(user.id);
       const selected =
         session.kind === 'assign_pick' && session.branchId === parsed.branchId
@@ -541,6 +568,7 @@ export class ControlTelegramBot {
     }
 
     if (parsed.kind === 'assign_all') {
+      await answer();
       try {
         const result = assignAllListedInBranch(parsed.branchId);
         clearControlSession(user.id);

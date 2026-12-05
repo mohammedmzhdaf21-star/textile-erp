@@ -46,6 +46,37 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('demotes legacy open works without assignedAt into listed selectable tasks', async () => {
+    await withCleanStore((erakekan) => {
+      const storePath = erakekan.getErakekanPath();
+      fs.mkdirSync(storePath.replace(/erakekan\.json$/, ''), { recursive: true });
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          branches: [
+            {
+              id: 'b1',
+              name: 'C',
+              createdAt: new Date().toISOString(),
+              works: [
+                {
+                  id: 'w1',
+                  title: 'کار کۆن',
+                  note: '',
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            },
+          ],
+        })
+      );
+
+      assert.equal(erakekan.listListedWorks().length, 1);
+      assert.equal(erakekan.listOpenWorks().length, 0);
+      assert.equal(erakekan.findBranch('C')?.works[0]?.status, 'listed');
+    });
+  });
+
   it('assigns multiple listed works for a branch to the point bot', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('C');
