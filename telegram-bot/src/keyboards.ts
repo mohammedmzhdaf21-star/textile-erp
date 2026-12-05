@@ -1,5 +1,9 @@
 export const BTN = {
   erakekan: 'ئەرکەکان',
+  branches: 'لقەکان',
+  addBranch: 'زیادکردنی لق',
+  listBranches: 'لیستی لقەکان',
+  removeBranch: 'سڕینەوەی لق',
   addType: 'زیادکردنی جۆر',
   addWork: 'زیادکردنی ئەرک',
   list: 'لیستی ئەرکەکان',
@@ -11,7 +15,14 @@ export const BTN = {
 
 export function controlHomeKeyboard() {
   return {
-    keyboard: [[BTN.erakekan], [BTN.help]],
+    keyboard: [[BTN.branches, BTN.erakekan], [BTN.help]],
+    resize_keyboard: true,
+  };
+}
+
+export function controlBranchesKeyboard() {
+  return {
+    keyboard: [[BTN.addBranch, BTN.listBranches], [BTN.removeBranch], [BTN.back]],
     resize_keyboard: true,
   };
 }
@@ -30,7 +41,7 @@ export function controlErakekanKeyboard() {
 
 export function pointHomeKeyboard() {
   return {
-    keyboard: [[BTN.erakekan], [BTN.help]],
+    keyboard: [[BTN.branches, BTN.erakekan], [BTN.help]],
     resize_keyboard: true,
   };
 }

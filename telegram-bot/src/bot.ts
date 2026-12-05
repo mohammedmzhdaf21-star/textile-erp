@@ -1,5 +1,5 @@
 import { TelegramApi } from './api.js';
-import { formatErakekanSection } from './erakekan.js';
+import { formatBranchesSection, formatErakekanSection } from './erakekan.js';
 import { BTN, pointHomeKeyboard } from './keyboards.js';
 import {
   LINK_PAYLOAD,
@@ -41,7 +41,7 @@ export class StandaloneTelegramBot {
           `ئەم گرووپە بە @${this.profile.username} بەسترا.`,
           `ناو: ${linked.title}`,
           '',
-          'بەشی ئەرکەکان بەردەستە — دوگمەی ئەرکەکان دابگرە یان /erakekan بنێرە.',
+          'بەشەکان: لقەکان و ئەرکەکان',
         ].join('\n'),
         { reply_markup: pointHomeKeyboard() }
       );
@@ -64,8 +64,17 @@ export class StandaloneTelegramBot {
     const chatId = message.chat.id;
     const parsed = extractCommandPayload(text, this.profile.username);
 
+    if (text === BTN.branches || parsed?.command === 'branches') {
+      await this.api.sendMessage(chatId, formatBranchesSection(), {
+        reply_markup: pointHomeKeyboard(),
+      });
+      return;
+    }
+
     if (text === BTN.erakekan || parsed?.command === 'erakekan' || parsed?.command === 'tasks') {
-      await this.api.sendMessage(chatId, formatErakekanSection(), {
+      // Optional: /erakekan BranchName filters one branch
+      const branchFilter = parsed?.payload || undefined;
+      await this.api.sendMessage(chatId, formatErakekanSection(undefined, branchFilter), {
         reply_markup: pointHomeKeyboard(),
       });
       return;

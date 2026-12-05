@@ -21,14 +21,14 @@ export function extractCommandPayload(
     .trim()
     .match(
       new RegExp(
-        `^/(start|link|status|unlink|help|features|erakekan|tasks)(?:@${username})?(?:\\s+(\\S+))?$`,
+        `^/(start|link|status|unlink|help|features|erakekan|tasks|branches)(?:@${username})?(?:\\s+(.+))?$`,
         'i'
       )
     );
   if (!match) return null;
   return {
     command: match[1]!.toLowerCase(),
-    payload: match[2] ? match[2].toLowerCase() : null,
+    payload: match[2] ? match[2].trim() : null,
   };
 }
 
@@ -49,15 +49,18 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
 
   return [
     `بۆتی پۆینت @${botUsername}`,
-    'بەشی سەرەکی: ئەرکەکان',
+    'بەشەکان: لقەکان و ئەرکەکان',
     '',
-    'دوگمەی «ئەرکەکان» دابگرە یان /erakekan بنێرە بۆ بینینی جۆر و ئەرکە تایبەتەکان.',
-    'جۆر و ئەرک لە بۆتی زانیاری زیاد دەکرێن.',
+    '• لقەکان — لیستی لقەکان',
+    '• ئەرکەکان — جۆر و ئەرکەکان بەپێی لق',
+    '• /erakekan ناوی‌لق — تەنها یەک لق',
+    '',
+    'لق، جۆر، و ئەرک لە بۆتی زانیاری زیاد دەکرێن.',
     '',
     'بەستنی گرووپ:',
     url,
     '',
-    'فەرمانەکان: /erakekan /status /link /unlink /help',
+    'فەرمانەکان: /branches /erakekan /status /link /unlink /help',
     linkedLine,
   ].join('\n');
 }
