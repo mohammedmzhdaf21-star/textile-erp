@@ -62,7 +62,7 @@ async function main() {
   console.log(`Create / link a group: ${startGroupUrl}`);
   console.log(`Linked-group store: ${getStorePath()}`);
   console.log(
-    `ئەرکەکان store: ${getErakekanPath()} (${stats.branches} branches, ${stats.types} types, ${stats.works} works)`
+    `ئەرکەکان store: ${getErakekanPath()} (${stats.branches} branches, ${stats.works} works)`
   );
   if (linked) {
     console.log(`Already linked: ${linked.title} (${linked.chatId})`);
@@ -93,7 +93,7 @@ async function main() {
     );
 
     console.log(`Control bot: @${controlMe.username}`);
-    console.log(`Open @${controlMe.username}: tap لقەکان then ئەرکەکان to add branch → type → work.`);
+    console.log(`Open @${controlMe.username}: tap لقەکان then ئەرکەکان to add branch → work.`);
     pollers.push(pollBot('control', controlApi, (update) => controlBot.handleUpdate(update)));
   } else {
     console.log('Control bot: not configured yet (set TELEGRAM_CONTROL_BOT_TOKEN in .env).');

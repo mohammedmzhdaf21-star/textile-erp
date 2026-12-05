@@ -10,17 +10,10 @@ export type WorkItem = {
   createdAt: string;
 };
 
-export type WorkType = {
-  id: string;
-  name: string;
-  works: WorkItem[];
-  createdAt: string;
-};
-
 export type Branch = {
   id: string;
   name: string;
-  types: WorkType[];
+  works: WorkItem[];
   createdAt: string;
 };
 
@@ -59,17 +52,38 @@ function parseWorks(raw: unknown): WorkItem[] {
     .filter((work) => work.title.length > 0);
 }
 
-function parseTypes(raw: unknown): WorkType[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((entry): entry is WorkType => Boolean(entry && typeof entry === 'object'))
-    .map((entry) => ({
-      id: String(entry.id || newId()),
-      name: normalizeName(String(entry.name || '')),
-      createdAt: String(entry.createdAt || new Date().toISOString()),
-      works: parseWorks(entry.works),
-    }))
-    .filter((entry) => entry.name.length > 0);
+/** Flatten legacy branch.types[].works into branch.works */
+function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
+  if (Array.isArray(entry.works)) {
+    return parseWorks(entry.works);
+  }
+
+  if (!Array.isArray(entry.types)) return [];
+
+  const works: WorkItem[] = [];
+  for (const type of entry.types) {
+    if (!type || typeof type !== 'object') continue;
+    const typed = type as Record<string, unknown>;
+    const typeName = normalizeName(String(typed.name || ''));
+    for (const work of parseWorks(typed.works)) {
+      works.push({
+        ...work,
+        // Keep title; if duplicate titles across types, prefix once during migration.
+        title: work.title,
+        note: work.note || (typeName ? `جۆر: ${typeName}` : ''),
+      });
+    }
+    // Legacy type with no works becomes a work named after the type.
+    if (parseWorks(typed.works).length === 0 && typeName) {
+      works.push({
+        id: String(typed.id || newId()),
+        title: typeName,
+        note: '',
+        createdAt: String(typed.createdAt || new Date().toISOString()),
+      });
+    }
+  }
+  return works;
 }
 
 function readStore(): ErakekanStore {
@@ -77,16 +91,16 @@ function readStore(): ErakekanStore {
     if (!fs.existsSync(storePath)) return { branches: [] };
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Record<string, unknown>;
 
-    // Migrate legacy { types: [...] } into one default branch.
+    // Legacy { types: [...] } → one default branch with flattened works.
     if (!Array.isArray(parsed.branches) && Array.isArray(parsed.types)) {
-      const legacyTypes = parseTypes(parsed.types);
-      if (legacyTypes.length === 0) return { branches: [] };
+      const works = migrateBranchWorks({ types: parsed.types });
+      if (works.length === 0) return { branches: [] };
       return {
         branches: [
           {
             id: newId(),
             name: 'گشتی',
-            types: legacyTypes,
+            works,
             createdAt: new Date().toISOString(),
           },
         ],
@@ -97,12 +111,12 @@ function readStore(): ErakekanStore {
 
     return {
       branches: parsed.branches
-        .filter((entry): entry is Branch => Boolean(entry && typeof entry === 'object'))
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
         .map((entry) => ({
           id: String(entry.id || newId()),
           name: normalizeName(String(entry.name || '')),
           createdAt: String(entry.createdAt || new Date().toISOString()),
-          types: parseTypes(entry.types),
+          works: migrateBranchWorks(entry),
         }))
         .filter((entry) => entry.name.length > 0),
     };
@@ -148,7 +162,7 @@ export function addBranch(name: string): Branch {
   const branch: Branch = {
     id: newId(),
     name: cleaned,
-    types: [],
+    works: [],
     createdAt: new Date().toISOString(),
   };
   store.branches.push(branch);
@@ -165,78 +179,20 @@ export function removeBranch(nameOrId: string): Branch {
   return removed!;
 }
 
-export function listWorkTypes(branchNameOrId?: string): WorkType[] {
-  if (!branchNameOrId) {
-    return listBranches().flatMap((branch) =>
-      branch.types.map((type) => ({ ...type, name: `${branch.name} / ${type.name}` }))
-    );
-  }
-  const branch = findBranch(branchNameOrId);
-  if (!branch) return [];
-  return branch.types.slice().sort((a, b) => a.name.localeCompare(b.name, 'ckb'));
-}
-
-export function addWorkType(branchNameOrId: string, name: string): { branch: Branch; type: WorkType } {
-  const cleaned = normalizeName(name);
-  if (!cleaned) throw new Error('ناوی جۆر پێویستە');
-  const store = readStore();
-  const index = findBranchIndex(store, branchNameOrId);
-  if (index < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە. سەرەتا لق زیاد بکە.`);
-  const branch = store.branches[index]!;
-  if (branch.types.some((type) => type.name.toLowerCase() === cleaned.toLowerCase())) {
-    throw new Error(`جۆری "${cleaned}" لە لقی "${branch.name}" پێشتر هەیە`);
-  }
-  const type: WorkType = {
-    id: newId(),
-    name: cleaned,
-    works: [],
-    createdAt: new Date().toISOString(),
-  };
-  branch.types.push(type);
-  writeStore(store);
-  return { branch, type };
-}
-
-export function removeWorkType(
-  branchNameOrId: string,
-  typeNameOrId: string
-): { branch: Branch; type: WorkType } {
-  const store = readStore();
-  const branchIndex = findBranchIndex(store, branchNameOrId);
-  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
-  const branch = store.branches[branchIndex]!;
-  const typeIndex = branch.types.findIndex(
-    (type) =>
-      type.id === typeNameOrId ||
-      type.name.toLowerCase() === normalizeName(typeNameOrId).toLowerCase()
-  );
-  if (typeIndex < 0) throw new Error(`جۆری "${typeNameOrId}" نەدۆزرایەوە`);
-  const [type] = branch.types.splice(typeIndex, 1);
-  writeStore(store);
-  return { branch, type: type! };
-}
-
 export function addWork(
   branchNameOrId: string,
-  typeNameOrId: string,
   title: string,
   note = ''
-): { branch: Branch; type: WorkType; work: WorkItem } {
+): { branch: Branch; work: WorkItem } {
   const cleanedTitle = normalizeName(title);
   if (!cleanedTitle) throw new Error('ناوی ئەرک پێویستە');
   const store = readStore();
   const branchIndex = findBranchIndex(store, branchNameOrId);
-  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
+  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە. سەرەتا لق زیاد بکە.`);
   const branch = store.branches[branchIndex]!;
-  const type = branch.types.find(
-    (entry) =>
-      entry.id === typeNameOrId ||
-      entry.name.toLowerCase() === normalizeName(typeNameOrId).toLowerCase()
-  );
-  if (!type) throw new Error(`جۆری "${typeNameOrId}" لەم لقەدا نەدۆزرایەوە`);
 
-  if (type.works.some((work) => work.title.toLowerCase() === cleanedTitle.toLowerCase())) {
-    throw new Error(`ئەرکی "${cleanedTitle}" لەم جۆرەدا پێشتر هەیە`);
+  if (branch.works.some((work) => work.title.toLowerCase() === cleanedTitle.toLowerCase())) {
+    throw new Error(`ئەرکی "${cleanedTitle}" لەم لقەدا پێشتر هەیە`);
   }
 
   const work: WorkItem = {
@@ -245,36 +201,29 @@ export function addWork(
     note: note.trim(),
     createdAt: new Date().toISOString(),
   };
-  type.works.push(work);
+  branch.works.push(work);
   writeStore(store);
-  return { branch, type, work };
+  return { branch, work };
 }
 
 export function removeWork(
   branchNameOrId: string,
-  typeNameOrId: string,
   workTitleOrId: string
-): { branch: Branch; type: WorkType; work: WorkItem } {
+): { branch: Branch; work: WorkItem } {
   const store = readStore();
   const branchIndex = findBranchIndex(store, branchNameOrId);
   if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
   const branch = store.branches[branchIndex]!;
-  const type = branch.types.find(
-    (entry) =>
-      entry.id === typeNameOrId ||
-      entry.name.toLowerCase() === normalizeName(typeNameOrId).toLowerCase()
-  );
-  if (!type) throw new Error(`جۆری "${typeNameOrId}" نەدۆزرایەوە`);
 
-  const index = type.works.findIndex(
+  const index = branch.works.findIndex(
     (work) =>
       work.id === workTitleOrId ||
       work.title.toLowerCase() === normalizeName(workTitleOrId).toLowerCase()
   );
   if (index < 0) throw new Error(`ئەرکی "${workTitleOrId}" نەدۆزرایەوە`);
-  const [work] = type.works.splice(index, 1);
+  const [work] = branch.works.splice(index, 1);
   writeStore(store);
-  return { branch, type, work: work! };
+  return { branch, work: work! };
 }
 
 export function formatBranchesSection(branches: Branch[] = listBranches()): string {
@@ -285,9 +234,7 @@ export function formatBranchesSection(branches: Branch[] = listBranches()): stri
     'لقەکان',
     '',
     ...branches.map((branch, index) => {
-      const typeCount = branch.types.length;
-      const workCount = branch.types.reduce((sum, type) => sum + type.works.length, 0);
-      return `${index + 1}) ${branch.name} — ${typeCount} جۆر، ${workCount} ئەرک`;
+      return `${index + 1}) ${branch.name} — ${branch.works.length} ئەرک`;
     }),
   ].join('\n');
 }
@@ -307,30 +254,21 @@ export function formatErakekanSection(
   if (scoped.length === 0) {
     return branchFilter
       ? `هیچ ئەرکێک بۆ لقی "${branchFilter}" نییە.`
-      : 'بەشی ئەرکەکان بەتاڵە.\nسەرەتا لق زیاد بکە، پاشان جۆر و ئەرک لەژێر ئەو لقە.';
+      : 'بەشی ئەرکەکان بەتاڵە.\nسەرەتا لق زیاد بکە، پاشان ئەرک لەژێر ئەو لقە.';
   }
 
   const blocks = scoped.map((branch) => {
     const header = `لق: ${branch.name}`;
-    if (branch.types.length === 0) {
-      return `${header}\n   • هێشتا جۆر/ئەرک نییە`;
+    if (branch.works.length === 0) {
+      return `${header}\n   • هێشتا ئەرک نییە`;
     }
-    const types = branch.types
-      .map((type, typeIndex) => {
-        const typeHeader = `   ${typeIndex + 1}) ${type.name}`;
-        if (type.works.length === 0) {
-          return `${typeHeader}\n      • هێشتا ئەرکێکی تایبەت نییە`;
-        }
-        const works = type.works
-          .map((work, workIndex) => {
-            const note = work.note ? ` — ${work.note}` : '';
-            return `      ${workIndex + 1}. ${work.title}${note}`;
-          })
-          .join('\n');
-        return `${typeHeader}\n${works}`;
+    const works = branch.works
+      .map((work, workIndex) => {
+        const note = work.note ? ` — ${work.note}` : '';
+        return `   ${workIndex + 1}. ${work.title}${note}`;
       })
       .join('\n');
-    return `${header}\n${types}`;
+    return `${header}\n${works}`;
   });
 
   return `ئەرکەکان\n\n${blocks.join('\n\n')}`;
@@ -339,10 +277,6 @@ export function formatErakekanSection(
 export function countStats(branches: Branch[] = listBranches()) {
   return {
     branches: branches.length,
-    types: branches.reduce((sum, branch) => sum + branch.types.length, 0),
-    works: branches.reduce(
-      (sum, branch) => sum + branch.types.reduce((inner, type) => inner + type.works.length, 0),
-      0
-    ),
+    works: branches.reduce((sum, branch) => sum + branch.works.length, 0),
   };
 }

@@ -19,53 +19,66 @@ async function withCleanStore(run: (mod: typeof import('../src/erakekan.js')) =>
 }
 
 describe('ئەرکەکان + لقەکان store', () => {
-  it('nests work types and works under a branch', async () => {
+  it('stores works directly under a branch without types', async () => {
     await withCleanStore((erakekan) => {
       const branch = erakekan.addBranch('A');
       assert.equal(branch.name, 'A');
 
-      const typed = erakekan.addWorkType('A', 'بڕین');
-      assert.equal(typed.branch.name, 'A');
-      assert.equal(typed.type.name, 'بڕین');
-
-      const added = erakekan.addWork('A', 'بڕین', 'بڕینی قوماش A');
+      const added = erakekan.addWork('A', 'بڕینی قوماش A');
       assert.equal(added.work.title, 'بڕینی قوماش A');
+      assert.equal(added.branch.works.length, 1);
 
       const all = erakekan.formatErakekanSection();
       assert.match(all, /لق: A/);
-      assert.match(all, /بڕین/);
       assert.match(all, /بڕینی قوماش A/);
-
-      const filtered = erakekan.formatErakekanSection(undefined, 'A');
-      assert.match(filtered, /لق: A/);
+      assert.doesNotMatch(all, /جۆر/);
 
       const stats = erakekan.countStats();
       assert.equal(stats.branches, 1);
-      assert.equal(stats.types, 1);
       assert.equal(stats.works, 1);
 
-      erakekan.removeWork('A', 'بڕین', 'بڕینی قوماش A');
-      erakekan.removeWorkType('A', 'بڕین');
+      erakekan.removeWork('A', 'بڕینی قوماش A');
       erakekan.removeBranch('A');
       assert.equal(erakekan.listBranches().length, 0);
     });
   });
 
-  it('migrates legacy top-level types into branch گشتی', async () => {
+  it('flattens legacy types into branch works', async () => {
     await withCleanStore((erakekan) => {
       const storePath = erakekan.getErakekanPath();
       fs.mkdirSync(storePath.replace(/erakekan\.json$/, ''), { recursive: true });
       fs.writeFileSync(
         storePath,
         JSON.stringify({
-          types: [{ id: '1', name: 'فرۆشتن', works: [], createdAt: new Date().toISOString() }],
+          branches: [
+            {
+              id: 'b1',
+              name: 'B',
+              createdAt: new Date().toISOString(),
+              types: [
+                {
+                  id: 't1',
+                  name: 'بڕین',
+                  createdAt: new Date().toISOString(),
+                  works: [
+                    {
+                      id: 'w1',
+                      title: 'کار ١',
+                      note: '',
+                      createdAt: new Date().toISOString(),
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
         })
       );
 
-      const branches = erakekan.listBranches();
-      assert.equal(branches.length, 1);
-      assert.equal(branches[0]?.name, 'گشتی');
-      assert.equal(branches[0]?.types[0]?.name, 'فرۆشتن');
+      const branch = erakekan.findBranch('B');
+      assert.ok(branch);
+      assert.equal(branch?.works.length, 1);
+      assert.equal(branch?.works[0]?.title, 'کار ١');
     });
   });
 });

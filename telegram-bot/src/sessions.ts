@@ -2,16 +2,10 @@ export type ControlSession =
   | { kind: 'idle' }
   | { kind: 'await_branch_name' }
   | { kind: 'await_remove_branch_name' }
-  | { kind: 'await_type_branch' }
-  | { kind: 'await_type_name'; branchName: string }
   | { kind: 'await_work_branch' }
-  | { kind: 'await_work_type'; branchName: string }
-  | { kind: 'await_work_title'; branchName: string; typeName: string }
-  | { kind: 'await_remove_type_branch' }
-  | { kind: 'await_remove_type_name'; branchName: string }
+  | { kind: 'await_work_title'; branchName: string }
   | { kind: 'await_remove_work_branch' }
-  | { kind: 'await_remove_work_type'; branchName: string }
-  | { kind: 'await_remove_work_title'; branchName: string; typeName: string };
+  | { kind: 'await_remove_work_title'; branchName: string };
 
 const sessions = new Map<string, ControlSession>();
 
