@@ -28,12 +28,13 @@ import type { BotProfile, TelegramUpdate } from './types.js';
 function controlHelp(controlUsername: string, mainUsername: string | null): string {
   return [
     `بۆتی زانیاری @${controlUsername}`,
-    'هەر ئەرکێک لەژێر لقی دیاریکراو دادەنرێت.',
+    'هەر ئەرکێک لەژێر لقی دیاریکراو دادەنرێت و خۆکارانە بۆ بۆتی پۆینت دەنێردرێت.',
     mainUsername ? `بۆتی پۆینت: @${mainUsername}` : 'بۆتی پۆینت: دانەنراوە',
     '',
     `1) ${BTN.branches} — زیادکردن/سڕینەوەی لق`,
-    `2) ${BTN.erakekan} — زیادکردنی ئەرک لەژێر لق`,
+    `2) ${BTN.erakekan} — زیادکردنی ئەرک (دەرکەوێت لە پۆینت بۆ وەرگرتن)`,
     '',
+    'لە پۆینت: وەرگرتن → وێنەی پێش → پشکنینی تەواو → وێنەی دوای',
     'ڕێگا: لق → ئەرک',
   ].join('\n');
 }
@@ -102,6 +103,9 @@ export class ControlTelegramBot {
           linked ? `گرووپی بەستراو: ${linked.title}` : 'گرووپی بەستراو: نییە',
           `لقەکان: ${stats.branches}`,
           `ئەرکەکان: ${stats.works}`,
+          `کراوە بۆ پۆینت: ${stats.open}`,
+          `چالاک: ${stats.active}`,
+          `تەواوکراو: ${stats.completed}`,
         ].join('\n'),
         { reply_markup: controlHomeKeyboard() }
       );
@@ -278,7 +282,13 @@ export class ControlTelegramBot {
         });
         await this.api.sendMessage(
           chatId,
-          `✅ ئەرک زیاد کرا\nلق: ${result.branch.name}\nئەرک: ${result.work.title}\n\nئەرکی داهاتوو بنووسە، یان «گەڕانەوە» دابگرە.`,
+          [
+            '✅ ئەرک زیاد کرا و نێردرا بۆ بۆتی پۆینت',
+            `لق: ${result.branch.name}`,
+            `ئەرک: ${result.work.title}`,
+            '',
+            'ئەرکی داهاتوو بنووسە، یان «گەڕانەوە» دابگرە.',
+          ].join('\n'),
           { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {

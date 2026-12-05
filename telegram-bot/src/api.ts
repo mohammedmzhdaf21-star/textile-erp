@@ -96,4 +96,29 @@ export class TelegramApi {
       ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
     });
   }
+
+  getFile(fileId: string) {
+    return this.call<{ file_id: string; file_unique_id: string; file_path?: string; file_size?: number }>(
+      'getFile',
+      { file_id: fileId }
+    );
+  }
+
+  async downloadFile(filePath: string): Promise<Buffer> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch(
+        `https://api.telegram.org/file/bot${this.token}/${filePath}`,
+        { signal: controller.signal }
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to download Telegram file (${response.status})`);
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      return Buffer.from(arrayBuffer);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 }

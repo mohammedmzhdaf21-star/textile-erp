@@ -3,11 +3,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** open → taken → before → done_checked → completed */
+export type WorkStatus = 'open' | 'taken' | 'before' | 'done_checked' | 'completed';
+
+export type WorkPhoto = {
+  fileId: string;
+  localPath: string;
+  uploadedAt: string;
+};
+
+export type WorkTaker = {
+  userId: number;
+  username: string | null;
+  name: string;
+};
+
 export type WorkItem = {
   id: string;
   title: string;
   note: string;
   createdAt: string;
+  /** Listed in info bot and available on point bot when `open`. */
+  status: WorkStatus;
+  assignedAt: string;
+  takenBy: WorkTaker | null;
+  takenAt: string | null;
+  beforePhoto: WorkPhoto | null;
+  doneCheckedAt: string | null;
+  afterPhoto: WorkPhoto | null;
+  completedAt: string | null;
 };
 
 export type Branch = {
@@ -24,11 +48,28 @@ type ErakekanStore = {
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(rootDir, 'data');
 const storePath = path.join(dataDir, 'erakekan.json');
+const photosDir = path.join(dataDir, 'photos');
+
+const STATUS_LABEL: Record<WorkStatus, string> = {
+  open: 'کراوە (پۆینت)',
+  taken: 'گیراوە — وێنەی پێش',
+  before: 'وێنەی پێش — چاوەڕوانی تەواو',
+  done_checked: 'تەواو — وێنەی دوای',
+  completed: 'تەواوکرا',
+};
 
 function ensureDataDir() {
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true });
   }
+}
+
+export function ensurePhotosDir() {
+  ensureDataDir();
+  if (!fs.existsSync(photosDir)) {
+    fs.mkdirSync(photosDir, { recursive: true });
+  }
+  return photosDir;
 }
 
 function newId() {
@@ -39,17 +80,71 @@ function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
 }
 
+function parseStatus(raw: unknown): WorkStatus {
+  const value = String(raw || '');
+  if (
+    value === 'open' ||
+    value === 'taken' ||
+    value === 'before' ||
+    value === 'done_checked' ||
+    value === 'completed'
+  ) {
+    return value;
+  }
+  return 'open';
+}
+
+function parsePhoto(raw: unknown): WorkPhoto | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const photo = raw as Record<string, unknown>;
+  const fileId = String(photo.fileId || '');
+  const localPath = String(photo.localPath || '');
+  if (!fileId || !localPath) return null;
+  return {
+    fileId,
+    localPath,
+    uploadedAt: String(photo.uploadedAt || new Date().toISOString()),
+  };
+}
+
+function parseTaker(raw: unknown): WorkTaker | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const taker = raw as Record<string, unknown>;
+  const userId = Number(taker.userId);
+  if (!Number.isFinite(userId)) return null;
+  return {
+    userId,
+    username: taker.username == null ? null : String(taker.username),
+    name: String(taker.name || 'user'),
+  };
+}
+
+function parseWork(raw: Record<string, unknown>): WorkItem | null {
+  const title = normalizeName(String(raw.title || ''));
+  if (!title) return null;
+  const createdAt = String(raw.createdAt || new Date().toISOString());
+  return {
+    id: String(raw.id || newId()),
+    title,
+    note: typeof raw.note === 'string' ? raw.note : '',
+    createdAt,
+    status: parseStatus(raw.status),
+    assignedAt: String(raw.assignedAt || createdAt),
+    takenBy: parseTaker(raw.takenBy),
+    takenAt: raw.takenAt == null ? null : String(raw.takenAt),
+    beforePhoto: parsePhoto(raw.beforePhoto),
+    doneCheckedAt: raw.doneCheckedAt == null ? null : String(raw.doneCheckedAt),
+    afterPhoto: parsePhoto(raw.afterPhoto),
+    completedAt: raw.completedAt == null ? null : String(raw.completedAt),
+  };
+}
+
 function parseWorks(raw: unknown): WorkItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((work): work is WorkItem => Boolean(work && typeof work === 'object'))
-    .map((work) => ({
-      id: String(work.id || newId()),
-      title: normalizeName(String(work.title || '')),
-      note: typeof work.note === 'string' ? work.note : '',
-      createdAt: String(work.createdAt || new Date().toISOString()),
-    }))
-    .filter((work) => work.title.length > 0);
+    .filter((work): work is Record<string, unknown> => Boolean(work && typeof work === 'object'))
+    .map((work) => parseWork(work))
+    .filter((work): work is WorkItem => Boolean(work));
 }
 
 /** Flatten legacy branch.types[].works into branch.works */
@@ -68,18 +163,24 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
     for (const work of parseWorks(typed.works)) {
       works.push({
         ...work,
-        // Keep title; if duplicate titles across types, prefix once during migration.
-        title: work.title,
         note: work.note || (typeName ? `جۆر: ${typeName}` : ''),
       });
     }
-    // Legacy type with no works becomes a work named after the type.
     if (parseWorks(typed.works).length === 0 && typeName) {
+      const createdAt = String(typed.createdAt || new Date().toISOString());
       works.push({
         id: String(typed.id || newId()),
         title: typeName,
         note: '',
-        createdAt: String(typed.createdAt || new Date().toISOString()),
+        createdAt,
+        status: 'open',
+        assignedAt: createdAt,
+        takenBy: null,
+        takenAt: null,
+        beforePhoto: null,
+        doneCheckedAt: null,
+        afterPhoto: null,
+        completedAt: null,
       });
     }
   }
@@ -91,7 +192,6 @@ function readStore(): ErakekanStore {
     if (!fs.existsSync(storePath)) return { branches: [] };
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Record<string, unknown>;
 
-    // Legacy { types: [...] } → one default branch with flattened works.
     if (!Array.isArray(parsed.branches) && Array.isArray(parsed.types)) {
       const works = migrateBranchWorks({ types: parsed.types });
       if (works.length === 0) return { branches: [] };
@@ -138,8 +238,40 @@ function findBranchIndex(store: ErakekanStore, nameOrId: string): number {
   );
 }
 
+function findWorkInBranch(branch: Branch, workIdOrTitle: string): number {
+  const key = normalizeName(workIdOrTitle).toLowerCase();
+  return branch.works.findIndex(
+    (work) => work.id === workIdOrTitle || work.title.toLowerCase() === key
+  );
+}
+
+function mutateWork(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  update: (work: WorkItem) => WorkItem
+): { branch: Branch; work: WorkItem } {
+  const store = readStore();
+  const branchIndex = findBranchIndex(store, branchNameOrId);
+  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
+  const branch = store.branches[branchIndex]!;
+  const workIndex = findWorkInBranch(branch, workIdOrTitle);
+  if (workIndex < 0) throw new Error(`ئەرکی "${workIdOrTitle}" نەدۆزرایەوە`);
+  const next = update(branch.works[workIndex]!);
+  branch.works[workIndex] = next;
+  writeStore(store);
+  return { branch, work: next };
+}
+
 export function getErakekanPath() {
   return storePath;
+}
+
+export function getPhotosDir() {
+  return photosDir;
+}
+
+export function statusLabel(status: WorkStatus): string {
+  return STATUS_LABEL[status];
 }
 
 export function listBranches(): Branch[] {
@@ -150,6 +282,17 @@ export function findBranch(nameOrId: string): Branch | null {
   const store = readStore();
   const index = findBranchIndex(store, nameOrId);
   return index >= 0 ? store.branches[index]! : null;
+}
+
+export function findWork(
+  branchNameOrId: string,
+  workIdOrTitle: string
+): { branch: Branch; work: WorkItem } | null {
+  const branch = findBranch(branchNameOrId);
+  if (!branch) return null;
+  const index = findWorkInBranch(branch, workIdOrTitle);
+  if (index < 0) return null;
+  return { branch, work: branch.works[index]! };
 }
 
 export function addBranch(name: string): Branch {
@@ -179,6 +322,7 @@ export function removeBranch(nameOrId: string): Branch {
   return removed!;
 }
 
+/** Creating a work in the info bot assigns it to the point bot (`open`). */
 export function addWork(
   branchNameOrId: string,
   title: string,
@@ -195,11 +339,20 @@ export function addWork(
     throw new Error(`ئەرکی "${cleanedTitle}" لەم لقەدا پێشتر هەیە`);
   }
 
+  const now = new Date().toISOString();
   const work: WorkItem = {
     id: newId(),
     title: cleanedTitle,
     note: note.trim(),
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    status: 'open',
+    assignedAt: now,
+    takenBy: null,
+    takenAt: null,
+    beforePhoto: null,
+    doneCheckedAt: null,
+    afterPhoto: null,
+    completedAt: null,
   };
   branch.works.push(work);
   writeStore(store);
@@ -215,15 +368,140 @@ export function removeWork(
   if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
   const branch = store.branches[branchIndex]!;
 
-  const index = branch.works.findIndex(
-    (work) =>
-      work.id === workTitleOrId ||
-      work.title.toLowerCase() === normalizeName(workTitleOrId).toLowerCase()
-  );
+  const index = findWorkInBranch(branch, workTitleOrId);
   if (index < 0) throw new Error(`ئەرکی "${workTitleOrId}" نەدۆزرایەوە`);
   const [work] = branch.works.splice(index, 1);
   writeStore(store);
   return { branch, work: work! };
+}
+
+/** Open tasks users can take on the point bot. */
+export function listOpenWorks(branchFilter?: string): Array<{ branch: Branch; work: WorkItem }> {
+  const branches = listBranches();
+  const scoped = branchFilter
+    ? branches.filter(
+        (branch) =>
+          branch.id === branchFilter ||
+          branch.name.toLowerCase() === normalizeName(branchFilter).toLowerCase()
+      )
+    : branches;
+
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of scoped) {
+    for (const work of branch.works) {
+      if (work.status === 'open') rows.push({ branch, work });
+    }
+  }
+  return rows;
+}
+
+export function listUserActiveWorks(
+  userId: number
+): Array<{ branch: Branch; work: WorkItem }> {
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of listBranches()) {
+    for (const work of branch.works) {
+      if (
+        work.takenBy?.userId === userId &&
+        (work.status === 'taken' || work.status === 'before' || work.status === 'done_checked')
+      ) {
+        rows.push({ branch, work });
+      }
+    }
+  }
+  return rows;
+}
+
+export function takeWork(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  taker: WorkTaker
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.status !== 'open') {
+      throw new Error(
+        work.takenBy?.userId === taker.userId
+          ? 'ئەم ئەرکەت پێشتر گرتووە.'
+          : `ئەم ئەرکە ئامادە نییە (${statusLabel(work.status)}).`
+      );
+    }
+    const now = new Date().toISOString();
+    return {
+      ...work,
+      status: 'taken',
+      takenBy: taker,
+      takenAt: now,
+      beforePhoto: null,
+      doneCheckedAt: null,
+      afterPhoto: null,
+      completedAt: null,
+    };
+  });
+}
+
+export function setBeforePhoto(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number,
+  photo: WorkPhoto
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی پێش بنێرێت.');
+    }
+    if (work.status !== 'taken') {
+      throw new Error('ئێستا کاتی وێنەی پێش نییە.');
+    }
+    return {
+      ...work,
+      status: 'before',
+      beforePhoto: photo,
+    };
+  });
+}
+
+/** Check done must happen after before-photo and before after-photo. */
+export function checkWorkDone(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت تەواوی بکات.');
+    }
+    if (work.status !== 'before' || !work.beforePhoto) {
+      throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان پشکنینی تەواو.');
+    }
+    return {
+      ...work,
+      status: 'done_checked',
+      doneCheckedAt: new Date().toISOString(),
+    };
+  });
+}
+
+export function setAfterPhoto(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number,
+  photo: WorkPhoto
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی دوای بنێرێت.');
+    }
+    if (work.status !== 'done_checked') {
+      throw new Error('سەرەتا پشکنینی تەواو دابگرە، پاشان وێنەی دوای بنێرە.');
+    }
+    const now = new Date().toISOString();
+    return {
+      ...work,
+      status: 'completed',
+      afterPhoto: photo,
+      completedAt: now,
+    };
+  });
 }
 
 export function formatBranchesSection(branches: Branch[] = listBranches()): string {
@@ -234,7 +512,8 @@ export function formatBranchesSection(branches: Branch[] = listBranches()): stri
     'لقەکان',
     '',
     ...branches.map((branch, index) => {
-      return `${index + 1}) ${branch.name} — ${branch.works.length} ئەرک`;
+      const open = branch.works.filter((work) => work.status === 'open').length;
+      return `${index + 1}) ${branch.name} — ${branch.works.length} ئەرک (${open} کراوە)`;
     }),
   ].join('\n');
 }
@@ -265,7 +544,8 @@ export function formatErakekanSection(
     const works = branch.works
       .map((work, workIndex) => {
         const note = work.note ? ` — ${work.note}` : '';
-        return `   ${workIndex + 1}. ${work.title}${note}`;
+        const who = work.takenBy ? ` @${work.takenBy.username || work.takenBy.name}` : '';
+        return `   ${workIndex + 1}. ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
       })
       .join('\n');
     return `${header}\n${works}`;
@@ -275,8 +555,14 @@ export function formatErakekanSection(
 }
 
 export function countStats(branches: Branch[] = listBranches()) {
+  const works = branches.flatMap((branch) => branch.works);
   return {
     branches: branches.length,
-    works: branches.reduce((sum, branch) => sum + branch.works.length, 0),
+    works: works.length,
+    open: works.filter((work) => work.status === 'open').length,
+    active: works.filter((work) =>
+      work.status === 'taken' || work.status === 'before' || work.status === 'done_checked'
+    ).length,
+    completed: works.filter((work) => work.status === 'completed').length,
   };
 }

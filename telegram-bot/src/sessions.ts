@@ -55,3 +55,47 @@ export function setControlSession(userId: number | string, session: ControlSessi
 export function clearControlSession(userId: number | string): void {
   setControlSession(userId, { kind: 'idle' });
 }
+
+export type PointSession =
+  | { kind: 'idle' }
+  | { kind: 'await_before'; branchId: string; workId: string }
+  | { kind: 'await_after'; branchId: string; workId: string };
+
+const pointStorePath = path.join(rootDir, 'data', 'point-sessions.json');
+
+type PointSessionStore = Record<string, PointSession>;
+
+function readPointAll(): PointSessionStore {
+  try {
+    if (!fs.existsSync(pointStorePath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(pointStorePath, 'utf8')) as PointSessionStore;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function writePointAll(store: PointSessionStore) {
+  ensureDataDir();
+  fs.writeFileSync(pointStorePath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+}
+
+export function getPointSession(userId: number | string): PointSession {
+  return readPointAll()[String(userId)] || { kind: 'idle' };
+}
+
+export function setPointSession(userId: number | string, session: PointSession): void {
+  const store = readPointAll();
+  const key = String(userId);
+  if (session.kind === 'idle') {
+    delete store[key];
+  } else {
+    store[key] = session;
+  }
+  writePointAll(store);
+}
+
+export function clearPointSession(userId: number | string): void {
+  setPointSession(userId, { kind: 'idle' });
+}

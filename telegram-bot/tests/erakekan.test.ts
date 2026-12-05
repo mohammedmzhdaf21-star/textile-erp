@@ -26,6 +26,7 @@ describe('ئەرکەکان + لقەکان store', () => {
 
       const added = erakekan.addWork('A', 'بڕینی قوماش A');
       assert.equal(added.work.title, 'بڕینی قوماش A');
+      assert.equal(added.work.status, 'open');
       assert.equal(added.branch.works.length, 1);
 
       const all = erakekan.formatErakekanSection();
@@ -36,10 +37,60 @@ describe('ئەرکەکان + لقەکان store', () => {
       const stats = erakekan.countStats();
       assert.equal(stats.branches, 1);
       assert.equal(stats.works, 1);
+      assert.equal(stats.open, 1);
 
       erakekan.removeWork('A', 'بڕینی قوماش A');
       erakekan.removeBranch('A');
       assert.equal(erakekan.listBranches().length, 0);
+    });
+  });
+
+  it('take → before photo → check done → after photo', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const created = erakekan.addWork('C', 'کارێکی تاقیکردنەوە');
+      assert.equal(erakekan.listOpenWorks().length, 1);
+
+      const taken = erakekan.takeWork('C', created.work.id, {
+        userId: 42,
+        username: 'worker',
+        name: 'Worker',
+      });
+      assert.equal(taken.work.status, 'taken');
+      assert.equal(erakekan.listOpenWorks().length, 0);
+      assert.equal(erakekan.listUserActiveWorks(42).length, 1);
+
+      assert.throws(() =>
+        erakekan.checkWorkDone('C', created.work.id, 42)
+      );
+
+      const before = erakekan.setBeforePhoto('C', created.work.id, 42, {
+        fileId: 'before-file',
+        localPath: '/tmp/before.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(before.work.status, 'before');
+
+      const done = erakekan.checkWorkDone('C', created.work.id, 42);
+      assert.equal(done.work.status, 'done_checked');
+      assert.ok(done.work.doneCheckedAt);
+
+      assert.throws(() =>
+        erakekan.setAfterPhoto('C', created.work.id, 99, {
+          fileId: 'x',
+          localPath: '/tmp/x.jpg',
+          uploadedAt: new Date().toISOString(),
+        })
+      );
+
+      const after = erakekan.setAfterPhoto('C', created.work.id, 42, {
+        fileId: 'after-file',
+        localPath: '/tmp/after.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(after.work.status, 'completed');
+      assert.equal(erakekan.listUserActiveWorks(42).length, 0);
+      assert.equal(erakekan.countStats().completed, 1);
     });
   });
 

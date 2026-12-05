@@ -1,8 +1,10 @@
 import type { Branch, WorkItem } from './erakekan.js';
+import { statusLabel } from './erakekan.js';
 
 export const BTN = {
   erakekan: 'ئەرکەکان',
   branches: 'لقەکان',
+  myTasks: 'ئەرکەکانی من',
   addBranch: 'زیادکردنی لق',
   listBranches: 'لیستی لقەکان',
   removeBranch: 'سڕینەوەی لق',
@@ -49,8 +51,8 @@ export function controlErakekanKeyboard() {
 export function pointHomeKeyboard() {
   return {
     keyboard: [
-      [BTN.branches, BTN.erakekan],
-      [BTN.help],
+      [BTN.erakekan, BTN.myTasks],
+      [BTN.branches, BTN.help],
     ],
     resize_keyboard: true,
   };
@@ -61,46 +63,57 @@ export const POINT_CB = {
   branches: 'p:b',
   branch: (branchId: string) => `p:br:${branchId}`,
   work: (branchId: string, workId: string) => `p:w:${branchId}:${workId}`,
+  take: (branchId: string, workId: string) => `p:t:${branchId}:${workId}`,
+  done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
+  mine: 'p:m',
   home: 'p:h',
 } as const;
 
 export function parsePointCallback(data: string):
   | { kind: 'home' }
   | { kind: 'branches' }
+  | { kind: 'mine' }
   | { kind: 'branch'; branchId: string }
   | { kind: 'work'; branchId: string; workId: string }
+  | { kind: 'take'; branchId: string; workId: string }
+  | { kind: 'done'; branchId: string; workId: string }
   | null {
   if (data === POINT_CB.home) return { kind: 'home' };
   if (data === POINT_CB.branches) return { kind: 'branches' };
+  if (data === POINT_CB.mine) return { kind: 'mine' };
   if (data.startsWith('p:br:')) {
     const branchId = data.slice('p:br:'.length);
     return branchId ? { kind: 'branch', branchId } : null;
   }
-  if (data.startsWith('p:w:')) {
-    const rest = data.slice('p:w:'.length);
+  const pair = (prefix: string, kind: 'work' | 'take' | 'done') => {
+    if (!data.startsWith(prefix)) return null;
+    const rest = data.slice(prefix.length);
     const sep = rest.indexOf(':');
     if (sep <= 0) return null;
     const branchId = rest.slice(0, sep);
     const workId = rest.slice(sep + 1);
-    return branchId && workId ? { kind: 'work', branchId, workId } : null;
-  }
-  return null;
+    return branchId && workId ? { kind, branchId, workId } : null;
+  };
+  return pair('p:w:', 'work') || pair('p:t:', 'take') || pair('p:d:', 'done');
 }
 
-/** Inline branch picker — not a plain text list. */
+/** Inline branch picker — open-task counts. */
 export function pointBranchesInlineKeyboard(branches: Branch[]) {
-  const rows = branches.map((branch) => [
-    {
-      text: truncateButtonText(`${branch.name} (${branch.works.length})`),
-      callback_data: POINT_CB.branch(branch.id),
-    },
-  ]);
+  const rows = branches.map((branch) => {
+    const open = branch.works.filter((work) => work.status === 'open').length;
+    return [
+      {
+        text: truncateButtonText(`${branch.name} (${open} کراوە)`),
+        callback_data: POINT_CB.branch(branch.id),
+      },
+    ];
+  });
   rows.push([{ text: BTN.back, callback_data: POINT_CB.home }]);
   return { inline_keyboard: rows };
 }
 
-/** Inline works for one branch — tappable buttons, not a numbered dump. */
-export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[] = branch.works) {
+/** Open works for one branch (takeable). */
+export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[]) {
   const rows = works.map((work) => [
     {
       text: truncateButtonText(work.title),
@@ -114,7 +127,67 @@ export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[] = bra
   return { inline_keyboard: rows };
 }
 
-export function pointWorkDetailInlineKeyboard(branchId: string) {
+export function pointMyWorksInlineKeyboard(
+  rows: Array<{ branch: Branch; work: WorkItem }>
+) {
+  const keyboard = rows.map(({ branch, work }) => [
+    {
+      text: truncateButtonText(`${work.title} [${statusLabel(work.status)}]`),
+      callback_data: POINT_CB.work(branch.id, work.id),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: POINT_CB.home }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function pointOpenWorkActionsKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [{ text: '✅ وەرگرتنی ئەرک', callback_data: POINT_CB.take(branchId, workId) }],
+      [
+        { text: 'ئەرکەکانی ئەم لقە', callback_data: POINT_CB.branch(branchId) },
+        { text: BTN.back, callback_data: POINT_CB.home },
+      ],
+    ],
+  };
+}
+
+export function pointAwaitBeforeKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
+        { text: BTN.back, callback_data: POINT_CB.home },
+      ],
+    ],
+  };
+}
+
+/** After before-photo: check done (before after-photo). */
+export function pointCheckDoneKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [{ text: '✔️ پشکنینی تەواو', callback_data: POINT_CB.done(branchId, workId) }],
+      [
+        { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
+        { text: BTN.back, callback_data: POINT_CB.home },
+      ],
+    ],
+  };
+}
+
+export function pointAwaitAfterKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [
+        { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
+        { text: BTN.back, callback_data: POINT_CB.home },
+      ],
+    ],
+  };
+}
+
+export function pointCompletedKeyboard(branchId: string) {
   return {
     inline_keyboard: [
       [

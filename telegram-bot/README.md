@@ -11,10 +11,18 @@ Independent of Textile ERP.
 
 No جۆر level. Every work is stored directly under a branch.
 
+## Flow
+
+1. **Info bot** — add branches and works. Each new work is assigned to the point bot (`open`).
+2. **Point bot** — users take an open work, then:
+   1. Upload **before** photo
+   2. Tap **پشکنینی تەواو** (check done) — must be before the after photo
+   3. Upload **after** photo (finishing proof) → completed
+
 ## Bots
 
-1. **Point bot** — view **لقەکان** and **ئەرکەکان**
-2. **Info bot** — add/remove branches, then add works under a branch
+1. **Point bot** — take / complete works with photos
+2. **Info bot** — add/remove branches and works
 
 ## Setup (tokens)
 
@@ -38,11 +46,7 @@ npm run ensure:24-7
 ```
 
 PM2 app name: `textile-telegram-bot`  
-Entrypoint: `telegram-bot/scripts/run-bot.sh`  
-Cron: `*/5 * * * *` via `scripts/ensure-24-7.sh` (restarts if down)  
-Boot: `scripts/pm2-boot.sh` + `pm2 save` / resurrect
-
-Useful commands:
+Entrypoint: `telegram-bot/scripts/run-bot.sh`
 
 ```bash
 npx pm2 status textile-telegram-bot
@@ -59,18 +63,18 @@ cd telegram-bot
 npm start
 ```
 
-## Info bot flow
+## Info bot
 
 1. **لقەکان** → زیادکردنی لق  
-2. **ئەرکەکان** → زیادکردنی ئەرک (choose branch, then work title)
+2. **ئەرکەکان** → زیادکردنی ئەرک (choose branch, then work title)  
+   New works appear on the point bot automatically.
 
 ## Point bot
 
-Branches and works open as **inline buttons** (not a plain text list):
-
-- **لقەکان** — tap a branch button
-- **ئەرکەکان** — tap a work button (one branch → works directly)
-- `/erakekan A` — works for branch A as buttons
+- **ئەرکەکان** — open works as buttons → take
+- **ئەرکەکانی من** — continue your active work
+- **لقەکان** — browse by branch
 
 Data: `telegram-bot/data/erakekan.json`  
-Sessions: `telegram-bot/data/control-sessions.json` (persisted across restarts)
+Photos: `telegram-bot/data/photos/`  
+Sessions: `telegram-bot/data/control-sessions.json`, `point-sessions.json`
