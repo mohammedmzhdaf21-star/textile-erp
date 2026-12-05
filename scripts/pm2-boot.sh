@@ -23,4 +23,7 @@ LOG="$ROOT/deploy/pm2-boot.log"
     fi
   fi
   bash "$ROOT/scripts/ensure-24-7.sh"
+  if [[ -f "$ROOT/telegram-bot/.env" ]]; then
+    bash "$ROOT/scripts/ensure-telegram-bot.sh" || true
+  fi
 } >>"$LOG" 2>&1
