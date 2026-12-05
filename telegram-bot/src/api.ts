@@ -42,11 +42,18 @@ export class TelegramApi {
     });
   }
 
-  sendMessage(chatId: number | string, text: string) {
+  sendMessage(
+    chatId: number | string,
+    text: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+    }
+  ) {
     return this.call('sendMessage', {
       chat_id: chatId,
       text,
       disable_web_page_preview: true,
+      ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
     });
   }
 }

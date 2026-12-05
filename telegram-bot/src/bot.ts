@@ -1,4 +1,6 @@
 import { TelegramApi } from './api.js';
+import { formatErakekanSection } from './erakekan.js';
+import { BTN, pointHomeKeyboard } from './keyboards.js';
 import {
   LINK_PAYLOAD,
   extractCommandPayload,
@@ -6,7 +8,6 @@ import {
   isGroupChat,
   toLinkedGroup,
 } from './link.js';
-import { formatFeatures, listFeatures } from './features.js';
 import { clearLinkedGroup, readLinkedGroup, writeLinkedGroup } from './store.js';
 import type { BotProfile, TelegramUpdate } from './types.js';
 
@@ -37,11 +38,12 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         event.chat.id,
         [
-          `This group is now linked with @${this.profile.username}.`,
-          `Saved as: ${linked.title}`,
+          `ئەم گرووپە بە @${this.profile.username} بەسترا.`,
+          `ناو: ${linked.title}`,
           '',
-          'This bot is standalone — it is not connected to Textile ERP.',
-        ].join('\n')
+          'بەشی ئەرکەکان بەردەستە — دوگمەی ئەرکەکان دابگرە یان /erakekan بنێرە.',
+        ].join('\n'),
+        { reply_markup: pointHomeKeyboard() }
       );
       return;
     }
@@ -56,51 +58,62 @@ export class StandaloneTelegramBot {
 
   private async handleMessage(update: TelegramUpdate): Promise<void> {
     const message = update.message!;
-    const parsed = extractCommandPayload(message.text, this.profile.username);
-    if (!parsed) return;
+    const text = message.text?.trim() || '';
+    if (!text) return;
 
     const chatId = message.chat.id;
+    const parsed = extractCommandPayload(text, this.profile.username);
+
+    if (text === BTN.erakekan || parsed?.command === 'erakekan' || parsed?.command === 'tasks') {
+      await this.api.sendMessage(chatId, formatErakekanSection(), {
+        reply_markup: pointHomeKeyboard(),
+      });
+      return;
+    }
+
+    if (text === BTN.help) {
+      await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()), {
+        reply_markup: pointHomeKeyboard(),
+      });
+      return;
+    }
+
+    if (!parsed) return;
 
     if (parsed.command === 'help' || parsed.command === 'start') {
       if (parsed.command === 'start' && parsed.payload === LINK_PAYLOAD && isGroupChat(message.chat.type)) {
         const linked = writeLinkedGroup(toLinkedGroup(message.chat));
         await this.api.sendMessage(
           chatId,
-          `This group is now linked with @${this.profile.username}.\nSaved as: ${linked.title}`
+          `ئەم گرووپە بە @${this.profile.username} بەسترا.\nناو: ${linked.title}`,
+          { reply_markup: pointHomeKeyboard() }
         );
         return;
       }
 
-      await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()));
+      await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()), {
+        reply_markup: pointHomeKeyboard(),
+      });
       return;
     }
 
     if (parsed.command === 'status') {
       const linked = readLinkedGroup();
-      const enabledCount = listFeatures().filter((feature) => feature.enabled).length;
       await this.api.sendMessage(
         chatId,
         linked
-          ? `Linked group: ${linked.title}\nType: ${linked.type}\nChat id: ${linked.chatId}\nLinked at: ${linked.linkedAt}\nEnabled features: ${enabledCount}`
-          : 'No group is linked yet. Use the Create / link group URL from the bot startup log, or send /link inside a group.'
-      );
-      return;
-    }
-
-    if (parsed.command === 'features') {
-      const enabled = listFeatures().filter((feature) => feature.enabled);
-      await this.api.sendMessage(
-        chatId,
-        enabled.length > 0
-          ? `Enabled features for this bot:\n\n${formatFeatures(enabled)}`
-          : 'No enabled features yet. Use the control bot private chat to /add and /info features.'
+          ? `گرووپی بەستراو: ${linked.title}\nجۆر: ${linked.type}\nناسنامە: ${linked.chatId}`
+          : 'هێشتا گرووپێک نەبەستراوە. لینکی startgroup بەکاربهێنە یان /link بنێرە.',
+        { reply_markup: pointHomeKeyboard() }
       );
       return;
     }
 
     if (parsed.command === 'unlink') {
       clearLinkedGroup();
-      await this.api.sendMessage(chatId, 'Cleared the linked group on this bot.');
+      await this.api.sendMessage(chatId, 'گرووپی بەستراو پاککرایەوە.', {
+        reply_markup: pointHomeKeyboard(),
+      });
       return;
     }
 
@@ -108,14 +121,16 @@ export class StandaloneTelegramBot {
       if (!isGroupChat(message.chat.type)) {
         await this.api.sendMessage(
           chatId,
-          `Add me to a group first, or open:\n${helpText(this.profile.username, readLinkedGroup()).split('\n')[3]}`
+          'سەرەتا من زیاد بکە بۆ گرووپێک، یان لینکی Create / link group بەکاربهێنە.',
+          { reply_markup: pointHomeKeyboard() }
         );
         return;
       }
       const linked = writeLinkedGroup(toLinkedGroup(message.chat));
       await this.api.sendMessage(
         chatId,
-        `This group is now linked with @${this.profile.username}.\nSaved as: ${linked.title}`
+        `ئەم گرووپە بە @${this.profile.username} بەسترا.\nناو: ${linked.title}`,
+        { reply_markup: pointHomeKeyboard() }
       );
     }
   }

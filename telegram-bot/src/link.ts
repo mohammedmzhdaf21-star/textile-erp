@@ -19,7 +19,12 @@ export function extractCommandPayload(
   const username = botUsername?.replace(/^@/, '') || '[\\w]+';
   const match = text
     .trim()
-    .match(new RegExp(`^/(start|link|status|unlink|help|features)(?:@${username})?(?:\\s+(\\S+))?$`, 'i'));
+    .match(
+      new RegExp(
+        `^/(start|link|status|unlink|help|features|erakekan|tasks)(?:@${username})?(?:\\s+(\\S+))?$`,
+        'i'
+      )
+    );
   if (!match) return null;
   return {
     command: match[1]!.toLowerCase(),
@@ -39,20 +44,20 @@ export function toLinkedGroup(chat: TelegramChat): LinkedGroup {
 export function helpText(botUsername: string, linked: LinkedGroup | null): string {
   const url = buildStartGroupUrl(botUsername);
   const linkedLine = linked
-    ? `Linked group: ${linked.title} (${linked.type}, id ${linked.chatId})`
-    : 'No group is linked yet.';
+    ? `گرووپی بەستراو: ${linked.title}`
+    : 'هێشتا گرووپێک نەبەستراوە.';
 
   return [
-    'Standalone Telegram bot (not connected to Textile ERP).',
+    `بۆتی پۆینت @${botUsername}`,
+    'بەشی سەرەکی: ئەرکەکان',
     '',
-    'Link a group chat with this bot:',
-    `1. Open ${url}`,
-    '2. Create a new group or pick an existing one',
-    '3. Add the bot — this group becomes the linked group',
+    'دوگمەی «ئەرکەکان» دابگرە یان /erakekan بنێرە بۆ بینینی جۆر و ئەرکە تایبەتەکان.',
+    'جۆر و ئەرک لە بۆتی زانیاری زیاد دەکرێن.',
     '',
-    'Or add me to a group and send /link',
+    'بەستنی گرووپ:',
+    url,
     '',
-    'Commands: /help /status /features /link /unlink',
+    'فەرمانەکان: /erakekan /status /link /unlink /help',
     linkedLine,
   ].join('\n');
 }

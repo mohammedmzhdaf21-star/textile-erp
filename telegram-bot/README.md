@@ -1,25 +1,13 @@
-# Standalone Telegram bots
+# Standalone Telegram bots (ئەرکەکان)
 
-Independent of Textile ERP. This folder is a separate Node app: it does **not** call the ERP API, does **not** write ERP settings, and does **not** send ERP notifications.
+Independent of Textile ERP.
 
-There are two BotFather bots:
+## Bots
 
-1. **Main bot** — joins / links one Telegram group.
-2. **Control bot** — private chat used as an input panel to add/remove features and set information for the main bot.
+1. **Point bot** (`TELEGRAM_BOT_TOKEN`) — group bot with an **ئەرکەکان** section.
+2. **Info bot** (`TELEGRAM_CONTROL_BOT_TOKEN`) — private chat to add work **types** and **specific works**.
 
-## 1. Create the bots with BotFather
-
-### Main bot
-1. Message [@BotFather](https://t.me/BotFather) → `/newbot`
-2. Copy the token into `TELEGRAM_BOT_TOKEN`
-3. Optional: `/setjoingroups` so it can be added to groups
-
-### Control bot
-1. Create a **second** bot with BotFather (`/newbot`)
-2. Copy that token into `TELEGRAM_CONTROL_BOT_TOKEN`
-3. Open a private chat with the control bot (do not add it to the group)
-
-## 2. Configure and run
+## Setup
 
 ```bash
 cd telegram-bot
@@ -29,55 +17,27 @@ npm install
 npm start
 ```
 
-## 3. Link a group to the main bot
+## Point bot
 
-Startup prints:
+- Button / command: **ئەرکەکان** (`/erakekan`)
+- Shows every work type and its specific works
+- Group link URL is printed on startup: `https://t.me/<point-bot>?startgroup=link`
 
-```text
-https://t.me/<MainBot>?startgroup=link
-```
+## Info bot (private chat)
 
-Open it, create or pick a group, and add the main bot.
+Open the info bot and use:
 
-### Main bot commands
-
-| Command | Effect |
+| Button | Action |
 | --- | --- |
-| `/help` | Link instructions |
-| `/status` | Linked group + enabled feature count |
-| `/features` | Show enabled features and their info |
-| `/link` | Link the current group |
-| `/unlink` | Clear the saved linked group |
+| ئەرکەکان | Open the tasks section |
+| زیادکردنی جۆر | Add a work type (e.g. بڕین، فرۆشتن) |
+| زیادکردنی ئەرک | Add a specific work under a type |
+| لیستی ئەرکەکان | Show all types + works |
+| سڕینەوەی جۆر / سڕینەوەی ئەرک | Remove |
 
-## 4. Manage features with the control bot
-
-In a **private chat** with the control bot:
-
-| Command | Effect |
-| --- | --- |
-| `/list` | Show all features |
-| `/add <name>` | Add a feature |
-| `/remove <name>` | Remove a feature |
-| `/enable <name>` | Turn a feature on |
-| `/disable <name>` | Turn a feature off |
-| `/info <name> <text>` | Set input information for a feature |
-| `/get <name>` | Show one feature |
-| `/status` | Main bot link + feature counts |
-
-Example:
-
-```text
-/add welcome
-/info welcome Welcome to the shop group
-/disable welcome
-/remove welcome
-```
-
-Feature data is stored in `telegram-bot/data/features.json`.
-The first private user who talks to the control bot becomes its owner (or set `TELEGRAM_CONTROL_OWNER_ID`).
+Data file: `telegram-bot/data/erakekan.json`
 
 ## Notes
 
-- Long-polling only (no public webhook required).
-- Linked group + features are local JSON on disk, not the ERP database.
-- Keep BotFather tokens private; never commit `.env`.
+- Not connected to Textile ERP API/UI/database.
+- Tokens stay in gitignored `.env`.

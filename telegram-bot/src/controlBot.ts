@@ -1,54 +1,35 @@
 import { TelegramApi } from './api.js';
 import {
-  addFeature,
-  formatFeatures,
-  getFeature,
-  listFeatures,
-  removeFeature,
-  setFeatureEnabled,
-  setFeatureInfo,
-} from './features.js';
+  addWork,
+  addWorkType,
+  formatErakekanSection,
+  listWorkTypes,
+  removeWork,
+  removeWorkType,
+} from './erakekan.js';
+import { BTN, controlErakekanKeyboard, controlHomeKeyboard } from './keyboards.js';
 import { ensureControlOwner } from './owner.js';
+import {
+  clearControlSession,
+  getControlSession,
+  setControlSession,
+} from './sessions.js';
 import { readLinkedGroup } from './store.js';
 import type { BotProfile, TelegramUpdate } from './types.js';
 
-function parseControlCommand(text: string | undefined, botUsername: string) {
-  if (!text) return null;
-  const username = botUsername.replace(/^@/, '') || '[\\w]+';
-  const match = text
-    .trim()
-    .match(
-      new RegExp(
-        `^/(start|help|list|add|remove|enable|disable|info|get|status)(?:@${username})?(?:\\s+([\\s\\S]+))?$`,
-        'i'
-      )
-    );
-  if (!match) return null;
-  return {
-    command: match[1]!.toLowerCase(),
-    rest: (match[2] || '').trim(),
-  };
-}
-
 function controlHelp(controlUsername: string, mainUsername: string | null): string {
   return [
-    `Control bot @${controlUsername}`,
-    'Use this private chat to add/remove features and input information for the main group bot.',
-    mainUsername ? `Main bot: @${mainUsername}` : 'Main bot: (not configured)',
+    `بۆتی زانیاری @${controlUsername}`,
+    'لێرە بەشی ئەرکەکان بەڕێوەدەبەیت: جۆر و ئەرکی تایبەت زیاد/سڕینەوە.',
+    mainUsername ? `بۆتی پۆینت: @${mainUsername}` : 'بۆتی پۆینت: دانەنراوە',
     '',
-    'Commands:',
-    '/list — show features',
-    '/add <name> — add a feature',
-    '/remove <name> — remove a feature',
-    '/enable <name> — turn a feature on',
-    '/disable <name> — turn a feature off',
-    '/info <name> <text> — set input information for a feature',
-    '/get <name> — show one feature',
-    '/status — linked group + feature count',
+    'بەشی ئەرکەکان:',
+    `• ${BTN.addType} — جۆرێکی نوێ زیاد بکە`,
+    `• ${BTN.addWork} — ئەرکێکی تایبەت بۆ جۆرێک زیاد بکە`,
+    `• ${BTN.list} — هەموو جۆر و ئەرکەکان ببینە`,
+    `• ${BTN.removeType} / ${BTN.removeWork} — سڕینەوە`,
     '',
-    'Example:',
-    '/add welcome',
-    '/info welcome Welcome to the shop group',
+    'دوای زیادکردن، لە بۆتی پۆینت بەشی ئەرکەکان دەردەکەوێت.',
   ].join('\n');
 }
 
@@ -66,137 +47,219 @@ export class ControlTelegramBot {
     if (message.chat.type !== 'private') {
       await this.api.sendMessage(
         message.chat.id,
-        'This control bot only accepts private chats. Open a direct chat with me to manage features.'
+        'ئەم بۆتە تەنها چاتی تایبەتی قبوڵ دەکات. چاتێکی تایبەتی بکەرەوە.'
       );
       return;
     }
 
     const access = ensureControlOwner(message.from.id, message.from.username);
     if (!access.allowed) {
-      await this.api.sendMessage(message.chat.id, 'Only the control owner can manage features.');
-      return;
-    }
-
-    const parsed = parseControlCommand(message.text, this.profile.username);
-    if (!parsed) {
-      await this.api.sendMessage(
-        message.chat.id,
-        'Unknown input. Send /help for feature commands.'
-      );
+      await this.api.sendMessage(message.chat.id, 'تەنها خاوەنی کۆنتڕۆڵ دەتوانێت ئەرکەکان بەڕێوەببات.');
       return;
     }
 
     const chatId = message.chat.id;
+    const text = message.text.trim();
+    const userId = message.from.id;
+    const session = getControlSession(userId);
 
-    if (parsed.command === 'start' || parsed.command === 'help') {
-      const claimed = access.claimedNow ? '\n\nYou are now the control owner for this bot.' : '';
+    if (text === '/start' || text === '/help' || text === BTN.help) {
+      const claimed = access.claimedNow ? '\n\nئێستا تۆ خاوەنی کۆنتڕۆڵی ئەم بۆتەیت.' : '';
+      clearControlSession(userId);
       await this.api.sendMessage(
         chatId,
-        `${controlHelp(this.profile.username, this.mainBotUsername)}${claimed}`
+        `${controlHelp(this.profile.username, this.mainBotUsername)}${claimed}`,
+        { reply_markup: controlHomeKeyboard() }
       );
       return;
     }
 
-    if (parsed.command === 'list') {
-      await this.api.sendMessage(chatId, formatFeatures(listFeatures()));
-      return;
-    }
-
-    if (parsed.command === 'status') {
+    if (text === '/status') {
       const linked = readLinkedGroup();
-      const features = listFeatures();
+      const types = listWorkTypes();
+      const works = types.reduce((sum, type) => sum + type.works.length, 0);
       await this.api.sendMessage(
         chatId,
         [
-          this.mainBotUsername ? `Main bot: @${this.mainBotUsername}` : 'Main bot: not set',
-          linked
-            ? `Linked group: ${linked.title} (${linked.chatId})`
-            : 'Linked group: none yet',
-          `Features: ${features.length} total, ${features.filter((f) => f.enabled).length} enabled`,
-        ].join('\n')
+          this.mainBotUsername ? `بۆتی پۆینت: @${this.mainBotUsername}` : 'بۆتی پۆینت: دانەنراوە',
+          linked ? `گرووپی بەستراو: ${linked.title}` : 'گرووپی بەستراو: نییە',
+          `جۆرەکان: ${types.length}`,
+          `ئەرکە تایبەتەکان: ${works}`,
+        ].join('\n'),
+        { reply_markup: controlHomeKeyboard() }
       );
       return;
     }
 
-    if (parsed.command === 'add') {
-      if (!parsed.rest) {
-        await this.api.sendMessage(chatId, 'Usage: /add <name>');
+    if (text === BTN.back) {
+      clearControlSession(userId);
+      await this.api.sendMessage(chatId, 'گەڕایتەوە بۆ مێنووی سەرەکی.', {
+        reply_markup: controlHomeKeyboard(),
+      });
+      return;
+    }
+
+    if (text === BTN.erakekan || text === '/erakekan' || text === '/ئەرکەکان') {
+      clearControlSession(userId);
+      await this.api.sendMessage(
+        chatId,
+        `${formatErakekanSection()}\n\nجۆر یان ئەرک زیاد بکە لە دوگمەکان.`,
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+
+    if (text === BTN.list || text === '/list') {
+      clearControlSession(userId);
+      await this.api.sendMessage(chatId, formatErakekanSection(), {
+        reply_markup: controlErakekanKeyboard(),
+      });
+      return;
+    }
+
+    if (text === BTN.addType) {
+      setControlSession(userId, { kind: 'await_type_name' });
+      await this.api.sendMessage(chatId, 'ناوی جۆرەکە بنووسە (نموونە: بڕین، فرۆشتن، پاککردنەوە):', {
+        reply_markup: controlErakekanKeyboard(),
+      });
+      return;
+    }
+
+    if (text === BTN.addWork) {
+      const types = listWorkTypes();
+      if (types.length === 0) {
+        await this.api.sendMessage(chatId, 'سەرەتا جۆرێک زیاد بکە، پاشان ئەرکی تایبەت.', {
+          reply_markup: controlErakekanKeyboard(),
+        });
         return;
       }
+      setControlSession(userId, { kind: 'await_work_type' });
+      await this.api.sendMessage(
+        chatId,
+        `جۆرەکە هەڵبژێرە یان ناوی بنووسە:\n${types.map((type) => `• ${type.name}`).join('\n')}`,
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+
+    if (text === BTN.removeType) {
+      setControlSession(userId, { kind: 'await_remove_type_name' });
+      const types = listWorkTypes();
+      await this.api.sendMessage(
+        chatId,
+        types.length
+          ? `ناوی جۆرەکە بنووسە بۆ سڕینەوە:\n${types.map((type) => `• ${type.name}`).join('\n')}`
+          : 'هیچ جۆرێک نییە.',
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+
+    if (text === BTN.removeWork) {
+      setControlSession(userId, { kind: 'await_remove_work_type' });
+      const types = listWorkTypes();
+      await this.api.sendMessage(
+        chatId,
+        types.length
+          ? `سەرەتا جۆرەکە بنووسە:\n${types.map((type) => `• ${type.name}`).join('\n')}`
+          : 'هیچ جۆرێک نییە.',
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+
+    if (session.kind === 'await_type_name') {
       try {
-        const feature = addFeature(parsed.rest);
+        const type = addWorkType(text);
+        clearControlSession(userId);
         await this.api.sendMessage(
           chatId,
-          `Added feature "${feature.name}".\nSet its information with:\n/info ${feature.name} <text>`
+          `جۆری "${type.name}" زیاد کرا.\nئێستا دەتوانیت ئەرکی تایبەتی بۆ زیاد بکەیت.`,
+          { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
-        await this.api.sendMessage(chatId, error.message || 'Could not add feature');
+        await this.api.sendMessage(chatId, error.message || 'زیادکردنی جۆر سەرنەکەوت');
       }
       return;
     }
 
-    if (parsed.command === 'remove') {
-      if (!parsed.rest) {
-        await this.api.sendMessage(chatId, 'Usage: /remove <name>');
-        return;
-      }
-      try {
-        const removed = removeFeature(parsed.rest);
-        await this.api.sendMessage(chatId, `Removed feature "${removed.name}".`);
-      } catch (error: any) {
-        await this.api.sendMessage(chatId, error.message || 'Could not remove feature');
-      }
+    if (session.kind === 'await_work_type') {
+      setControlSession(userId, { kind: 'await_work_title', typeName: text });
+      await this.api.sendMessage(
+        chatId,
+        `ناوی ئەرکە تایبەتەکە بنووسە بۆ جۆری "${text}" (نموونە: بڕینی قوماش A):`
+      );
       return;
     }
 
-    if (parsed.command === 'enable' || parsed.command === 'disable') {
-      if (!parsed.rest) {
-        await this.api.sendMessage(chatId, `Usage: /${parsed.command} <name>`);
-        return;
-      }
+    if (session.kind === 'await_work_title') {
       try {
-        const feature = setFeatureEnabled(parsed.rest, parsed.command === 'enable');
+        const result = addWork(session.typeName, text);
+        clearControlSession(userId);
         await this.api.sendMessage(
           chatId,
-          `Feature "${feature.name}" is now ${feature.enabled ? 'ON' : 'OFF'}.`
+          `ئەرکی "${result.work.title}" زیاد کرا بۆ جۆری "${result.type.name}".`,
+          { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
-        await this.api.sendMessage(chatId, error.message || 'Could not update feature');
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, error.message || 'زیادکردنی ئەرک سەرنەکەوت', {
+          reply_markup: controlErakekanKeyboard(),
+        });
       }
       return;
     }
 
-    if (parsed.command === 'get') {
-      if (!parsed.rest) {
-        await this.api.sendMessage(chatId, 'Usage: /get <name>');
-        return;
-      }
-      const feature = getFeature(parsed.rest);
-      if (!feature) {
-        await this.api.sendMessage(chatId, `Feature "${parsed.rest}" not found.`);
-        return;
-      }
-      await this.api.sendMessage(chatId, formatFeatures([feature]));
-      return;
-    }
-
-    if (parsed.command === 'info') {
-      const parts = parsed.rest.split(/\s+/);
-      const name = parts.shift();
-      const info = parts.join(' ').trim();
-      if (!name || !info) {
-        await this.api.sendMessage(chatId, 'Usage: /info <name> <text>');
-        return;
-      }
+    if (session.kind === 'await_remove_type_name') {
       try {
-        const feature = setFeatureInfo(name, info);
+        const removed = removeWorkType(text);
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, `جۆری "${removed.name}" سڕایەوە.`, {
+          reply_markup: controlErakekanKeyboard(),
+        });
+      } catch (error: any) {
+        await this.api.sendMessage(chatId, error.message || 'سڕینەوە سەرنەکەوت');
+      }
+      return;
+    }
+
+    if (session.kind === 'await_remove_work_type') {
+      setControlSession(userId, { kind: 'await_remove_work_title', typeName: text });
+      const type = listWorkTypes().find(
+        (entry) => entry.name.toLowerCase() === text.toLowerCase() || entry.id === text
+      );
+      const works = type?.works || [];
+      await this.api.sendMessage(
+        chatId,
+        works.length
+          ? `ناوی ئەرکەکە بنووسە بۆ سڕینەوە:\n${works.map((work) => `• ${work.title}`).join('\n')}`
+          : `هیچ ئەرکێک لە جۆری "${text}" نییە. ناوی ئەرک بنووسە یان گەڕانەوە.`
+      );
+      return;
+    }
+
+    if (session.kind === 'await_remove_work_title') {
+      try {
+        const result = removeWork(session.typeName, text);
+        clearControlSession(userId);
         await this.api.sendMessage(
           chatId,
-          `Updated info for "${feature.name}".\n${feature.info}`
+          `ئەرکی "${result.work.title}" لە جۆری "${result.type.name}" سڕایەوە.`,
+          { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
-        await this.api.sendMessage(chatId, error.message || 'Could not update feature info');
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, error.message || 'سڕینەوە سەرنەکەوت', {
+          reply_markup: controlErakekanKeyboard(),
+        });
       }
+      return;
     }
+
+    await this.api.sendMessage(
+      chatId,
+      `نەناسرا. دوگمەی "${BTN.erakekan}" دابگرە یان /help بنێرە.`,
+      { reply_markup: controlHomeKeyboard() }
+    );
   }
 }

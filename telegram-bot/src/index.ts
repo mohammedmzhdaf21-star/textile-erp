@@ -2,7 +2,7 @@ import { TelegramApi } from './api.js';
 import { StandaloneTelegramBot } from './bot.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
-import { getFeaturesPath, listFeatures } from './features.js';
+import { getErakekanPath, listWorkTypes } from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
 import { getStorePath, readLinkedGroup } from './store.js';
 import type { TelegramUpdate } from './types.js';
@@ -55,13 +55,14 @@ async function main() {
 
   const startGroupUrl = buildStartGroupUrl(mainMe.username);
   const linked = readLinkedGroup();
-  const features = listFeatures();
+  const types = listWorkTypes();
+  const works = types.reduce((sum, type) => sum + type.works.length, 0);
 
   console.log('Standalone Telegram bots are running (not linked to Textile ERP).');
   console.log(`Main bot: @${mainMe.username} (${mainMe.first_name})`);
   console.log(`Create / link a group: ${startGroupUrl}`);
   console.log(`Linked-group store: ${getStorePath()}`);
-  console.log(`Features store: ${getFeaturesPath()} (${features.length} features)`);
+  console.log(`ئەرکەکان store: ${getErakekanPath()} (${types.length} types, ${works} works)`);
   if (linked) {
     console.log(`Already linked: ${linked.title} (${linked.chatId})`);
   } else {
@@ -91,7 +92,7 @@ async function main() {
     );
 
     console.log(`Control bot: @${controlMe.username}`);
-    console.log(`Open a private chat with @${controlMe.username} to /add /remove /info features.`);
+    console.log(`Open a private chat with @${controlMe.username} and tap ئەرکەکان to add work types.`);
     pollers.push(pollBot('control', controlApi, (update) => controlBot.handleUpdate(update)));
   } else {
     console.log('Control bot: not configured yet (set TELEGRAM_CONTROL_BOT_TOKEN in .env).');
