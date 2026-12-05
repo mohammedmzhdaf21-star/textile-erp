@@ -26,7 +26,7 @@ describe('ئەرکەکان + لقەکان store', () => {
 
       const added = erakekan.addWork('A', 'بڕینی قوماش A');
       assert.equal(added.work.title, 'بڕینی قوماش A');
-      assert.equal(added.work.status, 'open');
+      assert.equal(added.work.status, 'listed');
       assert.equal(added.branch.works.length, 1);
 
       const all = erakekan.formatErakekanSection();
@@ -37,7 +37,8 @@ describe('ئەرکەکان + لقەکان store', () => {
       const stats = erakekan.countStats();
       assert.equal(stats.branches, 1);
       assert.equal(stats.works, 1);
-      assert.equal(stats.open, 1);
+      assert.equal(stats.listed, 1);
+      assert.equal(stats.open, 0);
 
       erakekan.removeWork('A', 'بڕینی قوماش A');
       erakekan.removeBranch('A');
@@ -45,10 +46,32 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('assigns multiple listed works for a branch to the point bot', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const a = erakekan.addWork('C', 'ئەرک ١');
+      const b = erakekan.addWork('C', 'ئەرک ٢');
+      erakekan.addWork('C', 'ئەرک ٣');
+      assert.equal(erakekan.listListedWorks('C').length, 3);
+      assert.equal(erakekan.listOpenWorks().length, 0);
+
+      const assigned = erakekan.assignWorksToPoint('C', [a.work.id, b.work.id]);
+      assert.equal(assigned.assigned.length, 2);
+      assert.equal(erakekan.listOpenWorks().length, 2);
+      assert.equal(erakekan.listListedWorks('C').length, 1);
+
+      const all = erakekan.assignAllListedInBranch('C');
+      assert.equal(all.assigned.length, 1);
+      assert.equal(erakekan.listListedWorks('C').length, 0);
+      assert.equal(erakekan.listOpenWorks().length, 3);
+    });
+  });
+
   it('take → before photo → check done → after photo', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('C');
       const created = erakekan.addWork('C', 'کارێکی تاقیکردنەوە');
+      erakekan.assignWorksToPoint('C', [created.work.id]);
       assert.equal(erakekan.listOpenWorks().length, 1);
 
       const taken = erakekan.takeWork('C', created.work.id, {

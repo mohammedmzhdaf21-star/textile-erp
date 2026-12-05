@@ -101,7 +101,9 @@ async function main() {
     );
 
     console.log(`Control bot: @${controlMe.username}`);
-    console.log(`Open @${controlMe.username}: tap لقەکان then ئەرکەکان to add branch → work.`);
+    console.log(
+      `Open @${controlMe.username}: add works, then ناردن بۆ پۆینت to assign multiple to the point bot.`
+    );
     pollers.push(pollBot('control', controlApi, (update) => controlBot.handleUpdate(update)));
   } else {
     console.log('Control bot: not configured yet (set TELEGRAM_CONTROL_BOT_TOKEN in .env).');

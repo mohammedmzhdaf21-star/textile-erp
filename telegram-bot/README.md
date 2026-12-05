@@ -13,8 +13,9 @@ No جۆر level. Every work is stored directly under a branch.
 
 ## Flow
 
-1. **Info bot** — add branches and works. Each new work is assigned to the point bot (`open`).
-2. **Point bot** — users take an open work, then:
+1. **Info bot** — add branches and works (`listed`, not on point yet).
+2. **Info bot → ناردن بۆ پۆینت** — pick a branch, select multiple works (or assign all) → they become `open` on the point bot.
+3. **Point bot** — users take an open work, then:
    1. Upload **before** photo
    2. Tap **پشکنینی تەواو** (check done) — must be before the after photo
    3. Upload **after** photo (finishing proof) → completed
@@ -67,7 +68,7 @@ npm start
 
 1. **لقەکان** → زیادکردنی لق  
 2. **ئەرکەکان** → زیادکردنی ئەرک (choose branch, then work title)  
-   New works appear on the point bot automatically.
+3. **ناردن بۆ پۆینت** → choose branch → tap works to multi-select → ناردنی هەڵبژێردراوەکان (or ناردنی هەموو ئەم لقە)
 
 ## Point bot
 

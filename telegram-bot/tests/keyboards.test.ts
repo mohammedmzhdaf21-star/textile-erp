@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  CONTROL_CB,
   POINT_CB,
+  parseControlCallback,
   parsePointCallback,
   pointBranchesInlineKeyboard,
   pointWorksInlineKeyboard,
@@ -59,6 +61,29 @@ describe('point bot inline keyboards', () => {
       workId: 'def456',
     });
     assert.equal(parsePointCallback('nope'), null);
+  });
+
+  it('parses control assign callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignBranches), {
+      kind: 'assign_branches',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignBranch('b1')), {
+      kind: 'assign_branch',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.toggle('b1', 'w1')), {
+      kind: 'toggle',
+      branchId: 'b1',
+      workId: 'w1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignSelected('b1')), {
+      kind: 'assign_selected',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignAll('b1')), {
+      kind: 'assign_all',
+      branchId: 'b1',
+    });
   });
 
   it('builds branch and work inline buttons instead of a text list', () => {

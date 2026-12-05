@@ -3,8 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** open → taken → before → done_checked → completed */
-export type WorkStatus = 'open' | 'taken' | 'before' | 'done_checked' | 'completed';
+/** listed (info only) → open (point) → taken → before → done_checked → completed */
+export type WorkStatus =
+  | 'listed'
+  | 'open'
+  | 'taken'
+  | 'before'
+  | 'done_checked'
+  | 'completed';
 
 export type WorkPhoto = {
   fileId: string;
@@ -23,9 +29,10 @@ export type WorkItem = {
   title: string;
   note: string;
   createdAt: string;
-  /** Listed in info bot and available on point bot when `open`. */
+  /** `listed` = info bot only; `open` = assigned to point bot for users to take. */
   status: WorkStatus;
-  assignedAt: string;
+  /** Set when assigned to the point bot (`open`). */
+  assignedAt: string | null;
   takenBy: WorkTaker | null;
   takenAt: string | null;
   beforePhoto: WorkPhoto | null;
@@ -51,6 +58,7 @@ const storePath = path.join(dataDir, 'erakekan.json');
 const photosDir = path.join(dataDir, 'photos');
 
 const STATUS_LABEL: Record<WorkStatus, string> = {
+  listed: 'لە زانیاری (نەنێردراو)',
   open: 'کراوە (پۆینت)',
   taken: 'گیراوە — وێنەی پێش',
   before: 'وێنەی پێش — چاوەڕوانی تەواو',
@@ -83,6 +91,7 @@ function normalizeName(name: string): string {
 function parseStatus(raw: unknown): WorkStatus {
   const value = String(raw || '');
   if (
+    value === 'listed' ||
     value === 'open' ||
     value === 'taken' ||
     value === 'before' ||
@@ -91,6 +100,7 @@ function parseStatus(raw: unknown): WorkStatus {
   ) {
     return value;
   }
+  // Legacy rows without status stay available on point until re-managed.
   return 'open';
 }
 
@@ -129,7 +139,7 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     note: typeof raw.note === 'string' ? raw.note : '',
     createdAt,
     status: parseStatus(raw.status),
-    assignedAt: String(raw.assignedAt || createdAt),
+    assignedAt: raw.assignedAt == null || raw.assignedAt === '' ? null : String(raw.assignedAt),
     takenBy: parseTaker(raw.takenBy),
     takenAt: raw.takenAt == null ? null : String(raw.takenAt),
     beforePhoto: parsePhoto(raw.beforePhoto),
@@ -173,8 +183,8 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         title: typeName,
         note: '',
         createdAt,
-        status: 'open',
-        assignedAt: createdAt,
+        status: 'listed',
+        assignedAt: null,
         takenBy: null,
         takenAt: null,
         beforePhoto: null,
@@ -322,7 +332,7 @@ export function removeBranch(nameOrId: string): Branch {
   return removed!;
 }
 
-/** Creating a work in the info bot assigns it to the point bot (`open`). */
+/** Creating a work in the info bot keeps it `listed` until assigned to the point bot. */
 export function addWork(
   branchNameOrId: string,
   title: string,
@@ -345,8 +355,8 @@ export function addWork(
     title: cleanedTitle,
     note: note.trim(),
     createdAt: now,
-    status: 'open',
-    assignedAt: now,
+    status: 'listed',
+    assignedAt: null,
     takenBy: null,
     takenAt: null,
     beforePhoto: null,
@@ -357,6 +367,78 @@ export function addWork(
   branch.works.push(work);
   writeStore(store);
   return { branch, work };
+}
+
+export function listListedWorks(
+  branchFilter?: string
+): Array<{ branch: Branch; work: WorkItem }> {
+  const branches = listBranches();
+  const scoped = branchFilter
+    ? branches.filter(
+        (branch) =>
+          branch.id === branchFilter ||
+          branch.name.toLowerCase() === normalizeName(branchFilter).toLowerCase()
+      )
+    : branches;
+
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of scoped) {
+    for (const work of branch.works) {
+      if (work.status === 'listed') rows.push({ branch, work });
+    }
+  }
+  return rows;
+}
+
+/** Assign one or more listed works on a branch so they appear on the point bot. */
+export function assignWorksToPoint(
+  branchNameOrId: string,
+  workIds: string[]
+): { branch: Branch; assigned: WorkItem[] } {
+  const uniqueIds = [...new Set(workIds.map(String).filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    throw new Error('هیچ ئەرکێک هەڵنەبژێردراوە.');
+  }
+
+  const store = readStore();
+  const branchIndex = findBranchIndex(store, branchNameOrId);
+  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
+  const branch = store.branches[branchIndex]!;
+  const now = new Date().toISOString();
+  const assigned: WorkItem[] = [];
+
+  for (const workId of uniqueIds) {
+    const workIndex = findWorkInBranch(branch, workId);
+    if (workIndex < 0) {
+      throw new Error(`ئەرکی "${workId}" لەم لقەدا نەدۆزرایەوە`);
+    }
+    const work = branch.works[workIndex]!;
+    if (work.status !== 'listed') {
+      throw new Error(`ئەرکی "${work.title}" ئامادەی ناردن نییە (${statusLabel(work.status)}).`);
+    }
+    const next: WorkItem = {
+      ...work,
+      status: 'open',
+      assignedAt: now,
+    };
+    branch.works[workIndex] = next;
+    assigned.push(next);
+  }
+
+  writeStore(store);
+  return { branch, assigned };
+}
+
+export function assignAllListedInBranch(
+  branchNameOrId: string
+): { branch: Branch; assigned: WorkItem[] } {
+  const branch = findBranch(branchNameOrId);
+  if (!branch) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
+  const ids = branch.works.filter((work) => work.status === 'listed').map((work) => work.id);
+  if (ids.length === 0) {
+    throw new Error(`لقی "${branch.name}" ئەرکی نەنێردراوی نییە.`);
+  }
+  return assignWorksToPoint(branch.id, ids);
 }
 
 export function removeWork(
@@ -559,6 +641,7 @@ export function countStats(branches: Branch[] = listBranches()) {
   return {
     branches: branches.length,
     works: works.length,
+    listed: works.filter((work) => work.status === 'listed').length,
     open: works.filter((work) => work.status === 'open').length,
     active: works.filter((work) =>
       work.status === 'taken' || work.status === 'before' || work.status === 'done_checked'

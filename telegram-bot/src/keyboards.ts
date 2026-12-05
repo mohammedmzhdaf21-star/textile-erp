@@ -9,6 +9,7 @@ export const BTN = {
   listBranches: 'لیستی لقەکان',
   removeBranch: 'سڕینەوەی لق',
   addWork: 'زیادکردنی ئەرک',
+  assign: 'ناردن بۆ پۆینت',
   list: 'لیستی ئەرکەکان',
   removeWork: 'سڕینەوەی ئەرک',
   help: 'یارمەتی',
@@ -43,9 +44,101 @@ export function controlBranchesKeyboard() {
 
 export function controlErakekanKeyboard() {
   return {
-    keyboard: [[BTN.addWork, BTN.list], [BTN.removeWork], [BTN.back]],
+    keyboard: [
+      [BTN.addWork, BTN.assign],
+      [BTN.list, BTN.removeWork],
+      [BTN.back],
+    ],
     resize_keyboard: true,
   };
+}
+
+/** Control-bot assign callbacks (multi-select listed works for a branch). */
+export const CONTROL_CB = {
+  assignBranches: 'c:ab',
+  assignBranch: (branchId: string) => `c:abr:${branchId}`,
+  toggle: (branchId: string, workId: string) => `c:at:${branchId}:${workId}`,
+  assignSelected: (branchId: string) => `c:ac:${branchId}`,
+  assignAll: (branchId: string) => `c:aa:${branchId}`,
+  cancel: 'c:ax',
+} as const;
+
+export function parseControlCallback(data: string):
+  | { kind: 'assign_branches' }
+  | { kind: 'cancel' }
+  | { kind: 'assign_branch'; branchId: string }
+  | { kind: 'toggle'; branchId: string; workId: string }
+  | { kind: 'assign_selected'; branchId: string }
+  | { kind: 'assign_all'; branchId: string }
+  | null {
+  if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
+  if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
+  if (data.startsWith('c:abr:')) {
+    const branchId = data.slice('c:abr:'.length);
+    return branchId ? { kind: 'assign_branch', branchId } : null;
+  }
+  if (data.startsWith('c:ac:')) {
+    const branchId = data.slice('c:ac:'.length);
+    return branchId ? { kind: 'assign_selected', branchId } : null;
+  }
+  if (data.startsWith('c:aa:')) {
+    const branchId = data.slice('c:aa:'.length);
+    return branchId ? { kind: 'assign_all', branchId } : null;
+  }
+  if (data.startsWith('c:at:')) {
+    const rest = data.slice('c:at:'.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const branchId = rest.slice(0, sep);
+    const workId = rest.slice(sep + 1);
+    return branchId && workId ? { kind: 'toggle', branchId, workId } : null;
+  }
+  return null;
+}
+
+export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
+  const rows = branches.map((branch) => {
+    const listed = branch.works.filter((work) => work.status === 'listed').length;
+    return [
+      {
+        text: truncateButtonText(`${branch.name} (${listed} نەنێردراو)`),
+        callback_data: CONTROL_CB.assignBranch(branch.id),
+      },
+    ];
+  });
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
+}
+
+export function controlAssignWorksInlineKeyboard(
+  branch: Branch,
+  listedWorks: WorkItem[],
+  selectedIds: string[]
+) {
+  const selected = new Set(selectedIds);
+  const rows = listedWorks.map((work) => {
+    const mark = selected.has(work.id) ? '✅ ' : '⬜ ';
+    return [
+      {
+        text: truncateButtonText(`${mark}${work.title}`),
+        callback_data: CONTROL_CB.toggle(branch.id, work.id),
+      },
+    ];
+  });
+  rows.push([
+    {
+      text: `ناردنی هەڵبژێردراوەکان (${selectedIds.length})`,
+      callback_data: CONTROL_CB.assignSelected(branch.id),
+    },
+  ]);
+  rows.push([
+    {
+      text: 'ناردنی هەموو ئەم لقە',
+      callback_data: CONTROL_CB.assignAll(branch.id),
+    },
+  ]);
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
 }
 
 export function pointHomeKeyboard() {

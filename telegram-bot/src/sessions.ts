@@ -9,7 +9,9 @@ export type ControlSession =
   | { kind: 'await_work_branch' }
   | { kind: 'await_work_title'; branchName: string }
   | { kind: 'await_remove_work_branch' }
-  | { kind: 'await_remove_work_title'; branchName: string };
+  | { kind: 'await_remove_work_title'; branchName: string }
+  | { kind: 'await_assign_branch' }
+  | { kind: 'assign_pick'; branchId: string; selected: string[] };
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const storePath = path.join(rootDir, 'data', 'control-sessions.json');
