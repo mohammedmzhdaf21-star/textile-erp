@@ -38,10 +38,17 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
   ].join('\n');
 }
 
+const LEGACY_TYPE_BUTTONS = new Set(['زیادکردنی جۆر', 'سڕینەوەی جۆر']);
+
 function branchNamesText(): string {
   const branches = listBranches();
   if (branches.length === 0) return 'هیچ لقێک نییە. سەرەتا لق زیاد بکە.';
   return branches.map((branch) => `• ${branch.name}`).join('\n');
+}
+
+function onlyBranchName(): string | null {
+  const branches = listBranches();
+  return branches.length === 1 ? branches[0]!.name : null;
 }
 
 export class ControlTelegramBot {
@@ -161,11 +168,31 @@ export class ControlTelegramBot {
       return;
     }
 
+    if (LEGACY_TYPE_BUTTONS.has(text)) {
+      clearControlSession(userId);
+      await this.api.sendMessage(
+        chatId,
+        'دوگمەی جۆر لابرا.\n/start بنێرە بۆ نوێکردنەوەی مێنوو، پاشان زیادکردنی ئەرک بەکاربهێنە.',
+        { reply_markup: controlHomeKeyboard() }
+      );
+      return;
+    }
+
     if (text === BTN.addWork) {
       if (listBranches().length === 0) {
         await this.api.sendMessage(chatId, 'سەرەتا لقێک زیاد بکە لە بەشی لقەکان.', {
           reply_markup: controlHomeKeyboard(),
         });
+        return;
+      }
+      const single = onlyBranchName();
+      if (single) {
+        setControlSession(userId, { kind: 'await_work_title', branchName: single });
+        await this.api.sendMessage(
+          chatId,
+          `ناوی ئەرکەکە بنووسە بۆ لقی "${single}":`,
+          { reply_markup: controlErakekanKeyboard() }
+        );
         return;
       }
       setControlSession(userId, { kind: 'await_work_branch' });
@@ -176,6 +203,21 @@ export class ControlTelegramBot {
     }
 
     if (text === BTN.removeWork) {
+      const single = onlyBranchName();
+      if (single) {
+        const branch = findBranch(single);
+        setControlSession(userId, { kind: 'await_remove_work_title', branchName: single });
+        await this.api.sendMessage(
+          chatId,
+          branch?.works.length
+            ? `ناوی ئەرکەکە بنووسە بۆ سڕینەوە لە لقی "${single}":\n${branch.works
+                .map((work) => `• ${work.title}`)
+                .join('\n')}`
+            : `لقی "${single}" ئەرکی نییە.`,
+          { reply_markup: controlErakekanKeyboard() }
+        );
+        return;
+      }
       setControlSession(userId, { kind: 'await_remove_work_branch' });
       await this.api.sendMessage(chatId, `ئەرک لە کام لق بسڕدرێتەوە؟\n${branchNamesText()}`, {
         reply_markup: controlErakekanKeyboard(),
@@ -278,9 +320,13 @@ export class ControlTelegramBot {
       return;
     }
 
+    const waiting =
+      session.kind === 'idle'
+        ? 'هیچ هەنگاوێکی چاوەڕوانکراو نییە.'
+        : `چاوەڕوانی تۆم: ${session.kind}`;
     await this.api.sendMessage(
       chatId,
-      `نەناسرا. دوگمەی "${BTN.branches}" یان "${BTN.erakekan}" دابگرە.`,
+      `نەزانرا.\n${waiting}\n\n/start بنێرە، یان دوگمەی "${BTN.erakekan}" دابگرە و دووبارە زیادکردنی ئەرک تاقیبکەرەوە.`,
       { reply_markup: controlHomeKeyboard() }
     );
   }
