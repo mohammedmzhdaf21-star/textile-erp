@@ -9,25 +9,36 @@ type ApiResponse<T> = {
 export class TelegramApi {
   constructor(private readonly token: string) {}
 
-  private async call<T>(method: string, body?: Record<string, unknown>): Promise<T> {
-    const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-
-    let payload: ApiResponse<T>;
+  private async call<T>(
+    method: string,
+    body?: Record<string, unknown>,
+    timeoutMs = 20000
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      payload = (await response.json()) as ApiResponse<T>;
-    } catch {
-      throw new Error(`Telegram ${method} returned a non-JSON response`);
-    }
+      const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
 
-    if (!response.ok || !payload.ok || payload.result === undefined) {
-      throw new Error(payload.description || `Telegram ${method} failed`);
-    }
+      let payload: ApiResponse<T>;
+      try {
+        payload = (await response.json()) as ApiResponse<T>;
+      } catch {
+        throw new Error(`Telegram ${method} returned a non-JSON response`);
+      }
 
-    return payload.result;
+      if (!response.ok || !payload.ok || payload.result === undefined) {
+        throw new Error(payload.description || `Telegram ${method} failed`);
+      }
+
+      return payload.result;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   getMe() {
@@ -35,11 +46,16 @@ export class TelegramApi {
   }
 
   getUpdates(offset?: number) {
-    return this.call<TelegramUpdate[]>('getUpdates', {
-      timeout: 30,
-      offset,
-      allowed_updates: ['message', 'my_chat_member'],
-    });
+    // Keep Telegram long-poll under our AbortController budget.
+    return this.call<TelegramUpdate[]>(
+      'getUpdates',
+      {
+        timeout: 25,
+        offset,
+        allowed_updates: ['message', 'my_chat_member'],
+      },
+      35000
+    );
   }
 
   sendMessage(

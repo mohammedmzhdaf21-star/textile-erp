@@ -190,7 +190,7 @@ export class ControlTelegramBot {
         setControlSession(userId, { kind: 'await_work_title', branchName: single });
         await this.api.sendMessage(
           chatId,
-          `ناوی ئەرکەکە بنووسە بۆ لقی "${single}":`,
+          `ئێستا لە دۆخی زیادکردنی ئەرکیت بۆ لقی "${single}".\nناوی ئەرک بنووسە.\nدەتوانیت چەند ئەرک لە دوای یەک بنووسیت.`,
           { reply_markup: controlErakekanKeyboard() }
         );
         return;
@@ -271,17 +271,27 @@ export class ControlTelegramBot {
     if (session.kind === 'await_work_title') {
       try {
         const result = addWork(session.branchName, text);
-        clearControlSession(userId);
+        // Keep accepting more works for the same branch until user taps گەڕانەوە / ئەرکەکان.
+        setControlSession(userId, {
+          kind: 'await_work_title',
+          branchName: session.branchName,
+        });
         await this.api.sendMessage(
           chatId,
-          `ئەرکی "${result.work.title}" زیاد کرا لەژێر لقی "${result.branch.name}".`,
+          `✅ ئەرک زیاد کرا\nلق: ${result.branch.name}\nئەرک: ${result.work.title}\n\nئەرکی داهاتوو بنووسە، یان «گەڕانەوە» دابگرە.`,
           { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
-        clearControlSession(userId);
-        await this.api.sendMessage(chatId, error.message || 'زیادکردنی ئەرک سەرنەکەوت', {
-          reply_markup: controlErakekanKeyboard(),
+        // Stay in the same mode so a duplicate/typo can be retried immediately.
+        setControlSession(userId, {
+          kind: 'await_work_title',
+          branchName: session.branchName,
         });
+        await this.api.sendMessage(
+          chatId,
+          `${error.message || 'زیادکردنی ئەرک سەرنەکەوت'}\n\nدووبارە ناوی ئەرک بنووسە، یان «گەڕانەوە» دابگرە.`,
+          { reply_markup: controlErakekanKeyboard() }
+        );
       }
       return;
     }
