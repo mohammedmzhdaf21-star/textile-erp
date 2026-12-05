@@ -27,10 +27,18 @@ export type TelegramChatMemberUpdated = {
   };
 };
 
+export type TelegramCallbackQuery = {
+  id: string;
+  from: TelegramUser;
+  data?: string;
+  message?: TelegramMessage;
+};
+
 export type TelegramUpdate = {
   update_id: number;
   message?: TelegramMessage;
   my_chat_member?: TelegramChatMemberUpdated;
+  callback_query?: TelegramCallbackQuery;
 };
 
 export type LinkedGroup = {

@@ -18,7 +18,11 @@ async function pollBot(
       const updates = await api.getUpdates(offset);
       for (const update of updates) {
         offset = update.update_id + 1;
-        const preview = update.message?.text || update.my_chat_member?.new_chat_member.status || '';
+        const preview =
+          update.message?.text ||
+          update.callback_query?.data ||
+          update.my_chat_member?.new_chat_member.status ||
+          '';
         if (preview) {
           console.log(`[${label}] update ${update.update_id}: ${String(preview).slice(0, 80)}`);
         }

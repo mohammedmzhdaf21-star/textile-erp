@@ -66,9 +66,11 @@ npm start
 
 ## Point bot
 
-- **لقەکان** — list branches
-- **ئەرکەکان** — works grouped by branch
-- `/erakekan A` — only branch A
+Branches and works open as **inline buttons** (not a plain text list):
+
+- **لقەکان** — tap a branch button
+- **ئەرکەکان** — tap a work button (one branch → works directly)
+- `/erakekan A` — works for branch A as buttons
 
 Data: `telegram-bot/data/erakekan.json`  
 Sessions: `telegram-bot/data/control-sessions.json` (persisted across restarts)

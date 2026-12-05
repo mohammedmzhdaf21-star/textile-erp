@@ -52,7 +52,7 @@ export class TelegramApi {
       {
         timeout: 25,
         offset,
-        allowed_updates: ['message', 'my_chat_member'],
+        allowed_updates: ['message', 'my_chat_member', 'callback_query'],
       },
       35000
     );
@@ -67,6 +67,30 @@ export class TelegramApi {
   ) {
     return this.call('sendMessage', {
       chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
+      ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
+    });
+  }
+
+  answerCallbackQuery(callbackQueryId: string, text?: string) {
+    return this.call('answerCallbackQuery', {
+      callback_query_id: callbackQueryId,
+      ...(text ? { text } : {}),
+    });
+  }
+
+  editMessageText(
+    chatId: number | string,
+    messageId: number,
+    text: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+    }
+  ) {
+    return this.call('editMessageText', {
+      chat_id: chatId,
+      message_id: messageId,
       text,
       disable_web_page_preview: true,
       ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
