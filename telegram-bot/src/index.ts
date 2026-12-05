@@ -1,11 +1,33 @@
-import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 import { TelegramApi } from './api.js';
 import { StandaloneTelegramBot } from './bot.js';
 import { buildStartGroupUrl } from './link.js';
 import { getStorePath, readLinkedGroup } from './store.js';
 
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const envPath = path.join(rootDir, '.env');
+
+function loadBotToken(): string | null {
+  dotenv.config({ path: envPath });
+  const fromEnv = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+
+  // Some runtimes scrub secret-looking keys from dotenv; fall back to a direct read.
+  try {
+    if (!fs.existsSync(envPath)) return null;
+    const match = fs.readFileSync(envPath, 'utf8').match(/^\s*TELEGRAM_BOT_TOKEN\s*=\s*(.*)$/m);
+    if (!match) return null;
+    return match[1].trim().replace(/^['"]|['"]$/g, '') || null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const token = loadBotToken();
   if (!token) {
     console.error('Missing TELEGRAM_BOT_TOKEN.');
     console.error('1. Open Telegram and message @BotFather');
