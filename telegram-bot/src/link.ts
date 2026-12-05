@@ -17,7 +17,9 @@ export function extractCommandPayload(
 ): { command: string; payload: string | null } | null {
   if (!text) return null;
   const username = botUsername?.replace(/^@/, '') || '[\\w]+';
-  const match = text.trim().match(new RegExp(`^/(start|link|status|unlink|help)(?:@${username})?(?:\\s+(\\S+))?$`, 'i'));
+  const match = text
+    .trim()
+    .match(new RegExp(`^/(start|link|status|unlink|help|features)(?:@${username})?(?:\\s+(\\S+))?$`, 'i'));
   if (!match) return null;
   return {
     command: match[1]!.toLowerCase(),
@@ -50,7 +52,7 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
     '',
     'Or add me to a group and send /link',
     '',
-    'Commands: /help /status /link /unlink',
+    'Commands: /help /status /features /link /unlink',
     linkedLine,
   ].join('\n');
 }

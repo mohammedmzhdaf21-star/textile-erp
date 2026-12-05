@@ -6,6 +6,7 @@ import {
   isGroupChat,
   toLinkedGroup,
 } from './link.js';
+import { formatFeatures, listFeatures } from './features.js';
 import { clearLinkedGroup, readLinkedGroup, writeLinkedGroup } from './store.js';
 import type { BotProfile, TelegramUpdate } from './types.js';
 
@@ -76,11 +77,23 @@ export class StandaloneTelegramBot {
 
     if (parsed.command === 'status') {
       const linked = readLinkedGroup();
+      const enabledCount = listFeatures().filter((feature) => feature.enabled).length;
       await this.api.sendMessage(
         chatId,
         linked
-          ? `Linked group: ${linked.title}\nType: ${linked.type}\nChat id: ${linked.chatId}\nLinked at: ${linked.linkedAt}`
+          ? `Linked group: ${linked.title}\nType: ${linked.type}\nChat id: ${linked.chatId}\nLinked at: ${linked.linkedAt}\nEnabled features: ${enabledCount}`
           : 'No group is linked yet. Use the Create / link group URL from the bot startup log, or send /link inside a group.'
+      );
+      return;
+    }
+
+    if (parsed.command === 'features') {
+      const enabled = listFeatures().filter((feature) => feature.enabled);
+      await this.api.sendMessage(
+        chatId,
+        enabled.length > 0
+          ? `Enabled features for this bot:\n\n${formatFeatures(enabled)}`
+          : 'No enabled features yet. Use the control bot private chat to /add and /info features.'
       );
       return;
     }

@@ -1,53 +1,83 @@
-# Standalone Telegram bot
+# Standalone Telegram bots
 
 Independent of Textile ERP. This folder is a separate Node app: it does **not** call the ERP API, does **not** write ERP settings, and does **not** send ERP notifications.
 
-It creates a BotFather bot workflow and links **one Telegram group chat** to this bot process.
+There are two BotFather bots:
 
-## 1. Create the bot with BotFather
+1. **Main bot** — joins / links one Telegram group.
+2. **Control bot** — private chat used as an input panel to add/remove features and set information for the main bot.
 
-1. Open Telegram and message [@BotFather](https://t.me/BotFather).
-2. Send `/newbot`.
-3. Choose a display name and a username ending in `bot`.
-4. Copy the HTTP API token.
-5. Optional: send `/setjoingroups` and allow the bot to be added to groups.
+## 1. Create the bots with BotFather
+
+### Main bot
+1. Message [@BotFather](https://t.me/BotFather) → `/newbot`
+2. Copy the token into `TELEGRAM_BOT_TOKEN`
+3. Optional: `/setjoingroups` so it can be added to groups
+
+### Control bot
+1. Create a **second** bot with BotFather (`/newbot`)
+2. Copy that token into `TELEGRAM_CONTROL_BOT_TOKEN`
+3. Open a private chat with the control bot (do not add it to the group)
 
 ## 2. Configure and run
 
 ```bash
 cd telegram-bot
 cp .env.example .env
-# paste TELEGRAM_BOT_TOKEN=... into .env
+# set TELEGRAM_BOT_TOKEN and TELEGRAM_CONTROL_BOT_TOKEN
 npm install
 npm start
 ```
 
-On startup the bot prints a deep link like:
+## 3. Link a group to the main bot
+
+Startup prints:
 
 ```text
-https://t.me/<YourBot>?startgroup=link
+https://t.me/<MainBot>?startgroup=link
 ```
 
-## 3. Create / link a group chat
+Open it, create or pick a group, and add the main bot.
 
-1. Open that `startgroup` link in Telegram.
-2. Create a **new** group or choose an existing one.
-3. Confirm adding the bot.
-4. The bot replies in the group and saves the chat id under `telegram-bot/data/linked-group.json`.
+### Main bot commands
 
-You can also add the bot to a group manually and send `/link`.
+| Command | Effect |
+| --- | --- |
+| `/help` | Link instructions |
+| `/status` | Linked group + enabled feature count |
+| `/features` | Show enabled features and their info |
+| `/link` | Link the current group |
+| `/unlink` | Clear the saved linked group |
 
-### Commands
+## 4. Manage features with the control bot
 
-| Command | Where | Effect |
-| --- | --- | --- |
-| `/help` | anywhere | Show link instructions |
-| `/status` | anywhere | Show the linked group |
-| `/link` | inside a group | Link that group to this bot |
-| `/unlink` | anywhere | Clear the saved linked group |
+In a **private chat** with the control bot:
+
+| Command | Effect |
+| --- | --- |
+| `/list` | Show all features |
+| `/add <name>` | Add a feature |
+| `/remove <name>` | Remove a feature |
+| `/enable <name>` | Turn a feature on |
+| `/disable <name>` | Turn a feature off |
+| `/info <name> <text>` | Set input information for a feature |
+| `/get <name>` | Show one feature |
+| `/status` | Main bot link + feature counts |
+
+Example:
+
+```text
+/add welcome
+/info welcome Welcome to the shop group
+/disable welcome
+/remove welcome
+```
+
+Feature data is stored in `telegram-bot/data/features.json`.
+The first private user who talks to the control bot becomes its owner (or set `TELEGRAM_CONTROL_OWNER_ID`).
 
 ## Notes
 
 - Long-polling only (no public webhook required).
-- Linked group state is local JSON on disk, not the ERP database.
-- Keep the BotFather token private; never commit `.env`.
+- Linked group + features are local JSON on disk, not the ERP database.
+- Keep BotFather tokens private; never commit `.env`.
