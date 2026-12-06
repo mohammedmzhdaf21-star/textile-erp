@@ -202,6 +202,9 @@
       let imageBase64 = null;
       let clientUploadId = null;
       let busy = false;
+      let switchingCam = false;
+      let flipLockUntil = 0;
+      let gUMInFlight = null;
       let phase = 'live'; // live | preview
       let videoInputs = [];
       let currentDeviceId = null;
@@ -330,51 +333,8 @@
         return (videoInputs[videoInputs.length - 1] || videoInputs[0]).deviceId;
       }
 
-      async function getStreamForFacing(facing, deviceId) {
-        const attempts = [];
-        if (deviceId) {
-          attempts.push({
-            audio: false,
-            video: {
-              deviceId: { exact: deviceId },
-              width: { ideal: 1280 },
-              height: { ideal: 1280 },
-            },
-          });
-        }
-        // facingMode ideal then exact — iOS often ignores ideal alone for front.
-        attempts.push({
-          audio: false,
-          video: {
-            facingMode: { ideal: facing },
-            width: { ideal: 1280 },
-            height: { ideal: 1280 },
-          },
-        });
-        attempts.push({
-          audio: false,
-          video: {
-            facingMode: { exact: facing },
-            width: { ideal: 1280 },
-            height: { ideal: 1280 },
-          },
-        });
-        attempts.push({ audio: false, video: { facingMode: facing } });
-        attempts.push({ audio: false, video: true });
-
-        let lastErr = null;
-        for (let i = 0; i < attempts.length; i += 1) {
-          try {
-            return await navigator.mediaDevices.getUserMedia(attempts[i]);
-          } catch (err) {
-            lastErr = err;
-          }
-        }
-        throw lastErr || new Error('getUserMedia failed');
-      }
-
-      function updateMirrorFromStream(s, facing) {
-        let facingNow = facing;
+      function readCurrentFacingFromStream(s, fallback) {
+        let facingNow = fallback || preferredFacing || 'user';
         try {
           const track = s && s.getVideoTracks && s.getVideoTracks()[0];
           const settings = track && track.getSettings ? track.getSettings() : {};
@@ -388,9 +348,105 @@
               if (trackLabelLooksFront(match.label)) facingNow = 'user';
               else if (trackLabelLooksBack(match.label)) facingNow = 'environment';
             }
-            currentDeviceId = settings.deviceId || currentDeviceId;
           }
+          if (settings.deviceId) currentDeviceId = settings.deviceId;
         } catch (_) {}
+        return facingNow === 'environment' ? 'environment' : 'user';
+      }
+
+      async function getUserMediaExclusive(constraints) {
+        // Serialize getUserMedia — concurrent calls race on iOS/Telegram WebView.
+        while (gUMInFlight) {
+          try {
+            await gUMInFlight;
+          } catch (_) {}
+        }
+        const pending = navigator.mediaDevices.getUserMedia(constraints);
+        gUMInFlight = pending.then(
+          function (s) {
+            gUMInFlight = null;
+            return s;
+          },
+          function (err) {
+            gUMInFlight = null;
+            throw err;
+          }
+        );
+        return gUMInFlight;
+      }
+
+      async function getStreamForFacing(facing, deviceId, opts) {
+        const options = opts || {};
+        const allowAnyFallback = options.allowAnyFallback !== false;
+        const attempts = [];
+        // For flips: prefer exact facingMode first (iOS often hides labels/deviceIds).
+        if (options.preferExactFacing) {
+          attempts.push({
+            audio: false,
+            video: {
+              facingMode: { exact: facing },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+          attempts.push({
+            audio: false,
+            video: {
+              facingMode: { ideal: facing },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+          attempts.push({ audio: false, video: { facingMode: facing } });
+        }
+        if (deviceId) {
+          attempts.push({
+            audio: false,
+            video: {
+              deviceId: { exact: deviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+        }
+        if (!options.preferExactFacing) {
+          // facingMode ideal then exact — iOS often ignores ideal alone for front.
+          attempts.push({
+            audio: false,
+            video: {
+              facingMode: { ideal: facing },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+          attempts.push({
+            audio: false,
+            video: {
+              facingMode: { exact: facing },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+          attempts.push({ audio: false, video: { facingMode: facing } });
+        }
+        // Never use bare {video:true} on flip — it often reopens the same camera.
+        if (allowAnyFallback) {
+          attempts.push({ audio: false, video: true });
+        }
+
+        let lastErr = null;
+        for (let i = 0; i < attempts.length; i += 1) {
+          try {
+            return await getUserMediaExclusive(attempts[i]);
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        throw lastErr || new Error('getUserMedia failed');
+      }
+
+      function updateMirrorFromStream(s, facing) {
+        const facingNow = readCurrentFacingFromStream(s, facing);
         mirrorPreview = facingNow === 'user';
         preferredFacing = facingNow;
         applyMirrorClass();
@@ -527,36 +583,100 @@
       }
 
       async function flipCamera() {
-        if (busy || phase !== 'live') return;
+        if (busy || switchingCam || phase !== 'live') return;
+        const now = Date.now();
+        if (now < flipLockUntil) return;
+        switchingCam = true;
         busy = true;
+        flipLockUntil = now + 700;
         flipBtn.disabled = true;
+        const prevLabel = flipBtn.textContent;
+        flipBtn.textContent = '⏳ گۆڕین…';
+        showStatus('گۆڕینی کامێرا…', true);
         try {
           await refreshVideoInputs();
-          let nextFacing = preferredFacing === 'user' ? 'environment' : 'user';
-          let nextDeviceId = null;
-          if (videoInputs.length >= 2) {
+          const currentFacing = readCurrentFacingFromStream(stream, preferredFacing);
+          const nextFacing = currentFacing === 'user' ? 'environment' : 'user';
+          // Prefer opposite labelled device when iOS finally exposes labels after permission.
+          let nextDeviceId = pickDeviceIdForFacing(nextFacing);
+          if (
+            nextDeviceId &&
+            currentDeviceId &&
+            nextDeviceId === currentDeviceId &&
+            videoInputs.length >= 2
+          ) {
             const idx = Math.max(
               0,
               videoInputs.findIndex(function (d) {
                 return d.deviceId === currentDeviceId;
               })
             );
-            const next = videoInputs[(idx + 1) % videoInputs.length];
-            nextDeviceId = next.deviceId;
-            if (trackLabelLooksFront(next.label)) nextFacing = 'user';
-            else if (trackLabelLooksBack(next.label)) nextFacing = 'environment';
+            nextDeviceId = videoInputs[(idx + 1) % videoInputs.length].deviceId;
           }
-          currentDeviceId = nextDeviceId;
-          preferredFacing = nextFacing;
-          await startCamera({
-            facing: nextFacing,
-            deviceId: nextDeviceId,
-            forceDevicePick: !nextDeviceId,
-            skipFrontRetry: true,
+
+          // Fully release the old stream before requesting the other lens (iOS quirk).
+          stopCamera();
+          await new Promise(function (r) {
+            setTimeout(r, 120);
           });
+
+          preferredFacing = nextFacing;
+          currentDeviceId = null;
+          stream = await getStreamForFacing(nextFacing, nextDeviceId, {
+            preferExactFacing: true,
+            allowAnyFallback: false,
+          });
+          video.srcObject = stream;
+          video.muted = true;
+          try {
+            await video.play();
+          } catch (_) {
+            startCamBtn.style.display = 'block';
+          }
+          await refreshVideoInputs();
+          updateMirrorFromStream(stream, nextFacing);
+          // If facingMode/deviceId claims didn't stick, try once more with only facingMode exact.
+          if (preferredFacing !== nextFacing) {
+            stopCamera();
+            await new Promise(function (r) {
+              setTimeout(r, 80);
+            });
+            stream = await getStreamForFacing(nextFacing, null, {
+              preferExactFacing: true,
+              allowAnyFallback: false,
+            });
+            video.srcObject = stream;
+            try {
+              await video.play();
+            } catch (_) {}
+            await refreshVideoInputs();
+            updateMirrorFromStream(stream, nextFacing);
+          }
+          syncMainButton();
+          showStatus(
+            preferredFacing === 'user' ? 'کامێرای پێشەوە چالاکە.' : 'کامێرای پشتەوە چالاکە.',
+            true
+          );
+        } catch (err) {
+          showStatus(
+            'گۆڕینی کامێرا سەرنەکەوت — دووبارە هەوڵبدە.\n' + ((err && err.message) || ''),
+            false
+          );
+          // Best effort restore so the user is not left without preview.
+          try {
+            await startCamera({
+              facing: preferredFacing,
+              forceDevicePick: true,
+              skipFrontRetry: true,
+            });
+          } catch (_) {}
         } finally {
+          switchingCam = false;
           busy = false;
+          flipBtn.textContent = prevLabel || '🔄 گۆڕینی کامێرا';
           flipBtn.disabled = false;
+          flipLockUntil = Date.now() + 350;
+          if (isAttendance || videoInputs.length > 1) flipBtn.hidden = false;
         }
       }
 
@@ -730,7 +850,9 @@
         showLive();
         await startCamera();
       });
-      flipBtn.addEventListener('click', function () {
+      flipBtn.addEventListener('click', function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (switchingCam || busy || phase !== 'live') return;
         flipCamera();
       });
       startCamBtn.addEventListener('click', async function () {

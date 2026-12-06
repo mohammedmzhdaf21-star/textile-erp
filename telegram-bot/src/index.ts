@@ -5,8 +5,15 @@ import { StandaloneTelegramBot } from './bot.js';
 import { resolveCameraPublicUrl, startCameraServer } from './cameraServer.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
-import { countStats, getErakekanPath, resetAttendanceWorksToOpen } from './erakekan.js';
+import {
+  countStats,
+  findWork,
+  getErakekanPath,
+  isAttendanceWorkTitle,
+  resetAttendanceWorksToOpen,
+} from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
+import { clearAttendancePointSessions } from './sessions.js';
 import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
 import type { TelegramUpdate } from './types.js';
 
@@ -164,6 +171,15 @@ async function main() {
   const resetAtt = resetAttendanceWorksToOpen();
   if (resetAtt > 0) {
     console.log(`[attendance] reset ${resetAtt} title(s) out of take/before/after back to open (selfie-only)`);
+  }
+  const clearedSessions = clearAttendancePointSessions((branchId, workId) => {
+    const found = findWork(branchId, workId);
+    return Boolean(found && isAttendanceWorkTitle(found.work.title));
+  });
+  if (clearedSessions > 0) {
+    console.log(
+      `[attendance] cleared ${clearedSessions} stuck before/after point session(s) on attendance titles`
+    );
   }
 
   startAttendanceScheduler({

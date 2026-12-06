@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { TelegramApi } from './api.js';
+import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
 import {
   type Branch,
   type WorkItem,
@@ -13,17 +14,30 @@ import { readLinkedGroup } from './store.js';
 
 const TELEGRAM_ALBUM_MAX = 10;
 
+export function formatWorkerCaptionName(taker: {
+  userId?: number;
+  name?: string | null;
+  username?: string | null;
+} | null): string {
+  if (!taker) return 'نەزانراو';
+  const name = resolvePersonDisplayName({
+    registeredName: taker.name,
+    username: taker.username,
+    fallbackId: taker.userId,
+  });
+  if (taker.username && !isGenericPlaceholderName(taker.name)) {
+    return `@${String(taker.username).replace(/^@/, '')} (${name})`;
+  }
+  return name;
+}
+
 export function buildCompletionAlbumCaption(
   work: WorkItem,
   branch: Branch,
   groupTitle?: string | null,
   section?: 'before' | 'after' | 'all'
 ): string {
-  const who = work.takenBy
-    ? work.takenBy.username
-      ? `@${work.takenBy.username} (${work.takenBy.name})`
-      : work.takenBy.name
-    : 'نەزانراو';
+  const who = formatWorkerCaptionName(work.takenBy);
   const sectionLine =
     section === 'before'
       ? `📷 وێنەی پێش (${work.beforePhotos.length})`

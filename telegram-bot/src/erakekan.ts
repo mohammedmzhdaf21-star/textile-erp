@@ -911,7 +911,18 @@ export function setBeforePhoto(
   userId: number,
   photo: WorkPhoto
 ): { branch: Branch; work: WorkItem } {
+  const preview = findWork(branchNameOrId, workIdOrTitle);
+  if (preview && isAttendanceWorkTitle(preview.work.title)) {
+    throw new Error(
+      'ئەمە ئەرکی ئامادەبوونە — وێنەی پێش نییە. تەنها سێڵفی ئامادەبوون بنێرە.'
+    );
+  }
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (isAttendanceWorkTitle(work.title)) {
+      throw new Error(
+        'ئەمە ئەرکی ئامادەبوونە — وێنەی پێش نییە. تەنها سێڵفی ئامادەبوون بنێرە.'
+      );
+    }
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی پێش بنێرێت.');
     }
@@ -971,7 +982,18 @@ export function setAfterPhoto(
   userId: number,
   photo: WorkPhoto
 ): { branch: Branch; work: WorkItem } {
+  const preview = findWork(branchNameOrId, workIdOrTitle);
+  if (preview && isAttendanceWorkTitle(preview.work.title)) {
+    throw new Error(
+      'ئەمە ئەرکی ئامادەبوونە — وێنەی دوای نییە. تەنها سێڵفی ئامادەبوون بنێرە.'
+    );
+  }
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (isAttendanceWorkTitle(work.title)) {
+      throw new Error(
+        'ئەمە ئەرکی ئامادەبوونە — وێنەی دوای نییە. تەنها سێڵفی ئامادەبوون بنێرە.'
+      );
+    }
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی دوای بنێرێت.');
     }

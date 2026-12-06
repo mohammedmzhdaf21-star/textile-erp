@@ -103,3 +103,19 @@ export function setPointSession(userId: number | string, session: PointSession):
 export function clearPointSession(userId: number | string): void {
   setPointSession(userId, { kind: 'idle' });
 }
+
+/** Clear before/after sessions that point at attendance titles (selfie-only flow). */
+export function clearAttendancePointSessions(
+  isAttendanceWork: (branchId: string, workId: string) => boolean
+): number {
+  const store = readPointAll();
+  let cleared = 0;
+  for (const [userId, session] of Object.entries(store)) {
+    if (session.kind !== 'await_before' && session.kind !== 'await_after') continue;
+    if (!isAttendanceWork(session.branchId, session.workId)) continue;
+    delete store[userId];
+    cleared += 1;
+  }
+  if (cleared > 0) writePointAll(store);
+  return cleared;
+}

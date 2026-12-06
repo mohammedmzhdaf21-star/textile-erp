@@ -27,4 +27,16 @@ describe('camera Mini App page (attendance front camera)', () => {
     // Attendance never loops for more photos after upload.
     assert.match(html, /data\.needMore && !isAttendance/);
   });
+
+  it('locks flip while switching and toggles facingMode deterministically', () => {
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    assert.match(html, /switchingCam/);
+    assert.match(html, /flipLockUntil/);
+    assert.match(html, /gUMInFlight/);
+    assert.match(html, /preferExactFacing/);
+    assert.match(html, /allowAnyFallback:\s*false/);
+    assert.match(html, /گۆڕینی کامێرا…/);
+    assert.match(html, /readCurrentFacingFromStream/);
+    assert.match(html, /facingMode:\s*\{\s*exact:\s*facing/);
+  });
 });

@@ -89,6 +89,18 @@ export class TelegramApi {
     return this.call<TelegramUser>('getMe');
   }
 
+  /** Private chats return first/last/username; groups return title/type. */
+  getChat(chatId: number | string) {
+    return this.call<{
+      id: number;
+      type: string;
+      title?: string;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+    }>('getChat', { chat_id: chatId });
+  }
+
   deleteWebhook(dropPendingUpdates = false) {
     return this.call<boolean>('deleteWebhook', {
       drop_pending_updates: dropPendingUpdates,
@@ -164,7 +176,9 @@ export class TelegramApi {
     push(photo);
     push(`\r\n--${boundary}--\r\n`);
 
-    const body = Buffer.concat(chunks);
+    // Uint8Array body — do not set Content-Length manually; undici rejects
+    // mismatched/duplicate length headers on Buffer bodies (UND_ERR_INVALID_ARG).
+    const body = new Uint8Array(Buffer.concat(chunks));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -172,7 +186,6 @@ export class TelegramApi {
         method: 'POST',
         headers: {
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': String(body.length),
         },
         body,
         signal: controller.signal,
@@ -229,7 +242,7 @@ export class TelegramApi {
     }
     push(`--${boundary}--\r\n`);
 
-    const body = Buffer.concat(chunks);
+    const body = new Uint8Array(Buffer.concat(chunks));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60000);
     try {
@@ -237,7 +250,6 @@ export class TelegramApi {
         method: 'POST',
         headers: {
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': String(body.length),
         },
         body,
         signal: controller.signal,

@@ -55,6 +55,7 @@ describe('attendance daily titles + reminders', () => {
 
   it('records one selfie per day with clientUploadId idempotency', async () => {
     await withAttendanceStore(async (att) => {
+      att.registerEmployee({ userId: 7, name: 'Ali' });
       const at = new Date('2026-12-03T05:50:00.000Z');
       const first = att.recordAttendanceSelfie({
         userId: 7,
@@ -92,10 +93,29 @@ describe('attendance daily titles + reminders', () => {
     });
   });
 
+  it('rejects selfie from non-registered user with a distinct message', async () => {
+    await withAttendanceStore(async (att) => {
+      assert.equal(att.isRegisteredEmployee(99), false);
+      assert.throws(
+        () =>
+          att.recordAttendanceSelfie({
+            userId: 99,
+            name: 'Stranger',
+            photoPath: '/tmp/x.jpg',
+            clientUploadId: 'u_x',
+            at: new Date('2026-12-03T05:50:00.000Z'),
+            timeZone: 'Asia/Baghdad',
+          }),
+        /تۆمارکراو/
+      );
+    });
+  });
+
   it('queues posts when no attendance chat is configured', async () => {
     await withAttendanceStore(async (att) => {
       delete process.env.ATTENDANCE_CHAT_ID;
       delete process.env.TELEGRAM_ATTENDANCE_CHAT_ID;
+      att.registerEmployee({ userId: 9, name: 'Sara' });
       // Isolate from live attendance-group.json by not using linked file in resolve —
       // resolveAttendanceChatId reads data/attendance-group.json from package data dir.
       // For unit test, enqueue path is enough:

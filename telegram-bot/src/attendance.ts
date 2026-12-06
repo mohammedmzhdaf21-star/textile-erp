@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
 import { loadEnvKey } from './env.js';
 import { readControlOwner } from './owner.js';
 
@@ -32,6 +33,9 @@ export type AttendanceCompletion = {
   late: boolean;
   photoPath: string | null;
   clientUploadId: string | null;
+  /** ISO when the selfie was successfully posted to the attendance group. */
+  groupPostedAt?: string | null;
+  groupMessageId?: number | null;
 };
 
 export type AttendancePendingPost = {
@@ -39,6 +43,10 @@ export type AttendancePendingPost = {
   createdAt: string;
   completion: AttendanceCompletion;
   photoPath: string | null;
+  attempts?: number;
+  nextAttemptAt?: string | null;
+  lastError?: string | null;
+  ownerNotifiedAt?: string | null;
 };
 
 export type AttendanceStore = {
@@ -222,15 +230,30 @@ export function registerEmployee(input: {
   userId: number;
   username?: string | null;
   name?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
 }): AttendanceEmployee {
   const store = readAttendanceStore();
   const key = String(input.userId);
   const now = new Date().toISOString();
   const prev = store.employees[key];
+  const incoming = resolvePersonDisplayName({
+    registeredName: input.name,
+    firstName: input.firstName,
+    lastName: input.lastName,
+    username: input.username ?? prev?.username,
+    fallbackId: input.userId,
+  });
+  // Never clobber a good registered name with a placeholder from Mini App / token auth.
+  const keepPrev =
+    prev?.name &&
+    !isGenericPlaceholderName(prev.name) &&
+    isGenericPlaceholderName(input.name) &&
+    !input.firstName;
   const employee: AttendanceEmployee = {
     userId: input.userId,
     username: input.username ?? prev?.username ?? null,
-    name: (input.name || prev?.name || 'employee').trim() || 'employee',
+    name: keepPrev ? prev!.name : incoming,
     registeredAt: prev?.registeredAt || now,
     lastSeenAt: now,
   };
@@ -239,8 +262,127 @@ export function registerEmployee(input: {
   return employee;
 }
 
+/** Resolve the public display name for an employee id (store first, never "user"). */
+export function resolveEmployeeDisplayName(
+  userId: number,
+  extras?: {
+    name?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    username?: string | null;
+  }
+): { name: string; username: string | null } {
+  const employee = getEmployee(userId);
+  const name = resolvePersonDisplayName({
+    registeredName: employee?.name,
+    firstName: extras?.firstName,
+    lastName: extras?.lastName,
+    username: extras?.username ?? employee?.username,
+    fallbackId: userId,
+  });
+  // If extras.name is a real name and store was placeholder, prefer extras only when
+  // it came from Telegram profile fields (first/last) — not a bare web "user".
+  const fromExtras = resolvePersonDisplayName({
+    registeredName: extras?.name,
+    firstName: extras?.firstName,
+    lastName: extras?.lastName,
+    username: extras?.username ?? employee?.username,
+    fallbackId: userId,
+  });
+  const chosen =
+    !isGenericPlaceholderName(employee?.name) ? name : fromExtras;
+  return {
+    name: chosen,
+    username: extras?.username ?? employee?.username ?? null,
+  };
+}
+
+export function updateEmployeeProfile(
+  userId: number,
+  patch: { name?: string | null; username?: string | null }
+): AttendanceEmployee | null {
+  const store = readAttendanceStore();
+  const key = String(userId);
+  const prev = store.employees[key];
+  if (!prev) return null;
+  const nextName =
+    patch.name && !isGenericPlaceholderName(patch.name) ? String(patch.name).trim() : prev.name;
+  const employee: AttendanceEmployee = {
+    ...prev,
+    name: nextName,
+    username: patch.username !== undefined ? patch.username : prev.username,
+    lastSeenAt: new Date().toISOString(),
+  };
+  store.employees[key] = employee;
+  writeStore(store);
+  return employee;
+}
+
+export function markAttendanceGroupPosted(
+  userId: number,
+  localDate: string,
+  info: { messageId?: number | null; at?: string } = {}
+): AttendanceCompletion | null {
+  const store = readAttendanceStore();
+  const day = store.completions[localDate];
+  const key = String(userId);
+  const existing = day?.[key];
+  if (!existing) return null;
+  const next: AttendanceCompletion = {
+    ...existing,
+    groupPostedAt: info.at || new Date().toISOString(),
+    groupMessageId: info.messageId ?? existing.groupMessageId ?? null,
+  };
+  day![key] = next;
+  writeStore(store);
+  return next;
+}
+
+export function updateCompletionDisplayName(
+  userId: number,
+  localDate: string,
+  name: string,
+  username: string | null
+): AttendanceCompletion | null {
+  const store = readAttendanceStore();
+  const key = String(userId);
+  const existing = store.completions[localDate]?.[key];
+  if (!existing) return null;
+  const next: AttendanceCompletion = {
+    ...existing,
+    name,
+    username,
+  };
+  store.completions[localDate]![key] = next;
+  // Keep log entries in sync for the same clientUploadId/day.
+  store.log = store.log.map((entry) =>
+    entry.userId === userId && entry.localDate === localDate
+      ? { ...entry, name, username }
+      : entry
+  );
+  writeStore(store);
+  return next;
+}
+
+export function listTodayCompletions(
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): AttendanceCompletion[] {
+  const { localDate } = getZonedParts(now, timeZone);
+  const day = readAttendanceStore().completions[localDate] || {};
+  return Object.values(day);
+}
+
 export function listEmployees(): AttendanceEmployee[] {
   return Object.values(readAttendanceStore().employees).sort((a, b) => a.userId - b.userId);
+}
+
+export function isRegisteredEmployee(userId: number): boolean {
+  return Boolean(readAttendanceStore().employees[String(userId)]);
+}
+
+export function getEmployee(userId: number): AttendanceEmployee | null {
+  return readAttendanceStore().employees[String(userId)] || null;
 }
 
 export function hasCompletedAttendanceToday(
@@ -299,21 +441,34 @@ export function recordAttendanceSelfie(input: {
   const at = input.at || new Date();
   const timeZone = input.timeZone || getAttendanceTimezone();
   const parts = getZonedParts(at, timeZone);
-  const store = readAttendanceStore();
   const key = String(input.userId);
-  registerEmployee({
-    userId: input.userId,
-    username: input.username,
-    name: input.name,
-  });
-  const employee = store.employees[key] || readAttendanceStore().employees[key]!;
-  // re-read after register
   const fresh = readAttendanceStore();
+  const employee = fresh.employees[key];
+  if (!employee) {
+    throw new Error(
+      'تەنها کارمەندی تۆمارکراو دەتوانێت سێڵفی ئامادەبوون بنێرێت. سەرەتا /start لە بۆتی پۆینت بنێرە.'
+    );
+  }
+  // Display name comes from the stored employee record (Telegram id), never a
+  // Mini App / camera-token placeholder like "user".
+  const display = resolveEmployeeDisplayName(input.userId, {
+    name: input.name,
+    username: input.username,
+  });
+  fresh.employees[key] = {
+    ...employee,
+    username: display.username ?? employee.username,
+    name: display.name,
+    lastSeenAt: at.toISOString(),
+  };
+  writeStore(fresh);
   const existing = fresh.completions[parts.localDate]?.[key];
 
   if (existing && input.clientUploadId && existing.clientUploadId === input.clientUploadId) {
     const next: AttendanceCompletion = {
       ...existing,
+      name: display.name,
+      username: display.username,
       photoPath: input.photoPath ?? existing.photoPath,
       at: existing.at,
     };
@@ -331,8 +486,8 @@ export function recordAttendanceSelfie(input: {
   const late = isLateForAttendance(at, timeZone);
   const completion: AttendanceCompletion = {
     userId: input.userId,
-    name: input.name || employee?.name || 'employee',
-    username: input.username ?? employee?.username ?? null,
+    name: display.name,
+    username: display.username,
     title: todayAttendanceTitle(at, timeZone),
     at: at.toISOString(),
     localDate: parts.localDate,
@@ -340,6 +495,8 @@ export function recordAttendanceSelfie(input: {
     late,
     photoPath: input.photoPath,
     clientUploadId: input.clientUploadId || null,
+    groupPostedAt: null,
+    groupMessageId: null,
   };
 
   if (!fresh.completions[parts.localDate]) fresh.completions[parts.localDate] = {};
@@ -394,13 +551,30 @@ export function resolveAttendanceChatId(): {
   return { chatId: null, source: 'none' };
 }
 
-export function enqueueAttendancePost(completion: AttendanceCompletion): AttendancePendingPost {
+export function enqueueAttendancePost(
+  completion: AttendanceCompletion,
+  meta: Partial<
+    Pick<AttendancePendingPost, 'attempts' | 'nextAttemptAt' | 'lastError' | 'ownerNotifiedAt'>
+  > = {}
+): AttendancePendingPost {
   const store = readAttendanceStore();
+  // Replace any existing pending row for the same user/day to avoid duplicate floods.
+  store.pendingPosts = store.pendingPosts.filter(
+    (p) =>
+      !(
+        p.completion.userId === completion.userId &&
+        p.completion.localDate === completion.localDate
+      )
+  );
   const post: AttendancePendingPost = {
     id: `ap_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     createdAt: new Date().toISOString(),
     completion,
     photoPath: completion.photoPath,
+    attempts: meta.attempts ?? 0,
+    nextAttemptAt: meta.nextAttemptAt ?? null,
+    lastError: meta.lastError ?? null,
+    ownerNotifiedAt: meta.ownerNotifiedAt ?? null,
   };
   store.pendingPosts.push(post);
   writeStore(store);
@@ -417,10 +591,26 @@ export function removePendingAttendancePost(id: string): void {
   writeStore(store);
 }
 
+export function writeAttendancePendingPost(post: AttendancePendingPost): void {
+  const store = readAttendanceStore();
+  const idx = store.pendingPosts.findIndex((p) => p.id === post.id);
+  if (idx >= 0) store.pendingPosts[idx] = post;
+  else store.pendingPosts.push(post);
+  writeStore(store);
+}
+
 export function formatAttendanceCaption(completion: AttendanceCompletion): string {
+  const identity = resolveEmployeeDisplayName(completion.userId, {
+    name: completion.name,
+    username: completion.username,
+  });
   const status = completion.late ? 'دواکەوتوو (late)' : 'لە کاتدا (on time)';
+  const handle =
+    identity.username && !identity.name.includes(`@${identity.username}`)
+      ? ` (@${identity.username})`
+      : '';
   return [
-    `👤 ${completion.name}${completion.username ? ` (@${completion.username})` : ''}`,
+    `👤 ${identity.name}${handle}`,
     `📅 ${completion.localDate}  🕒 ${completion.localTime}`,
     `📌 ${completion.title}`,
     `⏱ ${status}`,

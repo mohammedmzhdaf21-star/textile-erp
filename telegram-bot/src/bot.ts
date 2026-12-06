@@ -71,13 +71,19 @@ import {
   writeAttendanceGroup,
   writeLinkedGroup,
 } from './store.js';
+import { resolvePersonDisplayName } from './displayName.js';
 import type { BotProfile, TelegramUpdate, TelegramUser } from './types.js';
 
 function takerFromUser(user: TelegramUser) {
   return {
     userId: user.id,
     username: user.username || null,
-    name: user.first_name || 'user',
+    name: resolvePersonDisplayName({
+      firstName: user.first_name,
+      lastName: user.last_name,
+      username: user.username,
+      fallbackId: user.id,
+    }),
   };
 }
 
@@ -113,7 +119,14 @@ export class StandaloneTelegramBot {
     registerEmployee({
       userId: user.id,
       username: user.username || null,
-      name: user.first_name || 'employee',
+      firstName: user.first_name,
+      lastName: user.last_name,
+      name: resolvePersonDisplayName({
+        firstName: user.first_name,
+        lastName: user.last_name,
+        username: user.username,
+        fallbackId: user.id,
+      }),
     });
   }
 
@@ -841,6 +854,18 @@ export class StandaloneTelegramBot {
       userId &&
       (session.kind === 'await_before' || session.kind === 'await_after')
     ) {
+      const sessionWork = findWork(session.branchId, session.workId);
+      if (sessionWork && isAttendanceWorkTitle(sessionWork.work.title)) {
+        clearPointSession(userId);
+        await this.openAttendanceSelfie(
+          chatId,
+          userId,
+          text === BTN.refreshCamera
+            ? 'بەستەری سێڵفی ئامادەبوون نوێکرایەوە:'
+            : `ئامادەبوون: ${sessionWork.work.title}`
+        );
+        return;
+      }
       await this.sendLiveCameraOpen(
         chatId,
         session.branchId,

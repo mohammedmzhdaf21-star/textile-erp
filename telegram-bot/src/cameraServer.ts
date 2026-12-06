@@ -7,6 +7,7 @@ import {
   attendanceCameraBranchId,
   getZonedParts,
   recordAttendanceSelfie,
+  resolveEmployeeDisplayName,
 } from './attendance.js';
 import { deliverAttendanceSelfie } from './attendanceNotify.js';
 import {
@@ -15,6 +16,8 @@ import {
   canConfirmAfterPhotos,
   canConfirmBeforePhotos,
   ensurePhotosDir,
+  findWork,
+  isAttendanceWorkTitle,
   photoProgressLabel,
   setAfterPhoto,
   setBeforePhoto,
@@ -57,6 +60,22 @@ type UploadBody = {
 function normalizePhotoKind(value: unknown): PhotoKind | null {
   if (value === 'before' || value === 'after' || value === 'attendance') return value;
   return null;
+}
+
+/**
+ * Attendance selfies must never hit take/before ownership checks.
+ * Detect explicit kind, synthetic att branch, or a real attendance-title work
+ * opened with a stale before/after URL (common after stuck await_before sessions).
+ */
+export function shouldHandleAsAttendanceUpload(
+  kind: PhotoKind,
+  branchId: string,
+  workId: string
+): boolean {
+  if (kind === 'attendance') return true;
+  if (branchId === attendanceCameraBranchId()) return true;
+  const found = findWork(branchId, workId);
+  return Boolean(found && isAttendanceWorkTitle(found.work.title));
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
@@ -263,20 +282,35 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         const dir = ensurePhotosDir();
         const stamp = Date.now();
         const slotHint = clientUploadId ? clientUploadId.replace(/[^\w.-]/g, '').slice(0, 24) : String(stamp);
-        const localPath = path.join(dir, `${body.workId}-${kind}-${slotHint}.jpg`);
+        const asAttendance = shouldHandleAsAttendanceUpload(kind, body.branchId, body.workId);
+        const fileKind = asAttendance ? 'attendance' : kind;
+        const localPath = path.join(dir, `${body.workId}-${fileKind}-${slotHint}.jpg`);
         fs.writeFileSync(localPath, buffer);
 
         // --- Daily attendance selfie (single photo; not take/active-task; not report group) ---
-        if (kind === 'attendance') {
+        // Also catches mis-tagged before/after uploads aimed at attendance titles.
+        if (asAttendance) {
           const { localDate } = getZonedParts();
-          if (body.branchId !== attendanceCameraBranchId()) {
+          // Synthetic att branch is preferred; real attendance-title works are also accepted.
+          if (
+            body.branchId !== attendanceCameraBranchId() &&
+            !findWork(body.branchId, body.workId)
+          ) {
             sendJson(res, 400, { ok: false, error: 'ناسنامەی ئامادەبوون نادروستە' });
             return;
           }
+          clearPointSession(auth.userId);
+          // Name/username from the registered employee store (Telegram id), not the
+          // camera token / Mini App body (token auth always had name "user").
+          const identity = resolveEmployeeDisplayName(auth.userId, {
+            username: auth.username,
+            // initData may carry a real first+last; token auth leaves name empty.
+            name: auth.name,
+          });
           const recorded = recordAttendanceSelfie({
             userId: auth.userId,
-            username: auth.username,
-            name: auth.name,
+            username: identity.username,
+            name: identity.name,
             photoPath: localPath,
             clientUploadId,
           });
@@ -303,6 +337,8 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           sendJson(res, 200, {
             ok: true,
             kind: 'attendance',
+            delivered: true,
+            needMore: false,
             localDate,
             late: recorded.completion.late,
             created: recorded.created,
