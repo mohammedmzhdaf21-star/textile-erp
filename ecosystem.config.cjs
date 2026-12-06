@@ -71,5 +71,20 @@ module.exports = {
         CAMERA_HTTPS_GUARD_INTERVAL_SEC: '60',
       },
     },
+    {
+      // No-sudo self-heal for Cloud Agent suspend: stale poll heartbeat → restart bots/ngrok.
+      name: 'textile-bot-watchdog',
+      script: path.join(root, 'scripts/bot-poll-watchdog-loop.sh'),
+      interpreter: 'bash',
+      cwd: root,
+      autorestart: true,
+      max_restarts: 200,
+      restart_delay: 5000,
+      min_uptime: '10s',
+      env: {
+        BOT_POLL_STALE_SEC: '180',
+        BOT_POLL_WATCHDOG_INTERVAL_SEC: '60',
+      },
+    },
   ],
 };

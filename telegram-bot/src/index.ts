@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
 import { resolveAttendanceChatId } from './attendance.js';
 import { startAttendanceScheduler } from './attendanceScheduler.js';
@@ -16,6 +19,33 @@ import { buildStartGroupUrl } from './link.js';
 import { clearAttendancePointSessions } from './sessions.js';
 import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
 import type { TelegramUpdate } from './types.js';
+
+const botRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pollHeartbeatPath = path.join(botRootDir, 'data', 'poll-heartbeat.json');
+
+/** Touch a small heartbeat file so a cron watchdog can detect frozen pollers after VM suspend. */
+function writePollHeartbeat(label: string, extra: Record<string, unknown> = {}) {
+  try {
+    const dir = path.dirname(pollHeartbeatPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    let current: Record<string, unknown> = {};
+    try {
+      if (fs.existsSync(pollHeartbeatPath)) {
+        current = JSON.parse(fs.readFileSync(pollHeartbeatPath, 'utf8')) as Record<string, unknown>;
+      }
+    } catch {
+      current = {};
+    }
+    const nowIso = new Date().toISOString();
+    current.updatedAt = nowIso;
+    current[label] = { at: nowIso, ...extra };
+    const tmp = `${pollHeartbeatPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(current)}\n`, 'utf8');
+    fs.renameSync(tmp, pollHeartbeatPath);
+  } catch (error) {
+    console.error('[heartbeat] write failed', error);
+  }
+}
 
 async function pollBot(
   label: string,
@@ -48,6 +78,11 @@ async function pollBot(
     try {
       const updates = await api.getUpdates(offset);
       const now = Date.now();
+      writePollHeartbeat(label, {
+        updates: updates.length,
+        offset: offset ?? null,
+        pid: process.pid,
+      });
       if (now - lastHeartbeat > 60_000) {
         console.log(`[${label}] poll ok (updates=${updates.length}, offset=${offset ?? 'none'})`);
         lastHeartbeat = now;
