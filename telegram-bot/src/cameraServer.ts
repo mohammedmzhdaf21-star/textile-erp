@@ -116,15 +116,23 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
 
     if (req.method === 'POST' && pathname === '/upload') {
       try {
-        const initData = String(req.headers['x-telegram-init-data'] || '');
+        const raw = await readBody(req, 8 * 1024 * 1024);
+        if (!raw.length) {
+          sendJson(res, 400, { ok: false, error: 'جەستەی داواکاری بەتاڵە (proxy/body)' });
+          return;
+        }
+        const body = JSON.parse(raw.toString('utf8')) as UploadBody & { initData?: string };
+
+        // Prefer header; fall back to body for WebViews that strip custom headers.
+        const initData = String(
+          req.headers['x-telegram-init-data'] || body.initData || ''
+        );
         const auth = validateWebAppInitData(initData, options.botToken);
         if (!auth.ok) {
           sendJson(res, 401, { ok: false, error: auth.error });
           return;
         }
 
-        const raw = await readBody(req, 8 * 1024 * 1024);
-        const body = JSON.parse(raw.toString('utf8')) as UploadBody;
         if (body.kind !== 'before') {
           sendJson(res, 400, { ok: false, error: 'تەنها وێنەی پێش لەم پەڕەیە قبوڵە' });
           return;

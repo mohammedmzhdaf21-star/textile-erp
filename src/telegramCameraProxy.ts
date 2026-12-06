@@ -5,6 +5,9 @@ import { Request, Response, NextFunction } from 'express';
  * Reverse-proxy the Telegram before-photo camera Mini App
  * (hosted by telegram-bot on CAMERA_PORT) under /telegram-camera
  * so it can use the ERP public HTTPS URL.
+ *
+ * Mount this BEFORE express.json()/urlencoded() so POST /upload
+ * bodies are not consumed before they are forwarded.
  */
 export function telegramCameraProxy(req: Request, res: Response, next: NextFunction) {
   const port = process.env.CAMERA_PORT || '3099';
@@ -18,7 +21,9 @@ export function telegramCameraProxy(req: Request, res: Response, next: NextFunct
   res.removeHeader('Origin-Agent-Cluster');
 
   const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `127.0.0.1:${port}` };
+  // Let Node recompute length when we may rewrite the body.
   delete headers['content-length'];
+  delete headers['Content-Length'];
 
   const proxyReq = http.request(
     {
@@ -47,6 +52,16 @@ export function telegramCameraProxy(req: Request, res: Response, next: NextFunct
       next(error);
     }
   });
+
+  // If a body parser already ran (mis-ordered middleware), re-serialize.
+  const parsed = (req as Request & { body?: unknown }).body;
+  if (parsed && typeof parsed === 'object' && Object.keys(parsed as object).length > 0) {
+    const payload = Buffer.from(JSON.stringify(parsed));
+    proxyReq.setHeader('Content-Type', 'application/json');
+    proxyReq.setHeader('Content-Length', String(payload.length));
+    proxyReq.end(payload);
+    return;
+  }
 
   req.pipe(proxyReq);
 }

@@ -63,6 +63,10 @@ app.use(
   })
 );
 
+// Telegram camera Mini App MUST be mounted before express.json —
+// otherwise JSON body parsing consumes the stream and upload POSTs arrive empty.
+app.use('/telegram-camera', telegramCameraProxy);
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -169,9 +173,6 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/greeting-queue', greetingQueueRoutes);
 app.use('/api/tailor-measurements', tailorMeasurementRoutes);
 app.use('/api/branches', branchRoutes);
-
-// Telegram before-photo camera Mini App (live camera only; proxied from bot :CAMERA_PORT)
-app.use('/telegram-camera', telegramCameraProxy);
 
 // ============================================================
 // FRONTEND SPA (serve built app for /login, /register, etc.)

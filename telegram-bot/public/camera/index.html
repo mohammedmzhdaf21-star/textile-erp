@@ -231,11 +231,18 @@
               workId,
               kind: 'before',
               imageBase64,
+              // Also embed initData in body — some WebViews drop custom headers.
+              initData: tg.initData,
             }),
           });
-          const data = await res.json().catch(() => ({}));
+          let data = {};
+          try {
+            data = await res.json();
+          } catch {
+            throw new Error('وەڵامی سێرڤەر نادروستە (HTTP ' + res.status + ')');
+          }
           if (!res.ok || !data.ok) {
-            throw new Error(data.error || 'ناردن سەرنەکەوت');
+            throw new Error(data.error || 'ناردن سەرنەکەوت (HTTP ' + res.status + ')');
           }
           showStatus('✅ وێنەی پێش تۆمارکرا. دەتوانیت بگەڕێیتەوە بۆ چات.', true);
           if (tg) {
