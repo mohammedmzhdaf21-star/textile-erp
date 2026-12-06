@@ -21,7 +21,13 @@ log() {
 }
 
 bot_pids() {
-  pgrep -f "${BOT_DIR}/node_modules/.bin/tsx src/index.ts" 2>/dev/null || true
+  # Prefer local tsx; also detect npx fallback (npm ci --omit=dev has no local tsx).
+  local pids
+  pids="$(pgrep -f "${BOT_DIR}/node_modules/.bin/tsx src/index.ts" 2>/dev/null || true)"
+  if [[ -z "$pids" ]]; then
+    pids="$(pgrep -f "tsx src/index.ts" 2>/dev/null || true)"
+  fi
+  echo "$pids"
 }
 
 ngrok_pids() {
