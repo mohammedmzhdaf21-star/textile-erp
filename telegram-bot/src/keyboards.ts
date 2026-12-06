@@ -154,12 +154,16 @@ export function pointHomeKeyboard() {
 }
 
 /** Forces live camera capture via Mini App (gallery/files blocked in the WebApp). */
-export function pointBeforeCameraKeyboard(cameraUrl: string) {
+export function pointCameraKeyboard(cameraUrl: string, kind: 'before' | 'after' = 'before') {
+  const label =
+    kind === 'after'
+      ? '📷 وێنەی دوای — گرتن و ناردن'
+      : '📷 وێنەی پێش — گرتن و ناردن';
   return {
     keyboard: [
       [
         {
-          text: '📷 وێنەی ئێستا — گرتن و ناردن',
+          text: label,
           web_app: { url: cameraUrl },
         },
       ],
@@ -168,6 +172,14 @@ export function pointBeforeCameraKeyboard(cameraUrl: string) {
     ],
     resize_keyboard: true,
   };
+}
+
+export function pointBeforeCameraKeyboard(cameraUrl: string) {
+  return pointCameraKeyboard(cameraUrl, 'before');
+}
+
+export function pointAfterCameraKeyboard(cameraUrl: string) {
+  return pointCameraKeyboard(cameraUrl, 'after');
 }
 
 /** Point-bot callback data prefixes (keep short for Telegram's 64-byte limit). */

@@ -3,12 +3,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
-import { ensurePhotosDir, setBeforePhoto } from './erakekan.js';
+import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
 import { clearPointSession } from './sessions.js';
 import { validateWebAppInitData } from './webappAuth.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(rootDir, 'public', 'camera');
+
+type PhotoKind = 'before' | 'after';
 
 type UploadBody = {
   branchId?: string;
@@ -16,6 +18,11 @@ type UploadBody = {
   kind?: string;
   imageBase64?: string;
 };
+
+function normalizePhotoKind(value: unknown): PhotoKind | null {
+  if (value === 'before' || value === 'after') return value;
+  return null;
+}
 
 function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
   const payload = JSON.stringify(body);
@@ -59,10 +66,11 @@ export type CameraServerOptions = {
   publicBaseUrl: string;
 };
 
-export function buildBeforeCameraUrl(
+export function buildCameraUrl(
   publicBaseUrl: string,
   branchId: string,
-  workId: string
+  workId: string,
+  kind: PhotoKind = 'before'
 ): string {
   const base = publicBaseUrl.replace(/\/$/, '');
   const url = new URL(base.includes('://') ? base : `https://${base}`);
@@ -72,7 +80,17 @@ export function buildBeforeCameraUrl(
   }
   url.searchParams.set('branchId', branchId);
   url.searchParams.set('workId', workId);
+  url.searchParams.set('kind', kind);
   return url.toString();
+}
+
+/** @deprecated Prefer buildCameraUrl(..., 'before') */
+export function buildBeforeCameraUrl(
+  publicBaseUrl: string,
+  branchId: string,
+  workId: string
+): string {
+  return buildCameraUrl(publicBaseUrl, branchId, workId, 'before');
 }
 
 export function startCameraServer(options: CameraServerOptions): http.Server {
@@ -133,8 +151,9 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           return;
         }
 
-        if (body.kind !== 'before') {
-          sendJson(res, 400, { ok: false, error: 'تەنها وێنەی پێش لەم پەڕەیە قبوڵە' });
+        const kind = normalizePhotoKind(body.kind);
+        if (!kind) {
+          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after)' });
           return;
         }
         if (!body.branchId || !body.workId || !body.imageBase64) {
@@ -149,60 +168,71 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         }
 
         const dir = ensurePhotosDir();
-        const localPath = path.join(dir, `${body.workId}-before.jpg`);
+        const localPath = path.join(dir, `${body.workId}-${kind}.jpg`);
         fs.writeFileSync(localPath, buffer);
 
         const saved = {
-          fileId: `camera:${body.workId}:${Date.now()}`,
+          fileId: `camera:${body.workId}:${kind}:${Date.now()}`,
           localPath,
           uploadedAt: new Date().toISOString(),
         };
 
-        const result = setBeforePhoto(body.branchId, body.workId, auth.userId, saved);
+        const result =
+          kind === 'before'
+            ? setBeforePhoto(body.branchId, body.workId, auth.userId, saved)
+            : setAfterPhoto(body.branchId, body.workId, auth.userId, saved);
         clearPointSession(auth.userId);
 
-        const checkDoneMarkup = {
-          inline_keyboard: [
-            [
-              {
-                text: '✔️ پشکنینی تەواو',
-                callback_data: `p:d:${result.branch.id}:${result.work.id}`,
-              },
-            ],
-          ],
-        };
+        const replyMarkup =
+          kind === 'before'
+            ? {
+                inline_keyboard: [
+                  [
+                    {
+                      text: '✔️ پشکنینی تەواو',
+                      callback_data: `p:d:${result.branch.id}:${result.work.id}`,
+                    },
+                  ],
+                ],
+              }
+            : {
+                keyboard: [[{ text: 'ئەرکەکانی من' }, { text: 'گەڕانەوە' }]],
+                resize_keyboard: true,
+              };
+
+        const caption =
+          kind === 'before'
+            ? [
+                '✅ وێنەی پێش (کامێرا)',
+                `ئەرک: ${result.work.title}`,
+                '',
+                'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
+              ].join('\n')
+            : [
+                '🏁 وێنەی دوای (کامێرا) — ئەرک تەواوکرا',
+                `ئەرک: ${result.work.title}`,
+                `لق: ${result.branch.name}`,
+              ].join('\n');
 
         // Deliver the actual photo into chat so the user can see it.
         try {
           await options.api.sendPhoto(auth.userId, buffer, {
-            filename: `${result.work.id}-before.jpg`,
-            caption: [
-              '✅ وێنەی پێش (کامێرا)',
-              `ئەرک: ${result.work.title}`,
-              '',
-              'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
-            ].join('\n'),
-            reply_markup: checkDoneMarkup,
+            filename: `${result.work.id}-${kind}.jpg`,
+            caption,
+            reply_markup: replyMarkup,
           });
         } catch {
           // Fallback text if sendPhoto fails (e.g. user never /start'ed the bot).
           try {
-            await options.api.sendMessage(
-              auth.userId,
-              [
-                '✅ وێنەی پێش تۆمارکرا.',
-                `ئەرک: ${result.work.title}`,
-                '',
-                'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
-              ].join('\n'),
-              { reply_markup: checkDoneMarkup }
-            );
+            await options.api.sendMessage(auth.userId, caption, {
+              reply_markup: replyMarkup,
+            });
           } catch {
             // Private chat may be blocked until the user opens the bot once.
           }
         }
 
-        sendJson(res, 200, { ok: true, workId: result.work.id });
+        sendJson(res, 200, { ok: true, workId: result.work.id, kind });
       } catch (error: any) {
         sendJson(res, 400, { ok: false, error: error?.message || 'upload failed' });
       }

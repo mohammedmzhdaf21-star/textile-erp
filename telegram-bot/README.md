@@ -16,9 +16,9 @@ No جۆر level. Every work is stored directly under a branch.
 1. **Info bot** — add branches and works (`listed`, not on point yet).
 2. **Info bot → ناردن بۆ پۆینت** — pick a branch, select multiple works (or assign all) → they become `open` on the point bot.
 3. **Point bot** — users take an open work, then:
-   1. **Before photo** — live camera only via Mini App button (gallery/files rejected)
+   1. **Before photo** — live camera only via Mini App (gallery/files rejected)
    2. Tap **پشکنینی تەواو** (check done) — must be before the after photo
-   3. Upload **after** photo (finishing proof) → completed
+   3. **After photo** — same live-camera Mini App flow (gallery/files rejected) → completed
 
 ### Before-photo camera (required)
 

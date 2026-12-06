@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { validateWebAppInitData } from '../src/webappAuth.js';
-import { buildBeforeCameraUrl } from '../src/cameraServer.js';
+import { buildBeforeCameraUrl, buildCameraUrl } from '../src/cameraServer.js';
 
 function signInitData(botToken: string, fields: Record<string, string>): string {
   const params = new URLSearchParams(fields);
@@ -48,6 +48,15 @@ describe('camera webapp auth', () => {
     // Trailing slash keeps Mini App relative uploads under /telegram-camera/
     assert.equal(parsed.pathname, '/telegram-camera/');
     assert.equal(parsed.searchParams.get('branchId'), 'b1');
+    assert.equal(parsed.searchParams.get('workId'), 'w1');
+    assert.equal(parsed.searchParams.get('kind'), 'before');
+  });
+
+  it('builds after-camera URL with kind=after', () => {
+    const url = buildCameraUrl('https://erp.example.com/telegram-camera', 'b1', 'w1', 'after');
+    const parsed = new URL(url);
+    assert.equal(parsed.pathname, '/telegram-camera/');
+    assert.equal(parsed.searchParams.get('kind'), 'after');
     assert.equal(parsed.searchParams.get('workId'), 'w1');
   });
 });

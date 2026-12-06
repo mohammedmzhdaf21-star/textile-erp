@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>وێنەی پێش — کامێرا</title>
+    <title>وێنەی کامێرا</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
       :root {
@@ -79,8 +79,8 @@
     </style>
   </head>
   <body>
-    <h1>وێنەی پێش (تەنها کامێرا)</h1>
-    <p>گەلەری قەدەغەیە. وێنە بگرە — پیشان دەدرێت و ڕاستەوخۆ دەنێردرێت بۆ چات.</p>
+    <h1 id="title">وێنە (تەنها کامێرا)</h1>
+    <p id="subtitle">گەلەری قەدەغەیە. وێنە بگرە — پیشان دەدرێت و ڕاستەوخۆ دەنێردرێت بۆ چات.</p>
     <div class="stage">
       <video id="video" playsinline muted autoplay></video>
       <img id="preview" alt="preview" />
@@ -105,6 +105,24 @@
       const params = new URLSearchParams(location.search);
       const branchId = params.get('branchId') || '';
       const workId = params.get('workId') || '';
+      const kind = params.get('kind') === 'after' ? 'after' : 'before';
+
+      const labels =
+        kind === 'after'
+          ? {
+              title: 'وێنەی دوای (تەنها کامێرا)',
+              subtitle: 'گەلەری قەدەغەیە. وێنەی دوای تەواوبوون بگرە و بنێرە بۆ چات.',
+              success: '✅ وێنەی دوای نێردرا بۆ چات. ئەرک تەواوکرا.',
+            }
+          : {
+              title: 'وێنەی پێش (تەنها کامێرا)',
+              subtitle: 'گەلەری قەدەغەیە. وێنەی پێش بگرە و بنێرە بۆ چات.',
+              success: '✅ وێنەی پێش نێردرا بۆ چات. دەتوانیت بگەڕێیتەوە.',
+            };
+
+      document.getElementById('title').textContent = labels.title;
+      document.getElementById('subtitle').textContent = labels.subtitle;
+      document.title = labels.title;
 
       const video = document.getElementById('video');
       const preview = document.getElementById('preview');
@@ -143,7 +161,6 @@
         return true;
       }
 
-      /** Reliable JPEG capture for Telegram WebViews (toBlob often fails). */
       function captureJpegBase64() {
         if (!fitCanvasFromVideo()) {
           throw new Error('کامێرا ئامادە نییە.');
@@ -237,7 +254,7 @@
           body: JSON.stringify({
             branchId: branchId,
             workId: workId,
-            kind: 'before',
+            kind: kind,
             imageBase64: imageBase64,
             initData: initData,
           }),
@@ -266,7 +283,7 @@
           stopCamera();
           showStatus('ناردن بۆ چات…', true);
           await uploadCaptured();
-          showStatus('✅ وێنە نێردرا بۆ چات. دەتوانیت بگەڕێیتەوە.', true);
+          showStatus(labels.success, true);
           if (tg) {
             try {
               tg.HapticFeedback &&
