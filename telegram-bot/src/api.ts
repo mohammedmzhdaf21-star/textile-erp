@@ -73,7 +73,10 @@ export class TelegramApi {
     });
   }
 
-  /** Send a local image buffer as a chat photo (multipart). */
+  /**
+   * Send a local image buffer as a chat photo.
+   * Uses manual multipart — more reliable than undici FormData+Blob on some Node builds.
+   */
   async sendPhoto(
     chatId: number | string,
     photo: Buffer,
@@ -83,24 +86,41 @@ export class TelegramApi {
       reply_markup?: Record<string, unknown>;
     }
   ) {
-    const form = new FormData();
-    form.append('chat_id', String(chatId));
-    form.append(
-      'photo',
-      new Blob([new Uint8Array(photo)], { type: 'image/jpeg' }),
-      options?.filename || 'before.jpg'
-    );
-    if (options?.caption) form.append('caption', options.caption);
-    if (options?.reply_markup) {
-      form.append('reply_markup', JSON.stringify(options.reply_markup));
-    }
+    const filename = options?.filename || 'photo.jpg';
+    const boundary = `----TextileBotBoundary${Date.now()}${Math.random().toString(16).slice(2)}`;
+    const chunks: Buffer[] = [];
+    const push = (value: string | Buffer) => {
+      chunks.push(typeof value === 'string' ? Buffer.from(value, 'utf8') : value);
+    };
 
+    push(`--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`);
+    if (options?.caption) {
+      push(
+        `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${options.caption}\r\n`
+      );
+    }
+    if (options?.reply_markup) {
+      push(
+        `--${boundary}\r\nContent-Disposition: form-data; name="reply_markup"\r\n\r\n${JSON.stringify(options.reply_markup)}\r\n`
+      );
+    }
+    push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="${filename}"\r\nContent-Type: image/jpeg\r\n\r\n`
+    );
+    push(photo);
+    push(`\r\n--${boundary}--\r\n`);
+
+    const body = Buffer.concat(chunks);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch(`https://api.telegram.org/bot${this.token}/sendPhoto`, {
         method: 'POST',
-        body: form,
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': String(body.length),
+        },
+        body,
         signal: controller.signal,
       });
       let payload: ApiResponse<unknown>;

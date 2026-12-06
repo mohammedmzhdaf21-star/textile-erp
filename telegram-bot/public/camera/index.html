@@ -13,6 +13,7 @@
       body {
         margin: 0;
         padding: 16px;
+        padding-bottom: 96px;
         background: var(--tg-theme-bg-color, #111);
         color: var(--tg-theme-text-color, #fff);
       }
@@ -29,7 +30,7 @@
         position: relative;
         width: 100%;
         aspect-ratio: 3 / 4;
-        max-height: 70vh;
+        max-height: 62vh;
         background: #000;
         border-radius: 12px;
         overflow: hidden;
@@ -56,9 +57,14 @@
         font-size: 1rem;
         font-weight: 600;
       }
-      #captureSend {
+      #capture {
         background: var(--tg-theme-button-color, #2aabee);
         color: var(--tg-theme-button-text-color, #fff);
+      }
+      #send {
+        background: #1f8f4e;
+        color: #fff;
+        display: none;
       }
       #retake {
         background: #333;
@@ -80,14 +86,15 @@
   </head>
   <body>
     <h1 id="title">وێنە (تەنها کامێرا)</h1>
-    <p id="subtitle">گەلەری قەدەغەیە. وێنە بگرە — پیشان دەدرێت و ڕاستەوخۆ دەنێردرێت بۆ چات.</p>
+    <p id="subtitle">١) وێنە بگرە تا پیشان بدرێت  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.</p>
     <div class="stage">
       <video id="video" playsinline muted autoplay></video>
       <img id="preview" alt="preview" />
       <canvas id="canvas" hidden></canvas>
     </div>
     <div class="actions">
-      <button id="captureSend" type="button">📷 گرتن و ناردن</button>
+      <button id="capture" type="button">📷 گرتنی وێنە</button>
+      <button id="send" type="button">📤 ناردن بۆ چاتی تێلێگرام</button>
       <button id="retake" type="button">دووبارە بگرە</button>
     </div>
     <div id="status" hidden></div>
@@ -111,13 +118,17 @@
         kind === 'after'
           ? {
               title: 'وێنەی دوای (تەنها کامێرا)',
-              subtitle: 'گەلەری قەدەغەیە. وێنەی دوای تەواوبوون بگرە و بنێرە بۆ چات.',
-              success: '✅ وێنەی دوای نێردرا بۆ چات. ئەرک تەواوکرا.',
+              subtitle: '١) وێنەی دوای بگرە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
+              success: '✅ وێنەی دوای نێردرا بۆ چات. ئێستا لە چات بیبینە.',
+              mainCapture: '📷 گرتنی وێنەی دوای',
+              mainSend: '📤 ناردن بۆ چات',
             }
           : {
               title: 'وێنەی پێش (تەنها کامێرا)',
-              subtitle: 'گەلەری قەدەغەیە. وێنەی پێش بگرە و بنێرە بۆ چات.',
-              success: '✅ وێنەی پێش نێردرا بۆ چات. دەتوانیت بگەڕێیتەوە.',
+              subtitle: '١) وێنەی پێش بگرە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
+              success: '✅ وێنەی پێش نێردرا بۆ چات. ئێستا لە چات بیبینە.',
+              mainCapture: '📷 گرتنی وێنەی پێش',
+              mainSend: '📤 ناردن بۆ چات',
             };
 
       document.getElementById('title').textContent = labels.title;
@@ -127,18 +138,29 @@
       const video = document.getElementById('video');
       const preview = document.getElementById('preview');
       const canvas = document.getElementById('canvas');
-      const captureBtn = document.getElementById('captureSend');
+      const captureBtn = document.getElementById('capture');
+      const sendBtn = document.getElementById('send');
       const retakeBtn = document.getElementById('retake');
       const statusEl = document.getElementById('status');
 
       let stream = null;
       let imageBase64 = null;
       let busy = false;
+      let phase = 'live'; // live | preview
 
       function showStatus(text, ok) {
         statusEl.hidden = !text;
         statusEl.textContent = text || '';
         statusEl.className = ok ? 'ok' : 'error';
+      }
+
+      function alertError(text) {
+        showStatus(text, false);
+        if (tg && tg.showAlert) {
+          try {
+            tg.showAlert(text);
+          } catch (_) {}
+        }
       }
 
       function uploadUrl() {
@@ -148,8 +170,25 @@
         return basePath + 'upload';
       }
 
+      function syncMainButton() {
+        if (!tg || !tg.MainButton) return;
+        try {
+          if (phase === 'live') {
+            tg.MainButton.setText(labels.mainCapture);
+            tg.MainButton.show();
+            tg.MainButton.enable();
+            tg.MainButton.color = tg.themeParams.button_color || '#2aabee';
+          } else if (phase === 'preview') {
+            tg.MainButton.setText(labels.mainSend);
+            tg.MainButton.show();
+            tg.MainButton.enable();
+            tg.MainButton.color = '#1f8f4e';
+          }
+        } catch (_) {}
+      }
+
       function fitCanvasFromVideo() {
-        const maxSide = 1280;
+        const maxSide = 960;
         let w = video.videoWidth || 0;
         let h = video.videoHeight || 0;
         if (!w || !h) return false;
@@ -163,11 +202,11 @@
 
       function captureJpegBase64() {
         if (!fitCanvasFromVideo()) {
-          throw new Error('کامێرا ئامادە نییە.');
+          throw new Error('کامێرا ئامادە نییە — چاوەڕوان بە تا وێنە دەرکەوێت.');
         }
         let dataUrl = '';
         try {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.62);
         } catch (err) {
           throw new Error('گرتنی وێنە سەرنەکەوت: ' + ((err && err.message) || ''));
         }
@@ -186,7 +225,10 @@
         preview.style.display = 'block';
         video.style.display = 'none';
         captureBtn.style.display = 'none';
+        sendBtn.style.display = 'block';
         retakeBtn.style.display = 'block';
+        phase = 'preview';
+        syncMainButton();
       }
 
       function showLive() {
@@ -196,13 +238,17 @@
         video.style.display = 'block';
         captureBtn.style.display = 'block';
         captureBtn.disabled = false;
+        sendBtn.style.display = 'none';
+        sendBtn.disabled = false;
         retakeBtn.style.display = 'none';
+        phase = 'live';
+        syncMainButton();
       }
 
       async function startCamera() {
         showStatus('');
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          showStatus('ئەم ئامێرە کامێرا پشتگیری ناکات.', false);
+          alertError('ئەم ئامێرە کامێرا پشتگیری ناکات.');
           return;
         }
         try {
@@ -221,10 +267,10 @@
           });
           video.srcObject = stream;
           await video.play();
+          syncMainButton();
         } catch (err) {
-          showStatus(
-            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە.\n' + ((err && err.message) || ''),
-            false
+          alertError(
+            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە.\n' + ((err && err.message) || '')
           );
         }
       }
@@ -239,50 +285,94 @@
         video.srcObject = null;
       }
 
-      async function uploadCaptured() {
-        if (!imageBase64) throw new Error('وێنە ئامادە نییە.');
-        if (!branchId || !workId) throw new Error('branchId/workId ونە.');
-        const initData = (tg && tg.initData) || '';
-        if (!initData) throw new Error('تەنها لەناو تێلێگرام دەکرێت بکرێتەوە.');
-
-        const res = await fetch(uploadUrl(), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Telegram-Init-Data': initData,
-          },
-          body: JSON.stringify({
-            branchId: branchId,
-            workId: workId,
-            kind: kind,
-            imageBase64: imageBase64,
-            initData: initData,
-          }),
-        });
-
-        let data = {};
-        try {
-          data = await res.json();
-        } catch (_) {
-          throw new Error('وەڵامی سێرڤەر نادروستە (HTTP ' + res.status + ')');
-        }
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || 'ناردن سەرنەکەوت (HTTP ' + res.status + ')');
-        }
-      }
-
-      captureBtn.addEventListener('click', async function () {
-        if (busy) return;
+      async function doCapture() {
+        if (busy || phase !== 'live') return;
         busy = true;
         captureBtn.disabled = true;
+        if (tg && tg.MainButton) {
+          try {
+            tg.MainButton.showProgress();
+          } catch (_) {}
+        }
         showStatus('گرتن…', true);
         try {
           const shot = captureJpegBase64();
           imageBase64 = shot.base64;
           showPreview(shot.dataUrl);
           stopCamera();
-          showStatus('ناردن بۆ چات…', true);
-          await uploadCaptured();
+          showStatus('وێنەکە ئامادەیە — «ناردن بۆ چات» دابگرە.', true);
+        } catch (err) {
+          alertError((err && err.message) || 'گرتن سەرنەکەوت');
+          captureBtn.disabled = false;
+        } finally {
+          busy = false;
+          if (tg && tg.MainButton) {
+            try {
+              tg.MainButton.hideProgress();
+            } catch (_) {}
+          }
+          syncMainButton();
+        }
+      }
+
+      async function doSend() {
+        if (busy || phase !== 'preview') return;
+        if (!imageBase64) {
+          alertError('وێنە ئامادە نییە. سەرەتا بگرە.');
+          return;
+        }
+        if (!branchId || !workId) {
+          alertError('branchId/workId ونە. لە بۆت دوگمەی کامێرا دووبارە بکەوە.');
+          return;
+        }
+        const initData = (tg && tg.initData) || '';
+        if (!initData) {
+          alertError('تەنها لەناو تێلێگرام دەکرێت بکرێتەوە.');
+          return;
+        }
+
+        busy = true;
+        sendBtn.disabled = true;
+        if (tg && tg.MainButton) {
+          try {
+            tg.MainButton.showProgress(false);
+            tg.MainButton.disable();
+          } catch (_) {}
+        }
+        showStatus('ناردن بۆ چاتی تێلێگرام…', true);
+
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(function () {
+            controller.abort();
+          }, 60000);
+          const res = await fetch(uploadUrl(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Telegram-Init-Data': initData,
+            },
+            body: JSON.stringify({
+              branchId: branchId,
+              workId: workId,
+              kind: kind,
+              imageBase64: imageBase64,
+              initData: initData,
+            }),
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+
+          let data = {};
+          try {
+            data = await res.json();
+          } catch (_) {
+            throw new Error('وەڵامی سێرڤەر نادروستە (HTTP ' + res.status + ')');
+          }
+          if (!res.ok || !data.ok || data.delivered === false) {
+            throw new Error(data.error || 'ناردن بۆ چات سەرنەکەوت (HTTP ' + res.status + ')');
+          }
+
           showStatus(labels.success, true);
           if (tg) {
             try {
@@ -290,27 +380,58 @@
                 tg.HapticFeedback.notificationOccurred &&
                 tg.HapticFeedback.notificationOccurred('success');
             } catch (_) {}
+            try {
+              tg.showAlert && tg.showAlert(labels.success);
+            } catch (_) {}
             setTimeout(function () {
               try {
                 tg.close();
               } catch (_) {}
-            }, 900);
+            }, 1200);
           }
         } catch (err) {
-          showStatus((err && err.message) || 'سەرنەکەوت', false);
-          retakeBtn.style.display = 'block';
-          captureBtn.style.display = imageBase64 ? 'none' : 'block';
-          captureBtn.disabled = false;
+          const msg =
+            (err && err.name === 'AbortError' && 'کات بەسەرچوو — پەیوەندی لاوازە، دووبارە هەوڵبدە.') ||
+            (err && err.message) ||
+            'ناردن سەرنەکەوت';
+          alertError(msg);
+          sendBtn.disabled = false;
+          if (tg && tg.MainButton) {
+            try {
+              tg.MainButton.enable();
+            } catch (_) {}
+          }
         } finally {
           busy = false;
+          if (tg && tg.MainButton) {
+            try {
+              tg.MainButton.hideProgress();
+            } catch (_) {}
+          }
+          syncMainButton();
         }
-      });
+      }
 
+      captureBtn.addEventListener('click', function () {
+        doCapture();
+      });
+      sendBtn.addEventListener('click', function () {
+        doSend();
+      });
       retakeBtn.addEventListener('click', async function () {
         if (busy) return;
         showLive();
         await startCamera();
       });
+
+      if (tg && tg.MainButton) {
+        try {
+          tg.MainButton.onClick(function () {
+            if (phase === 'live') doCapture();
+            else if (phase === 'preview') doSend();
+          });
+        } catch (_) {}
+      }
 
       startCamera();
     </script>

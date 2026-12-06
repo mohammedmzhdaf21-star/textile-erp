@@ -214,26 +214,49 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 `لق: ${result.branch.name}`,
               ].join('\n');
 
-        // Deliver the actual photo into chat so the user can see it.
+        // Must deliver the image into Telegram chat — this is what the user views.
+        let delivered = false;
+        let deliverError: string | null = null;
         try {
           await options.api.sendPhoto(auth.userId, buffer, {
             filename: `${result.work.id}-${kind}.jpg`,
             caption,
             reply_markup: replyMarkup,
           });
-        } catch {
-          // Fallback text if sendPhoto fails (e.g. user never /start'ed the bot).
+          delivered = true;
+        } catch (error: any) {
+          deliverError = error?.message || 'sendPhoto failed';
+          console.error('[camera] sendPhoto failed:', deliverError);
+          // Retry once without reply markup (some clients reject markup edge-cases).
           try {
-            await options.api.sendMessage(auth.userId, caption, {
-              reply_markup: replyMarkup,
+            await options.api.sendPhoto(auth.userId, buffer, {
+              filename: `${result.work.id}-${kind}.jpg`,
+              caption,
             });
-          } catch {
-            // Private chat may be blocked until the user opens the bot once.
+            await options.api.sendMessage(auth.userId, caption, { reply_markup: replyMarkup });
+            delivered = true;
+            deliverError = null;
+          } catch (retryError: any) {
+            deliverError = retryError?.message || deliverError;
+            console.error('[camera] sendPhoto retry failed:', deliverError);
           }
         }
 
-        sendJson(res, 200, { ok: true, workId: result.work.id, kind });
+        if (!delivered) {
+          sendJson(res, 502, {
+            ok: false,
+            error:
+              'وێنە پاشەکەوتکرا بەڵام نەگەیشتە چات. بۆت بکەوە (/start) و دووبارە بنێرە.\n' +
+              (deliverError || ''),
+            workId: result.work.id,
+            kind,
+          });
+          return;
+        }
+
+        sendJson(res, 200, { ok: true, workId: result.work.id, kind, delivered: true });
       } catch (error: any) {
+        console.error('[camera] upload failed:', error?.message || error);
         sendJson(res, 400, { ok: false, error: error?.message || 'upload failed' });
       }
       return;
