@@ -408,6 +408,11 @@ export class StandaloneTelegramBot {
 
     if (parsed.kind === 'done') {
       try {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          await this.openAttendanceSelfie(chatId, user.id, `ئامادەبوون: ${existing.work.title}`);
+          return;
+        }
         const result = checkWorkDone(parsed.branchId, parsed.workId, user.id);
         setPointSession(user.id, {
           kind: 'await_after',
@@ -443,6 +448,11 @@ export class StandaloneTelegramBot {
 
     if (parsed.kind === 'complete_after') {
       try {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          await this.openAttendanceSelfie(chatId, user.id, `ئامادەبوون: ${existing.work.title}`);
+          return;
+        }
         const result = confirmAfterPhotos(parsed.branchId, parsed.workId, user.id);
         clearPointSession(user.id);
         const text = [
@@ -584,7 +594,8 @@ export class StandaloneTelegramBot {
       : '';
     const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nجۆر: ${taskTypeLabel(work.taskType)}\nدۆخ: ${statusLabel(work.status)}${who}`;
 
-    if (work.status === 'open' && isAttendanceWorkTitle(work.title)) {
+    // Attendance = exactly one selfie. Never before/after, take, or 3–5 photos.
+    if (isAttendanceWorkTitle(work.title)) {
       const done = hasCompletedAttendanceToday(userId);
       await this.api.editMessageText(
         chatId,
@@ -592,12 +603,16 @@ export class StandaloneTelegramBot {
         [
           header,
           '',
-          '📷 ئەمە ئەرکی ئامادەبوونی ڕۆژانەیە (سێڵفی).',
-          'وەرگرتنی ئەرک پێویست نییە و ئەرکی چالاک ناگرێتەوە.',
-          done ? '✅ ئەمڕۆ تۆمارکراوە.' : 'هێشتا ئەمڕۆ تۆمار نەکراوە — سێڵفی بنێرە.',
+          '📷 ئامادەبوون: تەنها یەک سێڵفی (کامێرای پێشەوە).',
+          'هیچ وێنەی پێش/دوای، وەرگرتن، یان ٣–٥ وێنە نییە.',
+          'ئەرکی چالاک ناگرێتەوە.',
+          done ? '✅ ئەمڕۆ تۆمارکراوە.' : 'هێشتا ئەمڕۆ تۆمار نەکراوە — دوگمەی سێڵفی دابگرە.',
         ].join('\n'),
         { reply_markup: pointAttendanceActionsKeyboard() }
       );
+      if (!done) {
+        await this.openAttendanceSelfie(Number(chatId), userId, `ئامادەبوون: ${work.title}`);
+      }
       return;
     }
 

@@ -140,4 +140,42 @@ describe('erakekan attendance visibility in open list', () => {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     }
   });
+
+  it('rejects takeWork for attendance titles and resets mid-cycle leftovers', async () => {
+    const erakekan = await import('../src/erakekan.js');
+    const tmpPath = path.join(
+      os.tmpdir(),
+      `erakekan-att-take-${process.pid}-${Date.now()}.json`
+    );
+    erakekan.setErakekanStorePathForTests(tmpPath);
+    try {
+      erakekan.addBranch('F');
+      const added = erakekan.addWork('F', 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت', '', 'mandatory');
+      erakekan.assignWorksToPoint('F', [added.work.id]);
+      assert.throws(
+        () =>
+          erakekan.takeWork('F', added.work.id, {
+            userId: 1,
+            username: null,
+            name: 't',
+          }),
+        /ئامادەبوون/
+      );
+      // Simulate stuck take cycle written raw then reset
+      const store = JSON.parse(fs.readFileSync(tmpPath, 'utf8'));
+      store.branches[0].works[0].status = 'taken';
+      store.branches[0].works[0].takenBy = { userId: 1, username: null, name: 't' };
+      store.branches[0].works[0].beforePhotos = [{ fileId: 'x', localPath: '/tmp/x.jpg', uploadedAt: new Date().toISOString() }];
+      fs.writeFileSync(tmpPath, JSON.stringify(store));
+      const n = erakekan.resetAttendanceWorksToOpen();
+      assert.equal(n, 1);
+      const open = erakekan.findWork('F', added.work.id)!;
+      assert.equal(open.work.status, 'open');
+      assert.equal(open.work.beforePhotos.length, 0);
+      assert.equal(erakekan.listUserActiveWorks(1).length, 0);
+    } finally {
+      erakekan.setErakekanStorePathForTests(null);
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    }
+  });
 });

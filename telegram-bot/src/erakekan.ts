@@ -792,6 +792,8 @@ export function listUserActiveWorks(
   const rows: Array<{ branch: Branch; work: WorkItem }> = [];
   for (const branch of listBranches()) {
     for (const work of branch.works) {
+      // Attendance titles never participate in the one-active-task lock.
+      if (isAttendanceWorkTitle(work.title)) continue;
       if (
         work.takenBy?.userId === userId &&
         (work.status === 'taken' || work.status === 'before' || work.status === 'done_checked')
@@ -801,6 +803,36 @@ export function listUserActiveWorks(
     }
   }
   return rows;
+}
+
+/**
+ * Reset any attendance titles stuck in take/before/after cycles back to `open`.
+ * Attendance is a daily selfie outside the normal photo workflow.
+ */
+export function resetAttendanceWorksToOpen(): number {
+  const store = readStore();
+  let changed = 0;
+  for (const branch of store.branches) {
+    for (let i = 0; i < branch.works.length; i += 1) {
+      const work = branch.works[i]!;
+      if (!isAttendanceWorkTitle(work.title)) continue;
+      if (work.status === 'open' && !work.takenBy) continue;
+      branch.works[i] = {
+        ...work,
+        status: 'open',
+        takenBy: null,
+        takenAt: null,
+        beforePhotos: [],
+        doneCheckedAt: null,
+        afterPhotos: [],
+        completedAt: null,
+        groupAlbumPostedAt: null,
+      };
+      changed += 1;
+    }
+  }
+  if (changed > 0) writeStore(store);
+  return changed;
 }
 
 /** First incomplete task for this user (taken / before / done_checked), if any. */
@@ -829,12 +861,24 @@ export function takeWork(
   workIdOrTitle: string,
   taker: WorkTaker
 ): { branch: Branch; work: WorkItem } {
+  const preview = findWork(branchNameOrId, workIdOrTitle);
+  if (preview && isAttendanceWorkTitle(preview.work.title)) {
+    throw new Error(
+      'ئەمە ئەرکی ئامادەبوونە — وەرگرتن/وێنەی پێش-دوای نییە. تەنها یەک سێڵفی بنێرە.'
+    );
+  }
+
   const active = getUserActiveWork(taker.userId);
   if (active) {
     throw new Error(activeTaskBlockMessage(active));
   }
 
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (isAttendanceWorkTitle(work.title)) {
+      throw new Error(
+        'ئەمە ئەرکی ئامادەبوونە — وەرگرتن/وێنەی پێش-دوای نییە. تەنها یەک سێڵفی بنێرە.'
+      );
+    }
     if (work.status !== 'open') {
       throw new Error(
         work.takenBy?.userId === taker.userId
