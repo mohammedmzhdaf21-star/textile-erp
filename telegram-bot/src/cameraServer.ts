@@ -14,11 +14,13 @@ import {
   setBeforePhoto,
 } from './erakekan.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
+import { loadEnvKey } from './env.js';
 import {
   pointAfterCameraKeyboard,
   pointAfterProgressKeyboard,
   pointBeforeCameraKeyboard,
   pointBeforeProgressKeyboard,
+  pointCameraWebAppInline,
   pointCompletedKeyboard,
   pointHomeKeyboard,
 } from './keyboards.js';
@@ -278,13 +280,12 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           clearPointSession(auth.userId);
         }
 
-        const cameraUrl = buildCameraUrl(
-          options.publicBaseUrl,
-          result.branch.id,
-          result.work.id,
-          kind,
-          { userId: auth.userId, botToken: options.botToken }
-        );
+        const liveBase =
+          resolveCameraPublicUrl(loadEnvKey) || options.publicBaseUrl;
+        const cameraUrl = buildCameraUrl(liveBase, result.branch.id, result.work.id, kind, {
+          userId: auth.userId,
+          botToken: options.botToken,
+        });
 
         const inlineMarkup =
           kind === 'before'
@@ -296,11 +297,11 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         const replyKeyboard =
           kind === 'before'
             ? needMore
-              ? pointBeforeCameraKeyboard(cameraUrl)
+              ? pointBeforeCameraKeyboard()
               : pointHomeKeyboard()
             : completed
               ? pointHomeKeyboard()
-              : pointAfterCameraKeyboard(cameraUrl);
+              : pointAfterCameraKeyboard();
 
         const caption =
           kind === 'before'
@@ -341,11 +342,18 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             caption,
             reply_markup: inlineMarkup,
           });
-          // Keep camera reply keyboard available while more photos are needed.
+          // Keep camera available while more photos are needed (fresh URL at send time).
+          if (needMore) {
+            await options.api.sendMessage(
+              auth.userId,
+              `کامێرا بۆ وێنەی ${kind === 'before' ? 'پێش' : 'دوای'}ی تر (${progress}) — دوگمەی خوارەوە:`,
+              { reply_markup: pointCameraWebAppInline(cameraUrl, kind) }
+            );
+          }
           await options.api.sendMessage(
             auth.userId,
             needMore
-              ? `کامێرا بۆ وێنەی ${kind === 'before' ? 'پێش' : 'دوای'}ی تر (${progress})`
+              ? 'یان «📷 کردنەوەی کامێرا» بۆ بەستەری نوێ:'
               : completed
                 ? 'ئەرک تەواوکرا.'
                 : kind === 'before'

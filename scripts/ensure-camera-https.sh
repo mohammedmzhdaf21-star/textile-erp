@@ -6,11 +6,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BOT_ENV="$ROOT/telegram-bot/.env"
 LOG_FILE="$ROOT/deploy/ensure-camera-https.log"
+STATE_FILE="$ROOT/deploy/camera-webapp-url.state"
 BIN="$ROOT/deploy/bin/cloudflared"
 QUICK_LOG="/tmp/cf-quick-tunnel.log"
 SESSION="cf-camera-tunnel"
 CAMERA_PORT="${CAMERA_PORT:-3099}"
 LOCAL_ORIGIN="http://127.0.0.1:${CAMERA_PORT}"
+# When called from the minute guard, skip nested PM2 restart (guard handles it).
+SKIP_BOT_RESTART="${CAMERA_HTTPS_SKIP_BOT_RESTART:-0}"
 
 if [[ -f "$ROOT/.env" ]]; then
   set -a
@@ -55,6 +58,7 @@ write_camera_url() {
   else
     printf 'CAMERA_PORT=%s\n' "$CAMERA_PORT" >>"$BOT_ENV"
   fi
+  printf '%s\n' "$url" >"$STATE_FILE"
 }
 
 ensure_cloudflared_bin() {
@@ -156,6 +160,10 @@ start_quick_tunnel() {
 }
 
 pm2_restart_bot() {
+  if [[ "$SKIP_BOT_RESTART" == "1" ]]; then
+    log "ensure-camera-https: skip bot restart (CAMERA_HTTPS_SKIP_BOT_RESTART=1)"
+    return 0
+  fi
   if command -v pm2 >/dev/null 2>&1 || command -v npx >/dev/null 2>&1; then
     (command -v pm2 >/dev/null 2>&1 && pm2 restart textile-telegram-bot --update-env || npx pm2 restart textile-telegram-bot --update-env) \
       >>"$LOG_FILE" 2>&1 || true
@@ -168,7 +176,7 @@ if [[ "$LOCAL_CODE" != "200" ]]; then
   exit 1
 fi
 
-# Prefer named domain when healthy.
+# Prefer named domain when healthy (stable URL — never changes across restarts).
 NAMED_CAM="${NAMED_BASE%/}/telegram-camera/"
 NAMED_CODE="$(http_code "$NAMED_CAM")"
 if [[ "$NAMED_CODE" == "200" ]]; then
@@ -180,17 +188,20 @@ if [[ "$NAMED_CODE" == "200" ]]; then
     pm2_restart_bot
   else
     log "ensure-camera-https: named tunnel OK (already configured)"
+    printf '%s\n' "$TARGET" >"$STATE_FILE"
   fi
   exit 0
 fi
 
 log "ensure-camera-https: named domain unhealthy (HTTP $NAMED_CODE) — using quick tunnel to ${LOCAL_ORIGIN}"
+log "ensure-camera-https: tip — set CLOUDFLARE_TUNNEL_TOKEN in root .env on the server (never paste in chat), then: npm run rebuild:tunnel"
 
 CURRENT="$(read_camera_url || true)"
 if [[ -n "$CURRENT" ]]; then
   CUR_CODE="$(http_code "${CURRENT%/}/")"
   if [[ "$CUR_CODE" == "200" ]]; then
     log "ensure-camera-https: current CAMERA_WEBAPP_URL still healthy ($CURRENT)"
+    printf '%s\n' "$CURRENT" >"$STATE_FILE"
     exit 0
   fi
   log "ensure-camera-https: current CAMERA_WEBAPP_URL unhealthy (HTTP $CUR_CODE) — recreating tunnel"

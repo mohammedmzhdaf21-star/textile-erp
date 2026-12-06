@@ -32,14 +32,21 @@ CAMERA_PORT=3099
 The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
 The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
 
-If Cloudflare shows **Error 1033** (tunnel down), run:
+**Why outages recur:** temporary `*.trycloudflare.com` URLs die/change on restart. Telegram freezes Mini App URLs inside messages, so old buttons go dead.
+
+**Permanent (user action on the server):** put `CLOUDFLARE_TUNNEL_TOKEN` in **repo-root** `.env` (from Cloudflare Zero Trust → Tunnels → Install connector). Never paste the token in chat. Then `npm run rebuild:tunnel`. Full steps: [`deploy/cloudflared/README.md`](../deploy/cloudflared/README.md).
+
+**Automatic until then:**
+
+- PM2 `textile-camera-https-guard` checks the public camera URL every minute, recreates a quick tunnel if needed, rewrites `CAMERA_WEBAPP_URL`, restarts the bot, and alerts the linked report group / control owner.
+- Camera reply keyboard no longer embeds a URL — users tap **📷 کردنەوەی کامێرا** and the bot issues a **fresh** Mini App link at click time (also **🔄 نوێکردنەوەی کامێرا**).
+
+Manual repair:
 
 ```bash
-bash scripts/ensure-camera-https.sh
+npm run ensure:camera-https
 # or: npm run ensure:telegram-bot
 ```
-
-That prefers the named domain when healthy, otherwise starts a temporary quick tunnel and updates `CAMERA_WEBAPP_URL`. Then tap **🔄 نوێکردنەوەی کامێرا** in the point bot (old camera buttons still point at the dead URL). For a stable production URL, set `CLOUDFLARE_TUNNEL_TOKEN` in root `.env` and run `npm run rebuild:tunnel`.
 
 ## Bots
 

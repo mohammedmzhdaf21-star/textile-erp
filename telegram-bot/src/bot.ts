@@ -16,7 +16,8 @@ import {
   statusLabel,
   takeWork,
 } from './erakekan.js';
-import { buildCameraUrl } from './cameraServer.js';
+import { buildCameraUrl, resolveCameraPublicUrl } from './cameraServer.js';
+import { loadEnvKey } from './env.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import {
   BTN,
@@ -27,6 +28,7 @@ import {
   pointBeforeCameraKeyboard,
   pointBeforeProgressKeyboard,
   pointBranchesInlineKeyboard,
+  pointCameraWebAppInline,
   pointCompletedKeyboard,
   pointHomeKeyboard,
   pointMyWorksInlineKeyboard,
@@ -65,17 +67,36 @@ export class StandaloneTelegramBot {
     private readonly botToken: string = ''
   ) {}
 
-  private cameraPrompt(
+  /** Always re-read .env so tunnel rotations from the HTTPS guard apply without a restart race. */
+  private liveCameraPublicUrl(): string | null {
+    return resolveCameraPublicUrl(loadEnvKey) || this.cameraPublicUrl;
+  }
+
+  private buildLiveCameraUrl(
     branchId: string,
     workId: string,
     kind: 'before' | 'after',
     userId: number
+  ): string | null {
+    const base = this.liveCameraPublicUrl();
+    if (!base) return null;
+    return buildCameraUrl(base, branchId, workId, kind, {
+      userId,
+      botToken: this.botToken,
+    });
+  }
+
+  private cameraPrompt(
+    branchId: string,
+    workId: string,
+    kind: 'before' | 'after',
+    _userId: number
   ): {
     text: string;
     reply_markup: Record<string, unknown>;
   } {
     const label = kind === 'after' ? 'وێنەی دوای' : 'وێنەی پێش';
-    if (!this.cameraPublicUrl) {
+    if (!this.liveCameraPublicUrl()) {
       return {
         text: [
           `${label} تەنها لە کامێرا قبوڵە (گەلەری/فایل قەدەغەیە).`,
@@ -84,22 +105,43 @@ export class StandaloneTelegramBot {
         reply_markup: pointHomeKeyboard(),
       };
     }
-    const url = buildCameraUrl(this.cameraPublicUrl, branchId, workId, kind, {
-      userId,
-      botToken: this.botToken,
-    });
     return {
       text: [
         `${label}: تەنها وێنەی ئێستا لە کامێرا (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX} دانە).`,
         'گەلەری، فایل، و وێنەی کۆن قبوڵ نین.',
         '',
-        'دوگمەی کامێرا دابگرە، پاشان: ١) گرتن  ٢) ناردن بۆ چات.',
+        '«📷 کردنەوەی کامێرا» دابگرە (بەستەر هەمیشە نوێ دەبێتەوە)، پاشان: ١) گرتن  ٢) ناردن بۆ چات.',
         `دووبارە بکەرەوە تا لانیکەم ${TASK_PHOTO_MIN} وێنە (زۆرترین ${TASK_PHOTO_MAX}).`,
         'ئەگەر بەستەر کۆن بوو: «🔄 نوێکردنەوەی کامێرا».',
       ].join('\n'),
+      // Reply keyboard never embeds web_app — URL is issued at click time.
       reply_markup:
-        kind === 'after' ? pointAfterCameraKeyboard(url) : pointBeforeCameraKeyboard(url),
+        kind === 'after' ? pointAfterCameraKeyboard() : pointBeforeCameraKeyboard(),
     };
+  }
+
+  /** Send a fresh Mini App button using the current CAMERA_WEBAPP_URL (click-time). */
+  private async sendLiveCameraOpen(
+    chatId: number,
+    branchId: string,
+    workId: string,
+    kind: 'before' | 'after',
+    userId: number,
+    note?: string
+  ) {
+    const url = this.buildLiveCameraUrl(branchId, workId, kind, userId);
+    const prompt = this.cameraPrompt(branchId, workId, kind, userId);
+    if (!url) {
+      await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      return;
+    }
+    const intro = note || 'دوگمەی خوارەوە دابگرە بۆ کردنەوەی کامێرا (بەستەری ئێستا):';
+    await this.api.sendMessage(chatId, [intro, '', prompt.text].join('\n'), {
+      reply_markup: pointCameraWebAppInline(url, kind),
+    });
+    await this.api.sendMessage(chatId, 'بۆ کردنەوەی دووبارە یان نوێکردنەوە:', {
+      reply_markup: prompt.reply_markup,
+    });
   }
 
   private beforeCameraPrompt(branchId: string, workId: string, userId: number) {
@@ -226,8 +268,13 @@ export class StandaloneTelegramBot {
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
-        const prompt = this.beforeCameraPrompt(result.branch.id, result.work.id, user.id);
-        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+        await this.sendLiveCameraOpen(
+          chatId,
+          result.branch.id,
+          result.work.id,
+          'before',
+          user.id
+        );
       } catch (error: any) {
         const active = getUserActiveWork(user.id);
         await this.api.sendMessage(chatId, error.message || 'وەرگرتن سەرنەکەوت', {
@@ -259,10 +306,13 @@ export class StandaloneTelegramBot {
           reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id),
           sourceMessage: query.message,
         });
-        const prompt = this.afterCameraPrompt(result.branch.id, result.work.id, user.id);
-        await this.api.sendMessage(chatId, prompt.text, {
-          reply_markup: prompt.reply_markup,
-        });
+        await this.sendLiveCameraOpen(
+          chatId,
+          result.branch.id,
+          result.work.id,
+          'after',
+          user.id
+        );
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'تەواوبوون سەرنەکەوت', {
           reply_markup: pointHomeKeyboard(),
@@ -444,8 +494,7 @@ export class StandaloneTelegramBot {
         `${header}\n\nوێنەی پێش تەنها لە کامێرا (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX}).\nپێشڕەوی: ${photoProgressLabel(0)}`,
         { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
       );
-      const prompt = this.beforeCameraPrompt(branch.id, work.id, userId);
-      await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      await this.sendLiveCameraOpen(chatId, branch.id, work.id, 'before', userId);
       return;
     }
 
@@ -466,8 +515,7 @@ export class StandaloneTelegramBot {
         { reply_markup: pointBeforeProgressKeyboard(work, branch.id) }
       );
       if (work.beforePhotos.length < TASK_PHOTO_MAX) {
-        const prompt = this.beforeCameraPrompt(branch.id, work.id, userId);
-        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+        await this.sendLiveCameraOpen(chatId, branch.id, work.id, 'before', userId);
       }
       return;
     }
@@ -488,8 +536,7 @@ export class StandaloneTelegramBot {
         { reply_markup: pointAfterProgressKeyboard(work, branch.id) }
       );
       if (work.afterPhotos.length < TASK_PHOTO_MAX) {
-        const prompt = this.afterCameraPrompt(branch.id, work.id, userId);
-        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+        await this.sendLiveCameraOpen(chatId, branch.id, work.id, 'after', userId);
       }
       return;
     }
@@ -547,17 +594,14 @@ export class StandaloneTelegramBot {
     workId: string,
     kind: 'before' | 'after'
   ) {
-    const prompt = this.cameraPrompt(branchId, workId, kind, userId);
     const label = kind === 'after' ? 'وێنەی دوای' : 'وێنەی پێش';
-    await this.api.sendMessage(
+    await this.sendLiveCameraOpen(
       chatId,
-      [
-        `❌ ${label} لە گەلەری/فایل/چات قبوڵ نییە.`,
-        'تەنها وێنەی ئێستا لە کامێرا لە ڕێگەی دوگمەی خوارەوە.',
-        '',
-        prompt.text,
-      ].join('\n'),
-      { reply_markup: prompt.reply_markup }
+      branchId,
+      workId,
+      kind,
+      userId,
+      `❌ ${label} لە گەلەری/فایل/چات قبوڵ نییە — تەنها کامێرا:`
     );
   }
 
@@ -618,15 +662,13 @@ export class StandaloneTelegramBot {
         (session.kind === 'await_before' || session.kind === 'await_after') &&
         user
       ) {
-        const prompt = this.cameraPrompt(
+        await this.sendLiveCameraOpen(
+          message.chat.id,
           session.branchId,
           session.workId,
           session.kind === 'await_after' ? 'after' : 'before',
           user.id
         );
-        await this.api.sendMessage(message.chat.id, prompt.text, {
-          reply_markup: prompt.reply_markup,
-        });
       }
       return;
     }
@@ -635,22 +677,21 @@ export class StandaloneTelegramBot {
     const userId = message.from?.id;
     const parsed = extractCommandPayload(text, this.profile.username);
 
-    // Re-send camera Mini App button with the current HTTPS URL (after tunnel recovery).
+    // Open / refresh camera at click time with the current HTTPS URL (survives tunnel rotates).
     if (
-      text === BTN.refreshCamera &&
+      (text === BTN.openCamera || text === BTN.refreshCamera) &&
       userId &&
       (session.kind === 'await_before' || session.kind === 'await_after')
     ) {
-      const prompt = this.cameraPrompt(
+      await this.sendLiveCameraOpen(
+        chatId,
         session.branchId,
         session.workId,
         session.kind === 'await_after' ? 'after' : 'before',
-        userId
-      );
-      await this.api.sendMessage(
-        chatId,
-        ['بەستەری کامێرا نوێکرایەوە.', '', prompt.text].join('\n'),
-        { reply_markup: prompt.reply_markup }
+        userId,
+        text === BTN.refreshCamera
+          ? 'بەستەری کامێرا نوێکرایەوە — دوگمەی خوارەوە دابگرە:'
+          : undefined
       );
       return;
     }

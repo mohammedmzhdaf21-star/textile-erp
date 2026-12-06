@@ -44,5 +44,19 @@ module.exports = {
       instances: 1,
       exec_mode: 'fork',
     },
+    {
+      // Self-heal camera Mini App HTTPS (named domain or quick tunnel).
+      name: 'textile-camera-https-guard',
+      script: path.join(root, 'scripts/camera-https-guard-loop.sh'),
+      interpreter: 'bash',
+      cwd: root,
+      autorestart: true,
+      max_restarts: 200,
+      restart_delay: 5000,
+      min_uptime: '10s',
+      env: {
+        CAMERA_HTTPS_GUARD_INTERVAL_SEC: '60',
+      },
+    },
   ],
 };

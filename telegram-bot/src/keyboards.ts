@@ -21,6 +21,8 @@ export const BTN = {
   removeWork: 'سڕینەوەی ئەرک',
   help: 'یارمەتی',
   back: 'گەڕانەوە',
+  /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
+  openCamera: '📷 کردنەوەی کامێرا',
   refreshCamera: '🔄 نوێکردنەوەی کامێرا',
 } as const;
 
@@ -161,33 +163,42 @@ export function pointHomeKeyboard() {
   };
 }
 
-/** Forces live camera capture via Mini App (gallery/files blocked in the WebApp). */
-export function pointCameraKeyboard(cameraUrl: string, kind: 'before' | 'after' = 'before') {
+/**
+ * Reply keyboard for the camera step — NO embedded web_app URL.
+ * Telegram freezes web_app URLs in keyboards; after a tunnel rotate those buttons die.
+ * Users tap «کردنەوەی کامێرا» and the bot sends a fresh Mini App link at click time.
+ */
+export function pointCameraKeyboard(_kind: 'before' | 'after' = 'before') {
+  return {
+    keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.myTasks, BTN.back]],
+    resize_keyboard: true,
+  };
+}
+
+/** Inline Mini App button with a freshly built HTTPS URL (valid for this message only). */
+export function pointCameraWebAppInline(cameraUrl: string, kind: 'before' | 'after' = 'before') {
   const label =
     kind === 'after'
       ? `📷 وێنەی دوای (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`
       : `📷 وێنەی پێش (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`;
   return {
-    keyboard: [
+    inline_keyboard: [
       [
         {
           text: label,
           web_app: { url: cameraUrl },
         },
       ],
-      [BTN.refreshCamera],
-      [BTN.myTasks, BTN.back],
     ],
-    resize_keyboard: true,
   };
 }
 
-export function pointBeforeCameraKeyboard(cameraUrl: string) {
-  return pointCameraKeyboard(cameraUrl, 'before');
+export function pointBeforeCameraKeyboard(_cameraUrl?: string) {
+  return pointCameraKeyboard('before');
 }
 
-export function pointAfterCameraKeyboard(cameraUrl: string) {
-  return pointCameraKeyboard(cameraUrl, 'after');
+export function pointAfterCameraKeyboard(_cameraUrl?: string) {
+  return pointCameraKeyboard('after');
 }
 
 /** Point-bot callback data prefixes (keep short for Telegram's 64-byte limit). */
