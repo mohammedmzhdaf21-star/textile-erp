@@ -26,6 +26,10 @@ export type TelegramMessage = {
   text?: string;
   caption?: string;
   photo?: TelegramPhotoSize[];
+  document?: { file_id: string; file_name?: string; mime_type?: string };
+  video?: { file_id: string };
+  animation?: { file_id: string };
+  sticker?: { file_id: string };
   from?: TelegramUser;
 };
 

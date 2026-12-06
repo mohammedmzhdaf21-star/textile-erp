@@ -16,9 +16,21 @@ No جۆر level. Every work is stored directly under a branch.
 1. **Info bot** — add branches and works (`listed`, not on point yet).
 2. **Info bot → ناردن بۆ پۆینت** — pick a branch, select multiple works (or assign all) → they become `open` on the point bot.
 3. **Point bot** — users take an open work, then:
-   1. Upload **before** photo
+   1. **Before photo** — live camera only via Mini App button (gallery/files rejected)
    2. Tap **پشکنینی تەواو** (check done) — must be before the after photo
    3. Upload **after** photo (finishing proof) → completed
+
+### Before-photo camera (required)
+
+Set in `telegram-bot/.env`:
+
+```bash
+CAMERA_WEBAPP_URL="https://erp.kutalimzhda.com/telegram-camera"
+CAMERA_PORT=3099
+```
+
+The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
+The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
 
 ## Bots
 

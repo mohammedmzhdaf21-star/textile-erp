@@ -7,14 +7,15 @@ import {
   listOpenWorks,
   listUserActiveWorks,
   setAfterPhoto,
-  setBeforePhoto,
   statusLabel,
   takeWork,
 } from './erakekan.js';
+import { buildBeforeCameraUrl } from './cameraServer.js';
 import {
   BTN,
   parsePointCallback,
   pointAwaitAfterKeyboard,
+  pointBeforeCameraKeyboard,
   pointBranchesInlineKeyboard,
   pointCheckDoneKeyboard,
   pointCompletedKeyboard,
@@ -50,8 +51,34 @@ function takerFromUser(user: TelegramUser) {
 export class StandaloneTelegramBot {
   constructor(
     private readonly api: TelegramApi,
-    private readonly profile: BotProfile
+    private readonly profile: BotProfile,
+    private readonly cameraPublicUrl: string | null = null
   ) {}
+
+  private beforeCameraPrompt(branchId: string, workId: string): {
+    text: string;
+    reply_markup: Record<string, unknown>;
+  } {
+    if (!this.cameraPublicUrl) {
+      return {
+        text: [
+          'وێنەی پێش تەنها لە کامێرا قبوڵە (گەلەری/فایل قەدەغەیە).',
+          'CAMERA_WEBAPP_URL دانەنراوە — لە .env دایبنێ و بۆت ڕیستارت بکە.',
+        ].join('\n'),
+        reply_markup: pointHomeKeyboard(),
+      };
+    }
+    const url = buildBeforeCameraUrl(this.cameraPublicUrl, branchId, workId);
+    return {
+      text: [
+        'وێنەی پێش: تەنها وێنەی ئێستا لە کامێرا.',
+        'گەلەری، فایل، و وێنەی کۆن قبوڵ نین.',
+        '',
+        'دوگمەی «📷 وێنەی ئێستا (تەنها کامێرا)» دابگرە.',
+      ].join('\n'),
+      reply_markup: pointBeforeCameraKeyboard(url),
+    };
+  }
 
   async handleUpdate(update: TelegramUpdate): Promise<void> {
     if (update.callback_query) {
@@ -161,17 +188,14 @@ export class StandaloneTelegramBot {
             `ئەرکت وەرگرت: ${result.work.title}`,
             `لق: ${result.branch.name}`,
             '',
-            '١) ئێستا وێنەی پێش (before) بنێرە.',
+            '١) وێنەی پێش تەنها لە کامێرا (گەلەری قەدەغەیە).',
             '٢) پاشان «پشکنینی تەواو» دابگرە.',
-            '٣) دوای تەواو، وێنەی دوای (after) بنێرە وەک نیشانەی تەواوبوون.',
+            '٣) دوای تەواو، وێنەی دوای بنێرە.',
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
-        await this.api.sendMessage(
-          chatId,
-          'تکایە وێنەی پێشەوەی ئەرکەکە وەک فۆتۆ بنێرە.',
-          { reply_markup: pointHomeKeyboard() }
-        );
+        const prompt = this.beforeCameraPrompt(result.branch.id, result.work.id);
+        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'وەرگرتن سەرنەکەوت', {
           reply_markup: pointHomeKeyboard(),
@@ -325,9 +349,11 @@ export class StandaloneTelegramBot {
       await this.api.editMessageText(
         chatId,
         messageId,
-        `${header}\n\nوێنەی پێش (before) بنێرە.`,
+        `${header}\n\nوێنەی پێش تەنها لە کامێرا.`,
         { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
       );
+      const prompt = this.beforeCameraPrompt(branch.id, work.id);
+      await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       return;
     }
 
@@ -394,15 +420,38 @@ export class StandaloneTelegramBot {
     await this.showBranchesPicker(chatId);
   }
 
+  private async rejectBeforeChatMedia(chatId: number, branchId: string, workId: string) {
+    const prompt = this.beforeCameraPrompt(branchId, workId);
+    await this.api.sendMessage(
+      chatId,
+      [
+        '❌ وێنەی پێش لە گەلەری/فایل/چات قبوڵ نییە.',
+        'تەنها وێنەی ئێستا لە کامێرا لە ڕێگەی دوگمەی خوارەوە.',
+        '',
+        prompt.text,
+      ].join('\n'),
+      { reply_markup: prompt.reply_markup }
+    );
+  }
+
   private async handlePhotoMessage(update: TelegramUpdate): Promise<boolean> {
     const message = update.message!;
     const user = message.from;
-    if (!user || !message.photo?.length) return false;
+    if (!user) return false;
 
     const session = getPointSession(user.id);
-    if (session.kind !== 'await_before' && session.kind !== 'await_after') {
+
+    // Before photo: block gallery/chat/file uploads — camera Mini App only.
+    if (session.kind === 'await_before') {
+      if (message.photo?.length || (message as { document?: unknown }).document) {
+        await this.rejectBeforeChatMedia(message.chat.id, session.branchId, session.workId);
+        return true;
+      }
       return false;
     }
+
+    if (session.kind !== 'await_after') return false;
+    if (!message.photo?.length) return false;
 
     const largest = pickLargestPhoto(message.photo);
     if (!largest) {
@@ -415,25 +464,8 @@ export class StandaloneTelegramBot {
         this.api,
         largest.file_id,
         session.workId,
-        session.kind === 'await_before' ? 'before' : 'after'
+        'after'
       );
-
-      if (session.kind === 'await_before') {
-        const result = setBeforePhoto(session.branchId, session.workId, user.id, saved);
-        clearPointSession(user.id);
-        await this.api.sendMessage(
-          message.chat.id,
-          [
-            '✅ وێنەی پێش تۆمارکرا.',
-            `ئەرک: ${result.work.title}`,
-            '',
-            'ئێستا «پشکنینی تەواو» دابگرە.',
-            'دوای ئەوە وێنەی دوای بنێرە.',
-          ].join('\n'),
-          { reply_markup: pointCheckDoneKeyboard(result.branch.id, result.work.id) }
-        );
-        return true;
-      }
 
       const result = setAfterPhoto(session.branchId, session.workId, user.id, saved);
       clearPointSession(user.id);
@@ -461,15 +493,33 @@ export class StandaloneTelegramBot {
     if (await this.handlePhotoMessage(update)) return;
 
     const message = update.message!;
+    const user = message.from;
+    const session = user ? getPointSession(user.id) : { kind: 'idle' as const };
+
+    // Reject non-photo media while waiting for before camera capture.
+    if (
+      session.kind === 'await_before' &&
+      user &&
+      ((message as { document?: unknown }).document ||
+        (message as { video?: unknown }).video ||
+        (message as { animation?: unknown }).animation ||
+        (message as { sticker?: unknown }).sticker)
+    ) {
+      await this.rejectBeforeChatMedia(message.chat.id, session.branchId, session.workId);
+      return;
+    }
+
     const text = message.text?.trim() || '';
     if (!text) {
-      const session = message.from ? getPointSession(message.from.id) : { kind: 'idle' as const };
-      if (session.kind === 'await_before' || session.kind === 'await_after') {
+      if (session.kind === 'await_before') {
+        const prompt = this.beforeCameraPrompt(session.branchId, session.workId);
+        await this.api.sendMessage(message.chat.id, prompt.text, {
+          reply_markup: prompt.reply_markup,
+        });
+      } else if (session.kind === 'await_after') {
         await this.api.sendMessage(
           message.chat.id,
-          session.kind === 'await_before'
-            ? 'تکایە وێنەی پێش وەک فۆتۆ بنێرە.'
-            : 'تکایە وێنەی دوای تەواوبوون وەک فۆتۆ بنێرە.'
+          'تکایە وێنەی دوای تەواوبوون وەک فۆتۆ بنێرە.'
         );
       }
       return;

@@ -152,6 +152,22 @@ export function pointHomeKeyboard() {
   };
 }
 
+/** Forces live camera capture via Mini App (gallery/files blocked in the WebApp). */
+export function pointBeforeCameraKeyboard(cameraUrl: string) {
+  return {
+    keyboard: [
+      [
+        {
+          text: '📷 وێنەی ئێستا (تەنها کامێرا)',
+          web_app: { url: cameraUrl },
+        },
+      ],
+      [BTN.myTasks, BTN.back],
+    ],
+    resize_keyboard: true,
+  };
+}
+
 /** Point-bot callback data prefixes (keep short for Telegram's 64-byte limit). */
 export const POINT_CB = {
   branches: 'p:b',

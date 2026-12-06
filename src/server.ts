@@ -40,6 +40,7 @@ import { recoverPlainClothNamesFromSales, ensureDefaultPlainClothTypes } from '.
 import prisma from './lib/prisma';
 import { processGreetingQueueSchedule } from './lib/greetingQueue';
 import { backfillEmployeeAllowedSections } from './lib/backfillEmployeeSections';
+import { telegramCameraProxy } from './telegramCameraProxy';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -169,6 +170,9 @@ app.use('/api/greeting-queue', greetingQueueRoutes);
 app.use('/api/tailor-measurements', tailorMeasurementRoutes);
 app.use('/api/branches', branchRoutes);
 
+// Telegram before-photo camera Mini App (live camera only; proxied from bot :CAMERA_PORT)
+app.use('/telegram-camera', telegramCameraProxy);
+
 // ============================================================
 // FRONTEND SPA (serve built app for /login, /register, etc.)
 // ============================================================
@@ -189,7 +193,7 @@ if (serveFrontend) {
     sendSpaIndex(res);
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api')) {
+    if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/telegram-camera')) {
       return next();
     }
     sendSpaIndex(res);

@@ -1,5 +1,6 @@
 import { TelegramApi } from './api.js';
 import { StandaloneTelegramBot } from './bot.js';
+import { resolveCameraPublicUrl, startCameraServer } from './cameraServer.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
 import { countStats, getErakekanPath } from './erakekan.js';
@@ -55,11 +56,24 @@ async function main() {
     throw new Error('Main bot token is valid but did not return a bot username');
   }
 
-  const mainBot = new StandaloneTelegramBot(mainApi, {
-    id: mainMe.id,
-    username: mainMe.username,
-    firstName: mainMe.first_name,
+  const cameraPort = Number(loadEnvKey('CAMERA_PORT') || process.env.CAMERA_PORT || '3099');
+  const cameraPublicUrl = resolveCameraPublicUrl(loadEnvKey);
+  startCameraServer({
+    port: cameraPort,
+    botToken: mainToken,
+    api: mainApi,
+    publicBaseUrl: cameraPublicUrl || `http://127.0.0.1:${cameraPort}`,
   });
+
+  const mainBot = new StandaloneTelegramBot(
+    mainApi,
+    {
+      id: mainMe.id,
+      username: mainMe.username,
+      firstName: mainMe.first_name,
+    },
+    cameraPublicUrl
+  );
 
   const startGroupUrl = buildStartGroupUrl(mainMe.username);
   const linked = readLinkedGroup();
@@ -72,6 +86,13 @@ async function main() {
   console.log(
     `ئەرکەکان store: ${getErakekanPath()} (${stats.branches} branches, ${stats.works} works)`
   );
+  if (cameraPublicUrl) {
+    console.log(`Before-photo camera webapp: ${cameraPublicUrl}`);
+  } else {
+    console.log(
+      'Before-photo camera webapp: set CAMERA_WEBAPP_URL or ERP_PUBLIC_URL (e.g. https://erp.example.com/telegram-camera)'
+    );
+  }
   if (linked) {
     console.log(`Already linked: ${linked.title} (${linked.chatId})`);
   } else {
