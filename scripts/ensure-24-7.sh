@@ -41,6 +41,19 @@ else
   fi
 fi
 
+# Standalone Telegram bots (لقەکان / ئەرکەکان) — same PM2 dump as ERP.
+if [[ -f "$ROOT/telegram-bot/.env" ]]; then
+  if [[ "$RELOAD_APP" == "true" ]]; then
+    bash "$ROOT/scripts/ensure-telegram-bot.sh" --restart >>"$LOG_FILE" 2>&1 || \
+      log "ensure-24-7: WARN telegram bot ensure failed"
+  else
+    bash "$ROOT/scripts/ensure-telegram-bot.sh" >>"$LOG_FILE" 2>&1 || \
+      log "ensure-24-7: WARN telegram bot ensure failed"
+  fi
+else
+  log "ensure-24-7: telegram-bot/.env missing — skip textile-telegram-bot"
+fi
+
 # Remove old PM2 tunnel apps if present (conflicts with system service).
 for legacy in textile-tunnel textile-tunnel-guard textile-tunnel-keepalive textile-tunnel-recovery textile-watchdog; do
   if pm2_cmd describe "$legacy" >/dev/null 2>&1; then

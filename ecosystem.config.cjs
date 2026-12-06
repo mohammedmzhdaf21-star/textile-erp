@@ -30,5 +30,19 @@ module.exports = {
       restart_delay: 5000,
       min_uptime: '10s',
     },
+    {
+      name: 'textile-telegram-bot',
+      script: path.join(root, 'telegram-bot/scripts/run-bot.sh'),
+      interpreter: 'bash',
+      cwd: path.join(root, 'telegram-bot'),
+      autorestart: true,
+      max_restarts: 200,
+      restart_delay: 5000,
+      min_uptime: '10s',
+      kill_timeout: 10000,
+      // Prevent accidental duplicate pollers (Telegram getUpdates conflicts).
+      instances: 1,
+      exec_mode: 'fork',
+    },
   ],
 };

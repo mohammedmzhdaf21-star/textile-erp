@@ -1,0 +1,324 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TelegramApi } from './api.js';
+import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
+import { clearPointSession } from './sessions.js';
+import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const publicDir = path.join(rootDir, 'public', 'camera');
+
+type PhotoKind = 'before' | 'after';
+
+type UploadBody = {
+  branchId?: string;
+  workId?: string;
+  kind?: string;
+  imageBase64?: string;
+  initData?: string;
+  camToken?: string;
+};
+
+function normalizePhotoKind(value: unknown): PhotoKind | null {
+  if (value === 'before' || value === 'after') return value;
+  return null;
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(payload);
+}
+
+function readBody(req: http.IncomingMessage, limitBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error('وێنە زۆر گەورەیە'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function contentTypeFor(filePath: string): string {
+  if (filePath.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (filePath.endsWith('.js')) return 'text/javascript; charset=utf-8';
+  if (filePath.endsWith('.css')) return 'text/css; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+export type CameraServerOptions = {
+  port: number;
+  botToken: string;
+  api: TelegramApi;
+  publicBaseUrl: string;
+};
+
+export function buildCameraUrl(
+  publicBaseUrl: string,
+  branchId: string,
+  workId: string,
+  kind: PhotoKind = 'before',
+  auth?: { userId: number; botToken: string }
+): string {
+  const base = publicBaseUrl.replace(/\/$/, '');
+  const url = new URL(base.includes('://') ? base : `https://${base}`);
+  // Trailing slash so relative fetch('./upload') stays under /telegram-camera/
+  if (!url.pathname.endsWith('/')) {
+    url.pathname = `${url.pathname}/`;
+  }
+  url.searchParams.set('branchId', branchId);
+  url.searchParams.set('workId', workId);
+  url.searchParams.set('kind', kind);
+  if (auth?.userId && auth.botToken) {
+    url.searchParams.set(
+      'cam',
+      signCameraToken(
+        {
+          userId: auth.userId,
+          branchId,
+          workId,
+          kind,
+        },
+        auth.botToken
+      )
+    );
+  }
+  return url.toString();
+}
+
+/** @deprecated Prefer buildCameraUrl(..., 'before') */
+export function buildBeforeCameraUrl(
+  publicBaseUrl: string,
+  branchId: string,
+  workId: string,
+  auth?: { userId: number; botToken: string }
+): string {
+  return buildCameraUrl(publicBaseUrl, branchId, workId, 'before', auth);
+}
+
+export function startCameraServer(options: CameraServerOptions): http.Server {
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = url.pathname.replace(/\/+$/, '') || '/';
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Telegram-Init-Data');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    // Telegram WebView friendly CSP (must allow framing by Telegram)
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self' https://telegram.org; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://telegram.org 'self'"
+    );
+    res.removeHeader('X-Frame-Options');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    if (
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      (pathname === '/' || pathname === '/index.html')
+    ) {
+      const filePath = path.join(publicDir, 'index.html');
+      const html = fs.readFileSync(filePath);
+      res.writeHead(200, {
+        'Content-Type': contentTypeFor(filePath),
+        'Content-Length': html.length,
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(html);
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/upload') {
+      try {
+        const raw = await readBody(req, 8 * 1024 * 1024);
+        if (!raw.length) {
+          sendJson(res, 400, { ok: false, error: 'جەستەی داواکاری بەتاڵە (proxy/body)' });
+          return;
+        }
+        const body = JSON.parse(raw.toString('utf8')) as UploadBody;
+
+        const kind = normalizePhotoKind(body.kind);
+        if (!kind) {
+          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after)' });
+          return;
+        }
+        if (!body.branchId || !body.workId || !body.imageBase64) {
+          sendJson(res, 400, { ok: false, error: 'داتای وێنە ناتەواوە' });
+          return;
+        }
+
+        // Prefer signed URL token (works when Telegram leaves initData empty).
+        // Fall back to Mini App initData when present.
+        const camToken = String(body.camToken || '');
+        let auth = camToken
+          ? validateCameraToken(camToken, options.botToken, {
+              branchId: body.branchId,
+              workId: body.workId,
+              kind,
+            })
+          : ({ ok: false, error: 'تۆکنی کامێرا ونە' } as const);
+
+        if (!auth.ok) {
+          const initData = String(
+            req.headers['x-telegram-init-data'] || body.initData || ''
+          );
+          auth = validateWebAppInitData(initData, options.botToken);
+        }
+        if (!auth.ok) {
+          sendJson(res, 401, {
+            ok: false,
+            error:
+              auth.error ||
+              'دڵنیابوونەوە سەرنەکەوت. «🔄 نوێکردنەوەی کامێرا» دابگرە و دووبارە هەوڵبدە.',
+          });
+          return;
+        }
+
+        const buffer = Buffer.from(body.imageBase64, 'base64');
+        if (buffer.length < 1000) {
+          sendJson(res, 400, { ok: false, error: 'وێنە زۆر بچووکە' });
+          return;
+        }
+
+        const dir = ensurePhotosDir();
+        const localPath = path.join(dir, `${body.workId}-${kind}.jpg`);
+        fs.writeFileSync(localPath, buffer);
+
+        const saved = {
+          fileId: `camera:${body.workId}:${kind}:${Date.now()}`,
+          localPath,
+          uploadedAt: new Date().toISOString(),
+        };
+
+        const result =
+          kind === 'before'
+            ? setBeforePhoto(body.branchId, body.workId, auth.userId, saved)
+            : setAfterPhoto(body.branchId, body.workId, auth.userId, saved);
+        clearPointSession(auth.userId);
+
+        const replyMarkup =
+          kind === 'before'
+            ? {
+                inline_keyboard: [
+                  [
+                    {
+                      text: '✔️ تەواوبوونی ئەرک',
+                      callback_data: `p:d:${result.branch.id}:${result.work.id}`,
+                    },
+                  ],
+                ],
+              }
+            : {
+                keyboard: [[{ text: 'ئەرکەکانی من' }, { text: 'گەڕانەوە' }]],
+                resize_keyboard: true,
+              };
+
+        const caption =
+          kind === 'before'
+            ? [
+                '✅ وێنەی پێش — ئەرک قبوڵکرا',
+                `ئەرک: ${result.work.title}`,
+                '',
+                'کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بۆ داخستنی ئەرک.',
+              ].join('\n')
+            : [
+                '🏁 وێنەی دوای — ئەرک تەواوکرا / داخرا',
+                `ئەرک: ${result.work.title}`,
+                `لق: ${result.branch.name}`,
+              ].join('\n');
+
+        // Must deliver the image into Telegram chat — this is what the user views.
+        let delivered = false;
+        let deliverError: string | null = null;
+        try {
+          await options.api.sendPhoto(auth.userId, buffer, {
+            filename: `${result.work.id}-${kind}.jpg`,
+            caption,
+            reply_markup: replyMarkup,
+          });
+          delivered = true;
+        } catch (error: any) {
+          deliverError = error?.message || 'sendPhoto failed';
+          console.error('[camera] sendPhoto failed:', deliverError);
+          // Retry once without reply markup (some clients reject markup edge-cases).
+          try {
+            await options.api.sendPhoto(auth.userId, buffer, {
+              filename: `${result.work.id}-${kind}.jpg`,
+              caption,
+            });
+            await options.api.sendMessage(auth.userId, caption, { reply_markup: replyMarkup });
+            delivered = true;
+            deliverError = null;
+          } catch (retryError: any) {
+            deliverError = retryError?.message || deliverError;
+            console.error('[camera] sendPhoto retry failed:', deliverError);
+          }
+        }
+
+        if (!delivered) {
+          sendJson(res, 502, {
+            ok: false,
+            error:
+              'وێنە پاشەکەوتکرا بەڵام نەگەیشتە چات. بۆت بکەوە (/start) و دووبارە بنێرە.\n' +
+              (deliverError || ''),
+            workId: result.work.id,
+            kind,
+          });
+          return;
+        }
+
+        sendJson(res, 200, { ok: true, workId: result.work.id, kind, delivered: true });
+      } catch (error: any) {
+        console.error('[camera] upload failed:', error?.message || error);
+        sendJson(res, 400, { ok: false, error: error?.message || 'upload failed' });
+      }
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  });
+
+  server.listen(options.port, '0.0.0.0', () => {
+    console.log(`Camera webapp listening on :${options.port} (public URL: ${options.publicBaseUrl})`);
+  });
+
+  return server;
+}
+
+export function resolveCameraPublicUrl(
+  readEnv: (key: string) => string | null = (key) => process.env[key]?.trim() || null
+): string | null {
+  const explicit =
+    readEnv('CAMERA_WEBAPP_URL') ||
+    readEnv('TELEGRAM_CAMERA_WEBAPP_URL') ||
+    null;
+  if (explicit) return explicit.replace(/\/$/, '');
+
+  const erp = readEnv('ERP_PUBLIC_URL')?.replace(/\/$/, '');
+  if (erp) return `${erp}/telegram-camera`;
+
+  return null;
+}

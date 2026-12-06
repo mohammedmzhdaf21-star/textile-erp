@@ -1,0 +1,102 @@
+# Standalone Telegram bots (لقەکان + ئەرکەکان)
+
+Independent of Textile ERP.
+
+## Hierarchy
+
+```text
+لق (branch)
+ └── ئەرک (specific work)
+```
+
+No جۆر level. Every work is stored directly under a branch.
+
+## Flow
+
+1. **Info bot** — add branches and works (`listed`, not on point yet).
+2. **Info bot → ناردن بۆ پۆینت** — pick a branch, select multiple works (or assign all) → they become `open` on the point bot.
+3. **Point bot** — users take an open work, then:
+   1. **Before photo** — live camera only via Mini App (gallery/files rejected)
+   2. Tap **تەواوبوونی ئەرک** (finished) — must be before the after photo
+   3. **After photo** — same live-camera Mini App flow (gallery/files rejected) → completed
+
+### Before-photo camera (required)
+
+Set in `telegram-bot/.env`:
+
+```bash
+CAMERA_WEBAPP_URL="https://erp.kutalimzhda.com/telegram-camera"
+CAMERA_PORT=3099
+```
+
+The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
+The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
+
+If Cloudflare shows **Error 1033** (tunnel down), run:
+
+```bash
+bash scripts/ensure-camera-https.sh
+# or: npm run ensure:telegram-bot
+```
+
+That prefers the named domain when healthy, otherwise starts a temporary quick tunnel and updates `CAMERA_WEBAPP_URL`. Then tap **🔄 نوێکردنەوەی کامێرا** in the point bot (old camera buttons still point at the dead URL). For a stable production URL, set `CLOUDFLARE_TUNNEL_TOKEN` in root `.env` and run `npm run rebuild:tunnel`.
+
+## Bots
+
+1. **Point bot** — take / complete works with photos
+2. **Info bot** — add/remove branches and works
+
+## Setup (tokens)
+
+```bash
+cd telegram-bot
+cp .env.example .env
+# TELEGRAM_BOT_TOKEN + TELEGRAM_CONTROL_BOT_TOKEN
+npm install
+```
+
+## Run 24/7 (recommended)
+
+Uses the same PM2 dump / cron / reboot path as Textile ERP (`textile-telegram-bot`).
+
+```bash
+# From repo root (requires telegram-bot/.env)
+npm run ensure:telegram-bot
+
+# Or with the full production stack
+npm run ensure:24-7
+```
+
+PM2 app name: `textile-telegram-bot`  
+Entrypoint: `telegram-bot/scripts/run-bot.sh`
+
+```bash
+npx pm2 status textile-telegram-bot
+npx pm2 logs textile-telegram-bot --lines 50
+npx pm2 restart textile-telegram-bot
+```
+
+Only one poller must run. Do not keep `npm start` in a terminal while PM2 is managing the bot.
+
+## Dev (foreground)
+
+```bash
+cd telegram-bot
+npm start
+```
+
+## Info bot
+
+1. **لقەکان** → زیادکردنی لق  
+2. **ئەرکەکان** → زیادکردنی ئەرک (choose branch, then work title)  
+3. **ناردن بۆ پۆینت** → choose branch → tap works to multi-select → ناردنی هەڵبژێردراوەکان (or ناردنی هەموو ئەم لقە)
+
+## Point bot
+
+- **ئەرکەکان** — open works as buttons → take
+- **ئەرکەکانی من** — continue your active work
+- **لقەکان** — browse by branch
+
+Data: `telegram-bot/data/erakekan.json`  
+Photos: `telegram-bot/data/photos/`  
+Sessions: `telegram-bot/data/control-sessions.json`, `point-sessions.json`

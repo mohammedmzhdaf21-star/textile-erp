@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  CONTROL_CB,
+  POINT_CB,
+  parseControlCallback,
+  parsePointCallback,
+  pointBranchesInlineKeyboard,
+  pointWorksInlineKeyboard,
+  truncateButtonText,
+} from '../src/keyboards.js';
+import type { Branch, WorkItem } from '../src/erakekan.js';
+
+function openWork(id: string, title: string): WorkItem {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title,
+    note: '',
+    createdAt: now,
+    status: 'open',
+    assignedAt: now,
+    takenBy: null,
+    takenAt: null,
+    beforePhoto: null,
+    doneCheckedAt: null,
+    afterPhoto: null,
+    completedAt: null,
+  };
+}
+
+describe('point bot inline keyboards', () => {
+  it('truncates long button labels under Telegram limit', () => {
+    const long = 'گ'.repeat(80);
+    const truncated = truncateButtonText(long);
+    assert.ok(truncated.length <= 64);
+    assert.equal(truncated.endsWith('…'), true);
+  });
+
+  it('parses point callback payloads', () => {
+    assert.deepEqual(parsePointCallback(POINT_CB.home), { kind: 'home' });
+    assert.deepEqual(parsePointCallback(POINT_CB.branches), { kind: 'branches' });
+    assert.deepEqual(parsePointCallback(POINT_CB.mine), { kind: 'mine' });
+    assert.deepEqual(parsePointCallback(POINT_CB.branch('abc123')), {
+      kind: 'branch',
+      branchId: 'abc123',
+    });
+    assert.deepEqual(parsePointCallback(POINT_CB.work('abc123', 'def456')), {
+      kind: 'work',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
+    assert.deepEqual(parsePointCallback(POINT_CB.take('abc123', 'def456')), {
+      kind: 'take',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
+    assert.deepEqual(parsePointCallback(POINT_CB.done('abc123', 'def456')), {
+      kind: 'done',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
+    assert.equal(parsePointCallback('nope'), null);
+  });
+
+  it('parses control assign callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignBranches), {
+      kind: 'assign_branches',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignBranch('b1')), {
+      kind: 'assign_branch',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.toggle('b1', 'w1')), {
+      kind: 'toggle',
+      branchId: 'b1',
+      workId: 'w1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignSelected('b1')), {
+      kind: 'assign_selected',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.assignAll('b1')), {
+      kind: 'assign_all',
+      branchId: 'b1',
+    });
+  });
+
+  it('builds branch and work inline buttons instead of a text list', () => {
+    const works = [openWork('w1', 'Work A'), openWork('w2', 'Work B')];
+    const branch: Branch = {
+      id: 'b1',
+      name: 'C',
+      createdAt: new Date().toISOString(),
+      works,
+    };
+
+    const branchesKb = pointBranchesInlineKeyboard([branch]);
+    assert.equal(branchesKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.branch('b1'));
+    assert.match(branchesKb.inline_keyboard[0]![0]!.text, /C/);
+
+    const worksKb = pointWorksInlineKeyboard(branch, works);
+    assert.equal(worksKb.inline_keyboard.length, 3); // 2 works + nav row
+    assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w1'));
+    assert.equal(worksKb.inline_keyboard[1]![0]!.text, 'Work B');
+  });
+});

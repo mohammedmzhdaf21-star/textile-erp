@@ -40,6 +40,7 @@ import { recoverPlainClothNamesFromSales, ensureDefaultPlainClothTypes } from '.
 import prisma from './lib/prisma';
 import { processGreetingQueueSchedule } from './lib/greetingQueue';
 import { backfillEmployeeAllowedSections } from './lib/backfillEmployeeSections';
+import { telegramCameraProxy } from './telegramCameraProxy';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
@@ -61,6 +62,10 @@ app.use(
     credentials: Boolean(corsOrigins && corsOrigins.length > 0),
   })
 );
+
+// Telegram camera Mini App MUST be mounted before express.json —
+// otherwise JSON body parsing consumes the stream and upload POSTs arrive empty.
+app.use('/telegram-camera', telegramCameraProxy);
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -189,7 +194,7 @@ if (serveFrontend) {
     sendSpaIndex(res);
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api')) {
+    if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/telegram-camera')) {
       return next();
     }
     sendSpaIndex(res);
