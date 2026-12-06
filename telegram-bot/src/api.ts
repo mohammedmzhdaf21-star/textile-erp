@@ -1,3 +1,4 @@
+import { Agent, setGlobalDispatcher } from 'undici';
 import type { TelegramUpdate, TelegramUser } from './types.js';
 
 type ApiResponse<T> = {
@@ -6,55 +7,120 @@ type ApiResponse<T> = {
   result?: T;
 };
 
+/** Longer connect timeout than undici's 10s default — Cloud VMs often hit ConnectTimeout to api.telegram.org. */
+const telegramAgent = new Agent({
+  connect: { timeout: 30_000 },
+  headersTimeout: 120_000,
+  bodyTimeout: 120_000,
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 60_000,
+});
+setGlobalDispatcher(telegramAgent);
+
+function isTransientTelegramNetworkError(error: unknown): boolean {
+  const err = error as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  const detail = `${err?.name || ''} ${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
+  return /fetch failed|ConnectTimeout|UND_ERR_CONNECT_TIMEOUT|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket|network/i.test(
+    detail
+  );
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class TelegramApi {
   constructor(private readonly token: string) {}
 
   private async call<T>(
     method: string,
     body?: Record<string, unknown>,
-    timeoutMs = 20000
+    timeoutMs = 20000,
+    retries = 3
   ): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
-      });
-
-      let payload: ApiResponse<T>;
+    let lastError: unknown;
+    const attempts = Math.max(1, retries);
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        payload = (await response.json()) as ApiResponse<T>;
-      } catch {
-        throw new Error(`Telegram ${method} returned a non-JSON response`);
-      }
+        const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: controller.signal,
+          // Node fetch accepts undici Dispatcher
+          dispatcher: telegramAgent,
+        } as RequestInit);
 
-      if (!response.ok || !payload.ok || payload.result === undefined) {
-        throw new Error(payload.description || `Telegram ${method} failed`);
-      }
+        let payload: ApiResponse<T>;
+        try {
+          payload = (await response.json()) as ApiResponse<T>;
+        } catch {
+          throw new Error(`Telegram ${method} returned a non-JSON response`);
+        }
 
-      return payload.result;
-    } finally {
-      clearTimeout(timer);
+        if (!response.ok || !payload.ok || payload.result === undefined) {
+          throw new Error(payload.description || `Telegram ${method} failed`);
+        }
+
+        return payload.result;
+      } catch (error) {
+        lastError = error;
+        const aborted =
+          (error as { name?: string })?.name === 'AbortError' ||
+          /aborted|AbortError/i.test(String((error as Error)?.message || error));
+        // getUpdates long-poll aborts are expected — do not burn retries on them.
+        if (method === 'getUpdates' && aborted) throw error;
+        if (!isTransientTelegramNetworkError(error) || attempt >= attempts) throw error;
+        const waitMs = 500 * attempt;
+        console.error(
+          `[telegram] ${method} transient network error (attempt ${attempt}/${attempts}), retry in ${waitMs}ms`
+        );
+        await sleep(waitMs);
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastError;
   }
 
   getMe() {
     return this.call<TelegramUser>('getMe');
   }
 
+  /** Private chats return first/last/username; groups return title/type. */
+  getChat(chatId: number | string) {
+    return this.call<{
+      id: number;
+      type: string;
+      title?: string;
+      username?: string;
+      first_name?: string;
+      last_name?: string;
+    }>('getChat', { chat_id: chatId });
+  }
+
+  deleteWebhook(dropPendingUpdates = false) {
+    return this.call<boolean>('deleteWebhook', {
+      drop_pending_updates: dropPendingUpdates,
+    });
+  }
+
   getUpdates(offset?: number) {
-    // Keep Telegram long-poll under our AbortController budget.
+    // Telegram long-poll `timeout` is seconds the server may hold the request.
+    // Client abort must be comfortably above that — a tight 35s budget was
+    // aborting healthy polls on slow paths and leaving Point silent for minutes.
+    // retries=1: outer poll loop already backs off on network errors.
     return this.call<TelegramUpdate[]>(
       'getUpdates',
       {
-        timeout: 25,
+        timeout: 50,
         offset,
         allowed_updates: ['message', 'my_chat_member', 'callback_query'],
       },
-      35000
+      90000,
+      1
     );
   }
 
@@ -110,7 +176,9 @@ export class TelegramApi {
     push(photo);
     push(`\r\n--${boundary}--\r\n`);
 
-    const body = Buffer.concat(chunks);
+    // Uint8Array body — do not set Content-Length manually; undici rejects
+    // mismatched/duplicate length headers on Buffer bodies (UND_ERR_INVALID_ARG).
+    const body = new Uint8Array(Buffer.concat(chunks));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -118,11 +186,11 @@ export class TelegramApi {
         method: 'POST',
         headers: {
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': String(body.length),
         },
         body,
         signal: controller.signal,
-      });
+        dispatcher: telegramAgent,
+      } as RequestInit);
       let payload: ApiResponse<unknown>;
       try {
         payload = (await response.json()) as ApiResponse<unknown>;
@@ -131,6 +199,70 @@ export class TelegramApi {
       }
       if (!response.ok || !payload.ok) {
         throw new Error(payload.description || 'Telegram sendPhoto failed');
+      }
+      return payload.result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Send 2+ local image buffers as a media group (album).
+   * Caption is attached to the first photo only (Telegram API rule).
+   */
+  async sendMediaGroup(
+    chatId: number | string,
+    photos: Array<{ buffer: Buffer; filename: string; caption?: string }>
+  ) {
+    if (photos.length < 2) {
+      throw new Error('sendMediaGroup requires at least 2 photos');
+    }
+    const boundary = `----TextileBotAlbum${Date.now()}${Math.random().toString(16).slice(2)}`;
+    const chunks: Buffer[] = [];
+    const push = (value: string | Buffer) => {
+      chunks.push(typeof value === 'string' ? Buffer.from(value, 'utf8') : value);
+    };
+
+    const media = photos.map((photo, index) => ({
+      type: 'photo',
+      media: `attach://${photo.filename}`,
+      ...(index === 0 && photo.caption ? { caption: photo.caption } : {}),
+    }));
+
+    push(`--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`);
+    push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="media"\r\n\r\n${JSON.stringify(media)}\r\n`
+    );
+    for (const photo of photos) {
+      push(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${photo.filename}"; filename="${photo.filename}"\r\nContent-Type: image/jpeg\r\n\r\n`
+      );
+      push(photo.buffer);
+      push('\r\n');
+    }
+    push(`--${boundary}--\r\n`);
+
+    const body = new Uint8Array(Buffer.concat(chunks));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${this.token}/sendMediaGroup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body,
+        signal: controller.signal,
+        dispatcher: telegramAgent,
+      } as RequestInit);
+      let payload: ApiResponse<unknown>;
+      try {
+        payload = (await response.json()) as ApiResponse<unknown>;
+      } catch {
+        throw new Error('Telegram sendMediaGroup returned a non-JSON response');
+      }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.description || 'Telegram sendMediaGroup failed');
       }
       return payload.result;
     } finally {
@@ -162,6 +294,70 @@ export class TelegramApi {
     });
   }
 
+  editMessageCaption(
+    chatId: number | string,
+    messageId: number,
+    caption: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+    }
+  ) {
+    return this.call('editMessageCaption', {
+      chat_id: chatId,
+      message_id: messageId,
+      caption,
+      ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
+    });
+  }
+
+  /**
+   * Edit a callback source message whether it is text or a photo/caption.
+   * Falls back to sendMessage when Telegram rejects the edit.
+   */
+  async editCallbackMessage(
+    chatId: number | string,
+    messageId: number,
+    text: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+      sourceMessage?: {
+        text?: string;
+        caption?: string;
+        photo?: unknown[];
+        document?: unknown;
+        video?: unknown;
+      };
+    }
+  ) {
+    const source = options?.sourceMessage;
+    const looksLikeMedia = Boolean(
+      source?.photo?.length || source?.document || source?.video || (!source?.text && source?.caption != null)
+    );
+    const markup = options?.reply_markup;
+
+    try {
+      if (looksLikeMedia) {
+        return await this.editMessageCaption(chatId, messageId, text, {
+          reply_markup: markup,
+        });
+      }
+      return await this.editMessageText(chatId, messageId, text, { reply_markup: markup });
+    } catch (firstError: any) {
+      const detail = String(firstError?.message || firstError || '');
+      const noText = /no text in the message/i.test(detail);
+      try {
+        if (noText || !looksLikeMedia) {
+          return await this.editMessageCaption(chatId, messageId, text, {
+            reply_markup: markup,
+          });
+        }
+        return await this.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        return await this.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    }
+  }
+
   getFile(fileId: string) {
     return this.call<{ file_id: string; file_unique_id: string; file_path?: string; file_size?: number }>(
       'getFile',
@@ -175,7 +371,10 @@ export class TelegramApi {
     try {
       const response = await fetch(
         `https://api.telegram.org/file/bot${this.token}/${filePath}`,
-        { signal: controller.signal }
+        {
+          signal: controller.signal,
+          dispatcher: telegramAgent,
+        } as RequestInit
       );
       if (!response.ok) {
         throw new Error(`Failed to download Telegram file (${response.status})`);

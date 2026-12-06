@@ -3,15 +3,23 @@ import { describe, it } from 'node:test';
 import {
   CONTROL_CB,
   POINT_CB,
+  controlAssignBranchesInlineKeyboard,
+  controlAssignWorksInlineKeyboard,
   parseControlCallback,
   parsePointCallback,
   pointBranchesInlineKeyboard,
+  pointOpenWorkActionsKeyboard,
+  pointOpenWorkBlockedKeyboard,
   pointWorksInlineKeyboard,
   truncateButtonText,
 } from '../src/keyboards.js';
 import type { Branch, WorkItem } from '../src/erakekan.js';
 
-function openWork(id: string, title: string): WorkItem {
+function openWork(
+  id: string,
+  title: string,
+  taskType: WorkItem['taskType'] = 'optional'
+): WorkItem {
   const now = new Date().toISOString();
   return {
     id,
@@ -19,13 +27,15 @@ function openWork(id: string, title: string): WorkItem {
     note: '',
     createdAt: now,
     status: 'open',
+    taskType,
     assignedAt: now,
     takenBy: null,
     takenAt: null,
-    beforePhoto: null,
+    beforePhotos: [],
     doneCheckedAt: null,
-    afterPhoto: null,
+    afterPhotos: [],
     completedAt: null,
+    groupAlbumPostedAt: null,
   };
 }
 
@@ -60,6 +70,11 @@ describe('point bot inline keyboards', () => {
       branchId: 'abc123',
       workId: 'def456',
     });
+    assert.deepEqual(parsePointCallback(POINT_CB.completeAfter('abc123', 'def456')), {
+      kind: 'complete_after',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
     assert.equal(parsePointCallback('nope'), null);
   });
 
@@ -87,7 +102,10 @@ describe('point bot inline keyboards', () => {
   });
 
   it('builds branch and work inline buttons instead of a text list', () => {
-    const works = [openWork('w1', 'Work A'), openWork('w2', 'Work B')];
+    const works = [
+      openWork('w1', 'Work A', 'optional'),
+      openWork('w2', 'Work B', 'mandatory'),
+    ];
     const branch: Branch = {
       id: 'b1',
       name: 'C',
@@ -101,7 +119,61 @@ describe('point bot inline keyboards', () => {
 
     const worksKb = pointWorksInlineKeyboard(branch, works);
     assert.equal(worksKb.inline_keyboard.length, 3); // 2 works + nav row
-    assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w1'));
-    assert.equal(worksKb.inline_keyboard[1]![0]!.text, 'Work B');
+    // Mandatory first
+    assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w2'));
+    assert.match(worksKb.inline_keyboard[0]![0]!.text, /پێویست.*Work B/);
+    assert.match(worksKb.inline_keyboard[1]![0]!.text, /ئارەزوومەندانە.*Work A/);
+  });
+
+  it('hides take button when the user already has an active task', () => {
+    const takeKb = pointOpenWorkActionsKeyboard('b1', 'w1');
+    assert.equal(takeKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.take('b1', 'w1'));
+
+    const blockedKb = pointOpenWorkBlockedKeyboard('b1');
+    const labels = blockedKb.inline_keyboard.flat().map((button) => button.text);
+    assert.equal(labels.some((text) => text.includes('وەرگرتنی ئەرک')), false);
+    assert.equal(labels.includes('ئەرکەکانی من'), true);
+  });
+
+  it('assign picker counts every status and lists all 18 tasks', () => {
+    const now = new Date().toISOString();
+    const statuses = [
+      'listed',
+      'open',
+      'taken',
+      'before',
+      'done_checked',
+      'completed',
+    ] as const;
+    const works: WorkItem[] = Array.from({ length: 18 }, (_, i) => ({
+      id: `w${i + 1}`,
+      title: `ئەرک ${i + 1}`,
+      note: '',
+      createdAt: now,
+      status: statuses[i % statuses.length]!,
+      taskType: 'optional',
+      assignedAt: null,
+      takenBy: null,
+      takenAt: null,
+      beforePhotos: [],
+      doneCheckedAt: null,
+      afterPhotos: [],
+      completedAt: null,
+      groupAlbumPostedAt: null,
+    }));
+    const branch: Branch = {
+      id: 'bC',
+      name: 'C',
+      createdAt: now,
+      works,
+    };
+
+    const branchesKb = controlAssignBranchesInlineKeyboard([branch]);
+    assert.match(branchesKb.inline_keyboard[0]![0]!.text, /C \(18 ئەرک\)/);
+
+    const worksKb = controlAssignWorksInlineKeyboard(branch, works, []);
+    // 18 task rows + send selected + send all + back
+    assert.equal(worksKb.inline_keyboard.length, 21);
+    assert.match(worksKb.inline_keyboard[19]![0]!.text, /ناردنی هەموو \(18\)/);
   });
 });

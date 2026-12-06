@@ -3,14 +3,48 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
-import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
-import { clearPointSession } from './sessions.js';
-import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
+import {
+  attendanceCameraBranchId,
+  getZonedParts,
+  recordAttendanceSelfie,
+  resolveEmployeeDisplayName,
+} from './attendance.js';
+import { deliverAttendanceSelfie } from './attendanceNotify.js';
+import {
+  TASK_PHOTO_MAX,
+  TASK_PHOTO_MIN,
+  canConfirmAfterPhotos,
+  canConfirmBeforePhotos,
+  ensurePhotosDir,
+  findWork,
+  isAttendanceWorkTitle,
+  photoProgressLabel,
+  setAfterPhoto,
+  setBeforePhoto,
+} from './erakekan.js';
+import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
+import { loadEnvKey } from './env.js';
+import {
+  pointAfterCameraKeyboard,
+  pointAfterProgressKeyboard,
+  pointBeforeCameraKeyboard,
+  pointBeforeProgressKeyboard,
+  pointCameraWebAppInline,
+  pointCompletedKeyboard,
+  pointHomeKeyboard,
+} from './keyboards.js';
+import { clearPointSession, setPointSession } from './sessions.js';
+import {
+  signCameraToken,
+  validateCameraToken,
+  validateWebAppInitData,
+  type CameraPhotoKind,
+} from './webappAuth.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(rootDir, 'public', 'camera');
 
-type PhotoKind = 'before' | 'after';
+type PhotoKind = CameraPhotoKind;
 
 type UploadBody = {
   branchId?: string;
@@ -19,11 +53,29 @@ type UploadBody = {
   imageBase64?: string;
   initData?: string;
   camToken?: string;
+  /** Stable per-capture id so retries replace the same photo slot. */
+  clientUploadId?: string;
 };
 
 function normalizePhotoKind(value: unknown): PhotoKind | null {
-  if (value === 'before' || value === 'after') return value;
+  if (value === 'before' || value === 'after' || value === 'attendance') return value;
   return null;
+}
+
+/**
+ * Attendance selfies must never hit take/before ownership checks.
+ * Detect explicit kind, synthetic att branch, or a real attendance-title work
+ * opened with a stale before/after URL (common after stuck await_before sessions).
+ */
+export function shouldHandleAsAttendanceUpload(
+  kind: PhotoKind,
+  branchId: string,
+  workId: string
+): boolean {
+  if (kind === 'attendance') return true;
+  if (branchId === attendanceCameraBranchId()) return true;
+  const found = findWork(branchId, workId);
+  return Boolean(found && isAttendanceWorkTitle(found.work.title));
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
@@ -117,12 +169,25 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Telegram-Init-Data');
+    // Allow ngrok-skip-browser-warning so Mini App uploads can bypass free-tier interstitial HTML.
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, X-Telegram-Init-Data, ngrok-skip-browser-warning'
+    );
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     // Telegram WebView friendly CSP (must allow framing by Telegram)
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self' https://telegram.org; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://telegram.org 'self'"
+      [
+        "default-src 'self' https://telegram.org",
+        "script-src 'self' 'unsafe-inline' https://telegram.org",
+        "style-src 'self' 'unsafe-inline'",
+        "media-src 'self' blob: mediastream:",
+        "img-src 'self' blob: data:",
+        "connect-src 'self'",
+        "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://telegram.org https://*.telegram.org 'self'",
+      ].join('; ')
     );
     res.removeHeader('X-Frame-Options');
 
@@ -132,9 +197,13 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       return;
     }
 
+    // Serve the Mini App at / and /telegram-camera (ERP proxy + direct tunnel).
     if (
       (req.method === 'GET' || req.method === 'HEAD') &&
-      (pathname === '/' || pathname === '/index.html')
+      (pathname === '/' ||
+        pathname === '/index.html' ||
+        pathname === '/telegram-camera' ||
+        pathname === '/telegram-camera/index.html')
     ) {
       const filePath = path.join(publicDir, 'index.html');
       const html = fs.readFileSync(filePath);
@@ -150,7 +219,11 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       return;
     }
 
-    if (req.method === 'POST' && pathname === '/upload') {
+    // Uploads may land under /upload or /telegram-camera/upload depending on public base path.
+    if (
+      req.method === 'POST' &&
+      (pathname === '/upload' || pathname === '/telegram-camera/upload')
+    ) {
       try {
         const raw = await readBody(req, 8 * 1024 * 1024);
         if (!raw.length) {
@@ -161,7 +234,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
 
         const kind = normalizePhotoKind(body.kind);
         if (!kind) {
-          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after)' });
+          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after/attendance)' });
           return;
         }
         if (!body.branchId || !body.workId || !body.imageBase64) {
@@ -202,73 +275,209 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           return;
         }
 
+        const clientUploadId =
+          typeof body.clientUploadId === 'string' && body.clientUploadId.trim()
+            ? body.clientUploadId.trim().slice(0, 80)
+            : null;
         const dir = ensurePhotosDir();
-        const localPath = path.join(dir, `${body.workId}-${kind}.jpg`);
+        const stamp = Date.now();
+        const slotHint = clientUploadId ? clientUploadId.replace(/[^\w.-]/g, '').slice(0, 24) : String(stamp);
+        const asAttendance = shouldHandleAsAttendanceUpload(kind, body.branchId, body.workId);
+        const fileKind = asAttendance ? 'attendance' : kind;
+        const localPath = path.join(dir, `${body.workId}-${fileKind}-${slotHint}.jpg`);
         fs.writeFileSync(localPath, buffer);
 
+        // --- Daily attendance selfie (single photo; not take/active-task; not report group) ---
+        // Also catches mis-tagged before/after uploads aimed at attendance titles.
+        if (asAttendance) {
+          const { localDate } = getZonedParts();
+          // Synthetic att branch is preferred; real attendance-title works are also accepted.
+          if (
+            body.branchId !== attendanceCameraBranchId() &&
+            !findWork(body.branchId, body.workId)
+          ) {
+            sendJson(res, 400, { ok: false, error: 'ناسنامەی ئامادەبوون نادروستە' });
+            return;
+          }
+          clearPointSession(auth.userId);
+          // Name/username from the registered employee store (Telegram id), not the
+          // camera token / Mini App body (token auth always had name "user").
+          const identity = resolveEmployeeDisplayName(auth.userId, {
+            username: auth.username,
+            // initData may carry a real first+last; token auth leaves name empty.
+            name: auth.name,
+          });
+          const recorded = recordAttendanceSelfie({
+            userId: auth.userId,
+            username: identity.username,
+            name: identity.name,
+            photoPath: localPath,
+            clientUploadId,
+          });
+          if (recorded.created || recorded.replaced) {
+            void deliverAttendanceSelfie(options.api, recorded.completion).catch((error) => {
+              console.error('[attendance] deliver after upload failed', error);
+            });
+          }
+          const statusLine = recorded.completion.late
+            ? 'دواکەوتوو تۆمارکرا (late).'
+            : 'لە کاتدا تۆمارکرا (on time).';
+          const msg = recorded.created
+            ? `✅ سێڵفی ئامادەبوون وەرگیرا.\n${statusLine}`
+            : recorded.replaced
+              ? `✅ هەمان سێڵفی نوێکرایەوە.\n${statusLine}`
+              : `ℹ️ پێشتر ئەمڕۆ ئامادەبوونت تۆمار کراوە.\n${statusLine}`;
+          try {
+            await options.api.sendMessage(auth.userId, msg, {
+              reply_markup: pointHomeKeyboard(),
+            });
+          } catch (error) {
+            console.error('[attendance] ack DM failed', error);
+          }
+          sendJson(res, 200, {
+            ok: true,
+            kind: 'attendance',
+            delivered: true,
+            needMore: false,
+            localDate,
+            late: recorded.completion.late,
+            created: recorded.created,
+            replaced: recorded.replaced,
+            message: msg,
+          });
+          return;
+        }
+
         const saved = {
-          fileId: `camera:${body.workId}:${kind}:${Date.now()}`,
+          fileId: `camera:${body.workId}:${kind}:${clientUploadId || stamp}`,
           localPath,
           uploadedAt: new Date().toISOString(),
+          ...(clientUploadId ? { clientUploadId } : {}),
         };
 
         const result =
           kind === 'before'
             ? setBeforePhoto(body.branchId, body.workId, auth.userId, saved)
             : setAfterPhoto(body.branchId, body.workId, auth.userId, saved);
-        clearPointSession(auth.userId);
 
-        const replyMarkup =
+        const count =
+          kind === 'before' ? result.work.beforePhotos.length : result.work.afterPhotos.length;
+        const completed = result.work.status === 'completed';
+        const canConfirm =
           kind === 'before'
-            ? {
-                inline_keyboard: [
-                  [
-                    {
-                      text: '✔️ تەواوبوونی ئەرک',
-                      callback_data: `p:d:${result.branch.id}:${result.work.id}`,
-                    },
-                  ],
-                ],
-              }
-            : {
-                keyboard: [[{ text: 'ئەرکەکانی من' }, { text: 'گەڕانەوە' }]],
-                resize_keyboard: true,
-              };
+            ? canConfirmBeforePhotos(result.work)
+            : canConfirmAfterPhotos(result.work);
+        const needMore = count < TASK_PHOTO_MAX && !completed;
+        const progress = photoProgressLabel(count);
+
+        if (kind === 'before') {
+          setPointSession(auth.userId, {
+            kind: 'await_before',
+            branchId: result.branch.id,
+            workId: result.work.id,
+          });
+        } else if (!completed) {
+          setPointSession(auth.userId, {
+            kind: 'await_after',
+            branchId: result.branch.id,
+            workId: result.work.id,
+          });
+        } else {
+          clearPointSession(auth.userId);
+        }
+
+        const liveBase =
+          resolveCameraPublicUrl(loadEnvKey) || options.publicBaseUrl;
+        const cameraUrl = buildCameraUrl(liveBase, result.branch.id, result.work.id, kind, {
+          userId: auth.userId,
+          botToken: options.botToken,
+        });
+
+        const inlineMarkup =
+          kind === 'before'
+            ? pointBeforeProgressKeyboard(result.work, result.branch.id)
+            : completed
+              ? pointCompletedKeyboard(result.branch.id)
+              : pointAfterProgressKeyboard(result.work, result.branch.id);
+
+        const replyKeyboard =
+          kind === 'before'
+            ? needMore
+              ? pointBeforeCameraKeyboard()
+              : pointHomeKeyboard()
+            : completed
+              ? pointHomeKeyboard()
+              : pointAfterCameraKeyboard();
 
         const caption =
           kind === 'before'
             ? [
-                '✅ وێنەی پێش — ئەرک قبوڵکرا',
+                `✅ وێنەی پێش #${count}`,
+                `پێشڕەوی: ${progress}`,
                 `ئەرک: ${result.work.title}`,
                 '',
-                'کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بۆ داخستنی ئەرک.',
+                count < TASK_PHOTO_MIN
+                  ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش «تەواوبوونی ئەرک».`
+                  : count < TASK_PHOTO_MAX
+                    ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوبوونی ئەرک» دابگرە.'
+                    : 'گەیشتیتە زۆرترین — «تەواوبوونی ئەرک» دابگرە.',
               ].join('\n')
-            : [
-                '🏁 وێنەی دوای — ئەرک تەواوکرا / داخرا',
-                `ئەرک: ${result.work.title}`,
-                `لق: ${result.branch.name}`,
-              ].join('\n');
+            : completed
+              ? [
+                  `🏁 وێنەی دوای #${count} — ئەرک تەواوکرا / داخرا`,
+                  `پێشڕەوی: ${progress}`,
+                  `ئەرک: ${result.work.title}`,
+                  `لق: ${result.branch.name}`,
+                ].join('\n')
+              : [
+                  `✅ وێنەی دوای #${count}`,
+                  `پێشڕەوی: ${progress}`,
+                  `ئەرک: ${result.work.title}`,
+                  '',
+                  count < TASK_PHOTO_MIN
+                    ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش تەواوکردن.`
+                    : 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوکردن / داخستن» دابگرە.',
+                ].join('\n');
 
         // Must deliver the image into Telegram chat — this is what the user views.
         let delivered = false;
         let deliverError: string | null = null;
         try {
           await options.api.sendPhoto(auth.userId, buffer, {
-            filename: `${result.work.id}-${kind}.jpg`,
+            filename: `${result.work.id}-${kind}-${count}.jpg`,
             caption,
-            reply_markup: replyMarkup,
+            reply_markup: inlineMarkup,
           });
+          // Keep camera available while more photos are needed (fresh URL at send time).
+          if (needMore) {
+            await options.api.sendMessage(
+              auth.userId,
+              `کامێرا بۆ وێنەی ${kind === 'before' ? 'پێش' : 'دوای'}ی تر (${progress}) — دوگمەی خوارەوە:`,
+              { reply_markup: pointCameraWebAppInline(cameraUrl, kind) }
+            );
+          }
+          await options.api.sendMessage(
+            auth.userId,
+            needMore
+              ? 'یان «📷 کردنەوەی کامێرا» بۆ بەستەری نوێ:'
+              : completed
+                ? 'ئەرک تەواوکرا.'
+                : kind === 'before'
+                  ? 'ئێستا دەتوانیت «تەواوبوونی ئەرک» دابگرە.'
+                  : 'ئێستا دەتوانیت «تەواوکردن / داخستن» دابگرە.',
+            { reply_markup: replyKeyboard }
+          );
           delivered = true;
         } catch (error: any) {
           deliverError = error?.message || 'sendPhoto failed';
           console.error('[camera] sendPhoto failed:', deliverError);
-          // Retry once without reply markup (some clients reject markup edge-cases).
           try {
             await options.api.sendPhoto(auth.userId, buffer, {
-              filename: `${result.work.id}-${kind}.jpg`,
+              filename: `${result.work.id}-${kind}-${count}.jpg`,
               caption,
             });
-            await options.api.sendMessage(auth.userId, caption, { reply_markup: replyMarkup });
+            await options.api.sendMessage(auth.userId, caption, { reply_markup: inlineMarkup });
+            await options.api.sendMessage(auth.userId, 'بەردەوامبە:', { reply_markup: replyKeyboard });
             delivered = true;
             deliverError = null;
           } catch (retryError: any) {
@@ -285,11 +494,33 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
               (deliverError || ''),
             workId: result.work.id,
             kind,
+            count,
           });
           return;
         }
 
-        sendJson(res, 200, { ok: true, workId: result.work.id, kind, delivered: true });
+        // After-photo completion → optional linked-group album (never fails the upload).
+        if (kind === 'after' && completed) {
+          try {
+            await postCompletionAlbumToLinkedGroup(options.api, result.branch, result.work);
+          } catch (error: any) {
+            console.error('[camera] group album notify crashed:', error?.message || error);
+          }
+        }
+
+        sendJson(res, 200, {
+          ok: true,
+          workId: result.work.id,
+          kind,
+          delivered: true,
+          count,
+          min: TASK_PHOTO_MIN,
+          max: TASK_PHOTO_MAX,
+          progress,
+          needMore,
+          canConfirm,
+          completed,
+        });
       } catch (error: any) {
         console.error('[camera] upload failed:', error?.message || error);
         sendJson(res, 400, { ok: false, error: error?.message || 'upload failed' });
@@ -301,9 +532,31 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
     res.end('Not found');
   });
 
-  server.listen(options.port, '0.0.0.0', () => {
-    console.log(`Camera webapp listening on :${options.port} (public URL: ${options.publicBaseUrl})`);
-  });
+  // Guard/ngrok restarts can briefly leave :3099 occupied. Retry instead of
+  // crashing the whole process (that kills Point/control polling).
+  const listenWithRetry = (attempt = 1) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off('listening', onListening);
+      if (error.code === 'EADDRINUSE' && attempt < 15) {
+        console.error(
+          `[camera] port ${options.port} in use — retry ${attempt}/15 in 500ms (not exiting pollers)`
+        );
+        setTimeout(() => listenWithRetry(attempt + 1), 500);
+        return;
+      }
+      console.error('[camera] listen failed:', error);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      console.log(
+        `Camera webapp listening on :${options.port} (public URL: ${options.publicBaseUrl})`
+      );
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(options.port, '0.0.0.0');
+  };
+  listenWithRetry();
 
   return server;
 }

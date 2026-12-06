@@ -100,31 +100,57 @@ for pid, ppid, args in rows:
 }
 stop_ad_hoc_bot
 
-if pm2_cmd describe textile-telegram-bot >/dev/null 2>&1; then
-  if [[ "$RESTART" == "true" ]]; then
-    log "ensure-telegram-bot: restarting textile-telegram-bot"
-    pm2_cmd restart textile-telegram-bot --update-env >>"$LOG_FILE" 2>&1
-  else
-    STATUS="$(pm2_cmd jlist 2>/dev/null | python3 -c 'import json,sys
+ensure_pm2_app() {
+  local name="$1"
+  if pm2_cmd describe "$name" >/dev/null 2>&1; then
+    if [[ "$RESTART" == "true" ]]; then
+      log "ensure-telegram-bot: restarting $name"
+      pm2_cmd restart "$name" --update-env >>"$LOG_FILE" 2>&1
+    else
+      local status
+      status="$(pm2_cmd jlist 2>/dev/null | NAME="$name" python3 -c 'import json,os,sys
 apps=json.load(sys.stdin)
-bot=next((a for a in apps if a.get("name")=="textile-telegram-bot"), None)
+bot=next((a for a in apps if a.get("name")==os.environ["NAME"]), None)
 print((bot or {}).get("pm2_env",{}).get("status","missing"))' 2>/dev/null || echo unknown)"
-    case "$STATUS" in
-      online|launching)
-        log "ensure-telegram-bot: already $STATUS"
-        ;;
-      *)
-        log "ensure-telegram-bot: status=$STATUS — restarting"
-        pm2_cmd restart textile-telegram-bot --update-env >>"$LOG_FILE" 2>&1 || \
-          pm2_cmd start "$ROOT/ecosystem.config.cjs" --only textile-telegram-bot --update-env >>"$LOG_FILE" 2>&1
-        ;;
-    esac
+      case "$status" in
+        online|launching)
+          log "ensure-telegram-bot: $name already $status"
+          ;;
+        *)
+          log "ensure-telegram-bot: $name status=$status — restarting"
+          pm2_cmd restart "$name" --update-env >>"$LOG_FILE" 2>&1 || \
+            pm2_cmd start "$ROOT/ecosystem.config.cjs" --only "$name" --update-env >>"$LOG_FILE" 2>&1
+          ;;
+      esac
+    fi
+  else
+    log "ensure-telegram-bot: starting $name via ecosystem"
+    pm2_cmd start "$ROOT/ecosystem.config.cjs" --only "$name" --update-env >>"$LOG_FILE" 2>&1
   fi
+}
+
+ensure_pm2_app textile-telegram-bot
+
+# Stable ngrok camera tunnel when NGROK_* are set in root .env (never log the token).
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/ngrok-env.sh"
+chmod +x \
+  "$ROOT/scripts/camera-https-guard-loop.sh" \
+  "$ROOT/scripts/alert-camera-tunnel.sh" \
+  "$ROOT/scripts/run-ngrok-camera.sh" \
+  "$ROOT/scripts/install-ngrok.sh" 2>/dev/null || true
+if ngrok_vars_configured "$ROOT"; then
+  log "ensure-telegram-bot: NGROK_* present — ensuring textile-ngrok-camera"
+  ensure_pm2_app textile-ngrok-camera
 else
-  log "ensure-telegram-bot: starting textile-telegram-bot via ecosystem"
-  pm2_cmd start "$ROOT/ecosystem.config.cjs" --only textile-telegram-bot --update-env >>"$LOG_FILE" 2>&1
+  log "ensure-telegram-bot: NGROK_* not set — skip textile-ngrok-camera (see deploy/ngrok/README.md)"
 fi
+
+# Minute watchdog: ngrok primary → named CF → quick tunnel; alert + restart bot.
+ensure_pm2_app textile-camera-https-guard
 
 pm2_cmd save >>"$LOG_FILE" 2>&1 || true
 log "ensure-telegram-bot: done"
 pm2_cmd describe textile-telegram-bot | sed -n '1,25p' | tee -a "$LOG_FILE" || true
+pm2_cmd describe textile-ngrok-camera 2>/dev/null | sed -n '1,15p' | tee -a "$LOG_FILE" || true
+pm2_cmd describe textile-camera-https-guard | sed -n '1,20p' | tee -a "$LOG_FILE" || true

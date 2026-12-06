@@ -8,8 +8,10 @@ export type ControlSession =
   | { kind: 'await_remove_branch_name' }
   | { kind: 'await_work_branch' }
   | { kind: 'await_work_title'; branchName: string }
+  | { kind: 'await_work_type'; branchName: string; title: string }
   | { kind: 'await_remove_work_branch' }
   | { kind: 'await_remove_work_title'; branchName: string }
+  | { kind: 'await_change_type_branch' }
   | { kind: 'await_assign_branch' }
   | { kind: 'assign_pick'; branchId: string; selected: string[] };
 
@@ -100,4 +102,20 @@ export function setPointSession(userId: number | string, session: PointSession):
 
 export function clearPointSession(userId: number | string): void {
   setPointSession(userId, { kind: 'idle' });
+}
+
+/** Clear before/after sessions that point at attendance titles (selfie-only flow). */
+export function clearAttendancePointSessions(
+  isAttendanceWork: (branchId: string, workId: string) => boolean
+): number {
+  const store = readPointAll();
+  let cleared = 0;
+  for (const [userId, session] of Object.entries(store)) {
+    if (session.kind !== 'await_before' && session.kind !== 'await_after') continue;
+    if (!isAttendanceWork(session.branchId, session.workId)) continue;
+    delete store[userId];
+    cleared += 1;
+  }
+  if (cleared > 0) writePointAll(store);
+  return cleared;
 }
