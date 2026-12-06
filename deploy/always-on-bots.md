@@ -48,7 +48,13 @@ Put secrets in the server’s `/opt/textile-erp/.env` and `/opt/textile-erp/tele
 
 Copy `telegram-bot/.env.example` and fill values on the server only.
 
-## Step-by-step (Ubuntu VPS + PM2)
+## Recommended: Vultr + systemd (Charanas-style)
+
+One-command installer under `deploy/vultr/` — clone to `/opt/textile-erp`, interactive `.env` prompts, ngrok Mini App tunnel, `textile-bots.service` with supervisor crash loops.
+
+See **[deploy/vultr/README.md](./vultr/README.md)**.
+
+## Alternative: Ubuntu VPS + PM2
 
 1. Create the droplet; SSH in as root or a sudo user.
 2. Install Node 22+, git, and PM2:
