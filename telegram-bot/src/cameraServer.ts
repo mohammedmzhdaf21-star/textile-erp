@@ -224,7 +224,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 inline_keyboard: [
                   [
                     {
-                      text: '✔️ پشکنینی تەواو',
+                      text: '✔️ تەواوبوونی ئەرک',
                       callback_data: `p:d:${result.branch.id}:${result.work.id}`,
                     },
                   ],
@@ -238,13 +238,13 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         const caption =
           kind === 'before'
             ? [
-                '✅ وێنەی پێش (کامێرا)',
+                '✅ وێنەی پێش — ئەرک قبوڵکرا',
                 `ئەرک: ${result.work.title}`,
                 '',
-                'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
+                'کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بۆ داخستنی ئەرک.',
               ].join('\n')
             : [
-                '🏁 وێنەی دوای (کامێرا) — ئەرک تەواوکرا',
+                '🏁 وێنەی دوای — ئەرک تەواوکرا / داخرا',
                 `ئەرک: ${result.work.title}`,
                 `لق: ${result.branch.name}`,
               ].join('\n');

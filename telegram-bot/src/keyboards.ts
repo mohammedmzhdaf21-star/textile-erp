@@ -291,7 +291,7 @@ export function pointAwaitBeforeKeyboard(branchId: string, workId: string) {
 export function pointCheckDoneKeyboard(branchId: string, workId: string) {
   return {
     inline_keyboard: [
-      [{ text: '✔️ پشکنینی تەواو', callback_data: POINT_CB.done(branchId, workId) }],
+      [{ text: '✔️ تەواوبوونی ئەرک', callback_data: POINT_CB.done(branchId, workId) }],
       [
         { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
         { text: BTN.back, callback_data: POINT_CB.home },

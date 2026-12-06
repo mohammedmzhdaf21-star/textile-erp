@@ -21,7 +21,7 @@ export function extractCommandPayload(
     .trim()
     .match(
       new RegExp(
-        `^/(start|link|status|unlink|help|features|erakekan|tasks|branches)(?:@${username})?(?:\\s+(.+))?$`,
+        `^/(start|link|status|unlink|help|features|erakekan|tasks|branches|my|mine)(?:@${username})?(?:\\s+(.+))?$`,
         'i'
       )
     );
@@ -55,10 +55,11 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
     '• ئەرکەکانی من — ئەرکەکانی خۆت بەردەوام بکە',
     '• لقەکان — بەپێی لق بگەڕێ',
     '',
-    'ڕێگا دوای وەرگرتن:',
-    '1) وێنەی پێش بنێرە',
-    '2) پشکنینی تەواو دابگرە',
-    '3) وێنەی دوای بنێرە (نیشانەی تەواوبوون)',
+    'ڕێگا:',
+    '1) ئەرک وەربگرە',
+    '2) وێنەی پێش بنێرە — ئەرک قبوڵ دەبێت',
+    '3) «تەواوبوونی ئەرک» دابگرە',
+    '4) وێنەی دوای بنێرە — ئەرک دادەخرێت / تەواوکرا',
     '',
     'بەستنی گرووپ:',
     url,

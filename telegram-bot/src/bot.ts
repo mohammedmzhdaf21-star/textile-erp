@@ -210,9 +210,9 @@ export class StandaloneTelegramBot {
             `ئەرکت وەرگرت: ${result.work.title}`,
             `لق: ${result.branch.name}`,
             '',
-            '١) وێنەی پێش تەنها لە کامێرا (گەلەری قەدەغەیە).',
-            '٢) پاشان «پشکنینی تەواو» دابگرە.',
-            '٣) دوای تەواو، وێنەی دوای بنێرە.',
+            '١) وێنەی پێش بنێرە (کامێرا) — ئەرک قبوڵ دەبێت.',
+            '٢) کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە.',
+            '٣) وێنەی دوای بنێرە بۆ داخستن — ئەرک دەبێتە تەواوکرا.',
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
@@ -238,10 +238,10 @@ export class StandaloneTelegramBot {
           chatId,
           messageId,
           [
-            `پشکنینی تەواو تۆمارکرا: ${result.work.title}`,
+            `تەواوبوون تۆمارکرا: ${result.work.title}`,
             '',
-            'ئێستا وێنەی دوای تەواوبوون تەنها لە کامێرا.',
-            'ئەم وێنەیە نیشانەی تەواوبوونی ئەرکەکەیە.',
+            'ئێستا وێنەی دوای بنێرە (کامێرا) بۆ داخستنی ئەرک.',
+            'دوای وێنەی دوای، ئەرک دەبێتە تەواوکرا.',
           ].join('\n'),
           { reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id) }
         );
@@ -250,7 +250,7 @@ export class StandaloneTelegramBot {
           reply_markup: prompt.reply_markup,
         });
       } catch (error: any) {
-        await this.api.sendMessage(chatId, error.message || 'پشکنینی تەواو سەرنەکەوت', {
+        await this.api.sendMessage(chatId, error.message || 'تەواوبوون سەرنەکەوت', {
           reply_markup: pointHomeKeyboard(),
         });
       }
@@ -384,7 +384,7 @@ export class StandaloneTelegramBot {
       await this.api.editMessageText(
         chatId,
         messageId,
-        `${header}\n\nوێنەی پێش تۆمارکرا.\nئێستا «پشکنینی تەواو» دابگرە (پێش وێنەی دوای).`,
+        `${header}\n\nوێنەی پێش تۆمارکرا — ئەرک قبوڵکرا.\nکاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای.`,
         { reply_markup: pointCheckDoneKeyboard(branch.id, work.id) }
       );
       return;
@@ -430,7 +430,7 @@ export class StandaloneTelegramBot {
     if (open.length === 0) {
       await this.api.sendMessage(
         chatId,
-        'هیچ ئەرکێکی کراوە نییە.\nلە بۆتی زانیاری ئەرک زیاد بکە (خۆکارانە دەنێردرێت بۆ پۆینت).',
+        'هیچ ئەرکێکی کراوە نییە.\nلە بۆتی زانیاری ئەرک زیاد بکە، پاشان «ناردن بۆ پۆینت».',
         { reply_markup: pointHomeKeyboard() }
       );
       return;

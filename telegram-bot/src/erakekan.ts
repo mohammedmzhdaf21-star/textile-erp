@@ -59,10 +59,10 @@ const photosDir = path.join(dataDir, 'photos');
 
 const STATUS_LABEL: Record<WorkStatus, string> = {
   listed: 'لە زانیاری (نەنێردراو)',
-  open: 'کراوە (پۆینت)',
-  taken: 'گیراوە — وێنەی پێش',
-  before: 'وێنەی پێش — چاوەڕوانی تەواو',
-  done_checked: 'تەواو — وێنەی دوای',
+  open: 'کراوە — چاوەڕوانی وەرگرتن',
+  taken: 'وەرگیرا — وێنەی پێش',
+  before: 'قبوڵکرا — لە کارکردندایە',
+  done_checked: 'تەواو — وێنەی دوای بۆ داخستن',
   completed: 'تەواوکرا',
 };
 
@@ -531,8 +531,15 @@ export function setBeforePhoto(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی پێش بنێرێت.');
     }
+    // Idempotent retry: if before photo already saved, refresh the file and succeed.
+    if (work.status === 'before' && work.beforePhoto) {
+      return {
+        ...work,
+        beforePhoto: photo,
+      };
+    }
     if (work.status !== 'taken') {
-      throw new Error('ئێستا کاتی وێنەی پێش نییە.');
+      throw new Error('ئێستا کاتی وێنەی پێش نییە — سەرەتا ئەرک وەربگرە.');
     }
     return {
       ...work,
@@ -542,7 +549,7 @@ export function setBeforePhoto(
   });
 }
 
-/** Check done must happen after before-photo and before after-photo. */
+/** Finished must happen after before-photo and before after-photo. */
 export function checkWorkDone(
   branchNameOrId: string,
   workIdOrTitle: string,
@@ -552,8 +559,11 @@ export function checkWorkDone(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت تەواوی بکات.');
     }
+    if (work.status === 'done_checked' && work.beforePhoto) {
+      return work;
+    }
     if (work.status !== 'before' || !work.beforePhoto) {
-      throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان پشکنینی تەواو.');
+      throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان «تەواوبوونی ئەرک» دابگرە.');
     }
     return {
       ...work,
@@ -573,8 +583,15 @@ export function setAfterPhoto(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی دوای بنێرێت.');
     }
+    // Idempotent retry: closing photo already saved.
+    if (work.status === 'completed' && work.afterPhoto) {
+      return {
+        ...work,
+        afterPhoto: photo,
+      };
+    }
     if (work.status !== 'done_checked') {
-      throw new Error('سەرەتا پشکنینی تەواو دابگرە، پاشان وێنەی دوای بنێرە.');
+      throw new Error('سەرەتا «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بنێرە.');
     }
     const now = new Date().toISOString();
     return {

@@ -145,6 +145,54 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(after.work.status, 'completed');
       assert.equal(erakekan.listUserActiveWorks(42).length, 0);
       assert.equal(erakekan.countStats().completed, 1);
+
+      // completed work must not accept a fresh before photo
+      assert.throws(() =>
+        erakekan.setBeforePhoto('C', created.work.id, 42, {
+          fileId: 'nope',
+          localPath: '/tmp/nope.jpg',
+          uploadedAt: new Date().toISOString(),
+        })
+      );
+    });
+  });
+
+  it('allows retry of before/after photo when already saved', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('R');
+      const created = erakekan.addWork('R', 'دووبارە ناردن');
+      erakekan.assignWorksToPoint('R', [created.work.id]);
+      erakekan.takeWork('R', created.work.id, {
+        userId: 7,
+        username: null,
+        name: 'R',
+      });
+      erakekan.setBeforePhoto('R', created.work.id, 7, {
+        fileId: 'b1',
+        localPath: '/tmp/b1.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      const retry = erakekan.setBeforePhoto('R', created.work.id, 7, {
+        fileId: 'b2',
+        localPath: '/tmp/b2.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(retry.work.status, 'before');
+      assert.equal(retry.work.beforePhoto?.fileId, 'b2');
+
+      erakekan.checkWorkDone('R', created.work.id, 7);
+      erakekan.setAfterPhoto('R', created.work.id, 7, {
+        fileId: 'a1',
+        localPath: '/tmp/a1.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      const afterRetry = erakekan.setAfterPhoto('R', created.work.id, 7, {
+        fileId: 'a2',
+        localPath: '/tmp/a2.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(afterRetry.work.status, 'completed');
+      assert.equal(afterRetry.work.afterPhoto?.fileId, 'a2');
     });
   });
 
