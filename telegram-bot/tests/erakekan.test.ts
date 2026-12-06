@@ -88,13 +88,41 @@ describe('ئەرکەکان + لقەکان store', () => {
 
       const assigned = erakekan.assignWorksToPoint('C', [a.work.id, b.work.id]);
       assert.equal(assigned.assigned.length, 2);
+      assert.equal(assigned.recalled.length, 0);
       assert.equal(erakekan.listOpenWorks().length, 2);
       assert.equal(erakekan.listListedWorks('C').length, 1);
 
       const all = erakekan.assignAllListedInBranch('C');
       assert.equal(all.assigned.length, 1);
-      assert.equal(erakekan.listListedWorks('C').length, 0);
-      assert.equal(erakekan.listOpenWorks().length, 3);
+      // previous untaken open a+b are recalled to listed; only the snapped listed id is sent
+      assert.equal(all.recalled.length, 2);
+      assert.equal(erakekan.listListedWorks('C').length, 2);
+      assert.equal(erakekan.listOpenWorks().length, 1);
+    });
+  });
+
+  it('new assign replaces previous untaken open works on the branch', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('Mix');
+      const a = erakekan.addWork('Mix', 'کۆن ١');
+      const b = erakekan.addWork('Mix', 'کۆن ٢');
+      const c = erakekan.addWork('Mix', 'نوێ ١');
+      const d = erakekan.addWork('Mix', 'نوێ ٢');
+      const e = erakekan.addWork('Mix', 'نوێ ٣');
+
+      erakekan.assignWorksToPoint('Mix', [a.work.id, b.work.id]);
+      assert.equal(erakekan.listOpenWorks('Mix').length, 2);
+
+      const next = erakekan.assignWorksToPoint('Mix', [c.work.id, d.work.id, e.work.id]);
+      assert.equal(next.assigned.length, 3);
+      assert.equal(next.recalled.length, 2);
+      assert.equal(erakekan.listOpenWorks('Mix').length, 3);
+      assert.deepEqual(
+        erakekan.listOpenWorks('Mix').map((row) => row.work.title).sort(),
+        ['نوێ ١', 'نوێ ٢', 'نوێ ٣']
+      );
+      assert.equal(erakekan.findWork('Mix', a.work.id)?.work.status, 'listed');
+      assert.equal(erakekan.findWork('Mix', b.work.id)?.work.status, 'listed');
     });
   });
 

@@ -390,15 +390,21 @@ export function listListedWorks(
   return rows;
 }
 
-/** Assign one or more listed works on a branch so they appear on the point bot. */
+/**
+ * Assign listed works to the point bot.
+ * Untaken leftover `open` works on the same branch are pulled back to `listed`
+ * so a new send does not mix with an older open queue.
+ * In-progress works (taken/before/done_checked) are left alone.
+ */
 export function assignWorksToPoint(
   branchNameOrId: string,
   workIds: string[]
-): { branch: Branch; assigned: WorkItem[] } {
+): { branch: Branch; assigned: WorkItem[]; recalled: WorkItem[] } {
   const uniqueIds = [...new Set(workIds.map(String).filter(Boolean))];
   if (uniqueIds.length === 0) {
     throw new Error('هیچ ئەرکێک هەڵنەبژێردراوە.');
   }
+  const selected = new Set(uniqueIds);
 
   const store = readStore();
   const branchIndex = findBranchIndex(store, branchNameOrId);
@@ -406,6 +412,21 @@ export function assignWorksToPoint(
   const branch = store.branches[branchIndex]!;
   const now = new Date().toISOString();
   const assigned: WorkItem[] = [];
+  const recalled: WorkItem[] = [];
+
+  // Pull previous untaken open tasks back so point shows only this send.
+  for (let i = 0; i < branch.works.length; i += 1) {
+    const work = branch.works[i]!;
+    if (work.status === 'open' && !selected.has(work.id)) {
+      const next: WorkItem = {
+        ...work,
+        status: 'listed',
+        assignedAt: null,
+      };
+      branch.works[i] = next;
+      recalled.push(next);
+    }
+  }
 
   for (const workId of uniqueIds) {
     const workIndex = findWorkInBranch(branch, workId);
@@ -426,12 +447,12 @@ export function assignWorksToPoint(
   }
 
   writeStore(store);
-  return { branch, assigned };
+  return { branch, assigned, recalled };
 }
 
 export function assignAllListedInBranch(
   branchNameOrId: string
-): { branch: Branch; assigned: WorkItem[] } {
+): { branch: Branch; assigned: WorkItem[]; recalled: WorkItem[] } {
   const branch = findBranch(branchNameOrId);
   if (!branch) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
   const ids = branch.works.filter((work) => work.status === 'listed').map((work) => work.id);
