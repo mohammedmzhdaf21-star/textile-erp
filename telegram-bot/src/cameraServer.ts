@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
 import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
+import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import { clearPointSession } from './sessions.js';
 import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
 
@@ -287,6 +288,15 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             kind,
           });
           return;
+        }
+
+        // After-photo completion → optional linked-group album (never fails the upload).
+        if (kind === 'after') {
+          try {
+            await postCompletionAlbumToLinkedGroup(options.api, result.branch, result.work);
+          } catch (error: any) {
+            console.error('[camera] group album notify crashed:', error?.message || error);
+          }
         }
 
         sendJson(res, 200, { ok: true, workId: result.work.id, kind, delivered: true });

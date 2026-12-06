@@ -91,13 +91,85 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(assigned.recalled.length, 0);
       assert.equal(erakekan.listOpenWorks().length, 2);
       assert.equal(erakekan.listListedWorks('C').length, 1);
+      // Master list still has all 3 works
+      assert.equal(erakekan.findBranch('C')?.works.length, 3);
+      assert.equal(erakekan.listAssignableWorks('C').length, 3);
 
       const all = erakekan.assignAllListedInBranch('C');
-      assert.equal(all.assigned.length, 1);
-      // previous untaken open a+b are recalled to listed; only the snapped listed id is sent
-      assert.equal(all.recalled.length, 2);
-      assert.equal(erakekan.listListedWorks('C').length, 2);
-      assert.equal(erakekan.listOpenWorks().length, 1);
+      // assignable includes already-open a/b plus listed c — resend without dropping the master list
+      assert.equal(all.assigned.length, 3);
+      assert.equal(all.recalled.length, 0);
+      assert.equal(erakekan.listListedWorks('C').length, 0);
+      assert.equal(erakekan.listOpenWorks().length, 3);
+      assert.equal(erakekan.findBranch('C')?.works.length, 3);
+    });
+  });
+
+  it('keeps master list and allows resending completed tasks without stacking duplicates', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('Resend');
+      const titles = Array.from({ length: 5 }, (_, i) => `کار ${i + 1}`);
+      const created = titles.map((title) => erakekan.addWork('Resend', title));
+      assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
+
+      erakekan.assignWorksToPoint(
+        'Resend',
+        created.slice(0, 3).map((row) => row.work.id)
+      );
+      assert.equal(erakekan.listOpenWorks('Resend').length, 3);
+      assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
+
+      const first = created[0]!.work;
+      erakekan.takeWork('Resend', first.id, {
+        userId: 7,
+        username: null,
+        name: 'W',
+      });
+      erakekan.setBeforePhoto('Resend', first.id, 7, {
+        fileId: 'b',
+        localPath: '/tmp/b.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      erakekan.checkWorkDone('Resend', first.id, 7);
+      erakekan.setAfterPhoto('Resend', first.id, 7, {
+        fileId: 'a',
+        localPath: '/tmp/a.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(erakekan.findWork('Resend', first.id)?.work.status, 'completed');
+
+      // New send of the other two open leftovers + two listed: first stays completed until selected
+      const secondSend = erakekan.assignWorksToPoint('Resend', [
+        created[3]!.work.id,
+        created[4]!.work.id,
+      ]);
+      assert.equal(secondSend.assigned.length, 2);
+      assert.equal(secondSend.recalled.length, 2); // previous untaken opens recalled
+      assert.equal(erakekan.listOpenWorks('Resend').length, 2);
+      assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
+
+      // Resend the completed task for a new cycle
+      const again = erakekan.assignWorksToPoint('Resend', [first.id]);
+      assert.equal(again.assigned.length, 1);
+      assert.equal(again.recalled.length, 2);
+      assert.equal(erakekan.findWork('Resend', first.id)?.work.status, 'open');
+      assert.equal(erakekan.findWork('Resend', first.id)?.work.takenBy, null);
+      assert.equal(erakekan.listOpenWorks('Resend').length, 1);
+      assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
+
+      // In-progress cannot be resent
+      const other = created[3]!.work;
+      erakekan.assignWorksToPoint('Resend', [other.id]);
+      erakekan.takeWork('Resend', other.id, {
+        userId: 8,
+        username: null,
+        name: 'X',
+      });
+      assert.throws(
+        () => erakekan.assignWorksToPoint('Resend', [other.id]),
+        /لە کارکردندایە/
+      );
+      assert.equal(erakekan.findWork('Resend', other.id)?.work.status, 'taken');
     });
   });
 

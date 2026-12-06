@@ -242,17 +242,17 @@ export class StandaloneTelegramBot {
           branchId: result.branch.id,
           workId: result.work.id,
         });
-        await this.api.editMessageText(
-          chatId,
-          messageId,
-          [
-            `تەواوبوون تۆمارکرا: ${result.work.title}`,
-            '',
-            'ئێستا وێنەی دوای بنێرە (کامێرا) بۆ داخستنی ئەرک.',
-            'دوای وێنەی دوای، ئەرک دەبێتە تەواوکرا.',
-          ].join('\n'),
-          { reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id) }
-        );
+        const doneText = [
+          `تەواوبوون تۆمارکرا: ${result.work.title}`,
+          '',
+          'ئێستا وێنەی دوای بنێرە (کامێرا) بۆ داخستنی ئەرک.',
+          'دوای وێنەی دوای، ئەرک دەبێتە تەواوکرا.',
+        ].join('\n');
+        // Before-photo confirmation is often a photo message — edit caption, not text.
+        await this.api.editCallbackMessage(chatId, messageId, doneText, {
+          reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id),
+          sourceMessage: query.message,
+        });
         const prompt = this.afterCameraPrompt(result.branch.id, result.work.id, user.id);
         await this.api.sendMessage(chatId, prompt.text, {
           reply_markup: prompt.reply_markup,

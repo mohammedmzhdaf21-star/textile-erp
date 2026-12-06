@@ -138,6 +138,70 @@ export class TelegramApi {
     }
   }
 
+  /**
+   * Send 2+ local image buffers as a media group (album).
+   * Caption is attached to the first photo only (Telegram API rule).
+   */
+  async sendMediaGroup(
+    chatId: number | string,
+    photos: Array<{ buffer: Buffer; filename: string; caption?: string }>
+  ) {
+    if (photos.length < 2) {
+      throw new Error('sendMediaGroup requires at least 2 photos');
+    }
+    const boundary = `----TextileBotAlbum${Date.now()}${Math.random().toString(16).slice(2)}`;
+    const chunks: Buffer[] = [];
+    const push = (value: string | Buffer) => {
+      chunks.push(typeof value === 'string' ? Buffer.from(value, 'utf8') : value);
+    };
+
+    const media = photos.map((photo, index) => ({
+      type: 'photo',
+      media: `attach://${photo.filename}`,
+      ...(index === 0 && photo.caption ? { caption: photo.caption } : {}),
+    }));
+
+    push(`--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`);
+    push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="media"\r\n\r\n${JSON.stringify(media)}\r\n`
+    );
+    for (const photo of photos) {
+      push(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${photo.filename}"; filename="${photo.filename}"\r\nContent-Type: image/jpeg\r\n\r\n`
+      );
+      push(photo.buffer);
+      push('\r\n');
+    }
+    push(`--${boundary}--\r\n`);
+
+    const body = Buffer.concat(chunks);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${this.token}/sendMediaGroup`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': String(body.length),
+        },
+        body,
+        signal: controller.signal,
+      });
+      let payload: ApiResponse<unknown>;
+      try {
+        payload = (await response.json()) as ApiResponse<unknown>;
+      } catch {
+        throw new Error('Telegram sendMediaGroup returned a non-JSON response');
+      }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.description || 'Telegram sendMediaGroup failed');
+      }
+      return payload.result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   answerCallbackQuery(callbackQueryId: string, text?: string) {
     return this.call('answerCallbackQuery', {
       callback_query_id: callbackQueryId,
@@ -160,6 +224,70 @@ export class TelegramApi {
       disable_web_page_preview: true,
       ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
     });
+  }
+
+  editMessageCaption(
+    chatId: number | string,
+    messageId: number,
+    caption: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+    }
+  ) {
+    return this.call('editMessageCaption', {
+      chat_id: chatId,
+      message_id: messageId,
+      caption,
+      ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
+    });
+  }
+
+  /**
+   * Edit a callback source message whether it is text or a photo/caption.
+   * Falls back to sendMessage when Telegram rejects the edit.
+   */
+  async editCallbackMessage(
+    chatId: number | string,
+    messageId: number,
+    text: string,
+    options?: {
+      reply_markup?: Record<string, unknown>;
+      sourceMessage?: {
+        text?: string;
+        caption?: string;
+        photo?: unknown[];
+        document?: unknown;
+        video?: unknown;
+      };
+    }
+  ) {
+    const source = options?.sourceMessage;
+    const looksLikeMedia = Boolean(
+      source?.photo?.length || source?.document || source?.video || (!source?.text && source?.caption != null)
+    );
+    const markup = options?.reply_markup;
+
+    try {
+      if (looksLikeMedia) {
+        return await this.editMessageCaption(chatId, messageId, text, {
+          reply_markup: markup,
+        });
+      }
+      return await this.editMessageText(chatId, messageId, text, { reply_markup: markup });
+    } catch (firstError: any) {
+      const detail = String(firstError?.message || firstError || '');
+      const noText = /no text in the message/i.test(detail);
+      try {
+        if (noText || !looksLikeMedia) {
+          return await this.editMessageCaption(chatId, messageId, text, {
+            reply_markup: markup,
+          });
+        }
+        return await this.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        return await this.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    }
   }
 
   getFile(fileId: string) {

@@ -39,6 +39,8 @@ export type WorkItem = {
   doneCheckedAt: string | null;
   afterPhoto: WorkPhoto | null;
   completedAt: string | null;
+  /** When before+after album was posted to the linked group (idempotency). */
+  groupAlbumPostedAt: string | null;
 };
 
 export type Branch = {
@@ -146,6 +148,10 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     doneCheckedAt: raw.doneCheckedAt == null ? null : String(raw.doneCheckedAt),
     afterPhoto: parsePhoto(raw.afterPhoto),
     completedAt: raw.completedAt == null ? null : String(raw.completedAt),
+    groupAlbumPostedAt:
+      raw.groupAlbumPostedAt == null || raw.groupAlbumPostedAt === ''
+        ? null
+        : String(raw.groupAlbumPostedAt),
   };
 }
 
@@ -191,6 +197,7 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         doneCheckedAt: null,
         afterPhoto: null,
         completedAt: null,
+        groupAlbumPostedAt: null,
       });
     }
   }
@@ -363,6 +370,7 @@ export function addWork(
     doneCheckedAt: null,
     afterPhoto: null,
     completedAt: null,
+    groupAlbumPostedAt: null,
   };
   branch.works.push(work);
   writeStore(store);
@@ -390,11 +398,38 @@ export function listListedWorks(
   return rows;
 }
 
+/** Works that can be (re)sent to point — never removes from the info master list. */
+export function isAssignableWork(work: WorkItem): boolean {
+  return work.status === 'listed' || work.status === 'open' || work.status === 'completed';
+}
+
+export function listAssignableWorks(
+  branchFilter?: string
+): Array<{ branch: Branch; work: WorkItem }> {
+  const branches = listBranches();
+  const scoped = branchFilter
+    ? branches.filter(
+        (branch) =>
+          branch.id === branchFilter ||
+          branch.name.toLowerCase() === normalizeName(branchFilter).toLowerCase()
+      )
+    : branches;
+
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of scoped) {
+    for (const work of branch.works) {
+      if (isAssignableWork(work)) rows.push({ branch, work });
+    }
+  }
+  return rows;
+}
+
 /**
- * Assign listed works to the point bot.
- * Untaken leftover `open` works on the same branch are pulled back to `listed`
- * so a new send does not mix with an older open queue.
- * In-progress works (taken/before/done_checked) are left alone.
+ * Send / resend works to the point bot.
+ * - Master info list keeps every work (status labels only change).
+ * - Selected listed/open/completed become `open` (completed resets for a new cycle).
+ * - Other untaken `open` works on the branch return to `listed` so point does not stack leftovers.
+ * - In-progress works (taken/before/done_checked) stay intact and cannot be selected.
  */
 export function assignWorksToPoint(
   branchNameOrId: string,
@@ -414,7 +449,7 @@ export function assignWorksToPoint(
   const assigned: WorkItem[] = [];
   const recalled: WorkItem[] = [];
 
-  // Pull previous untaken open tasks back so point shows only this send.
+  // Keep point queue to this send only (no duplicate stacking). Works stay on the info list.
   for (let i = 0; i < branch.works.length; i += 1) {
     const work = branch.works[i]!;
     if (work.status === 'open' && !selected.has(work.id)) {
@@ -434,13 +469,35 @@ export function assignWorksToPoint(
       throw new Error(`ئەرکی "${workId}" لەم لقەدا نەدۆزرایەوە`);
     }
     const work = branch.works[workIndex]!;
-    if (work.status !== 'listed') {
+    if (
+      work.status === 'taken' ||
+      work.status === 'before' ||
+      work.status === 'done_checked'
+    ) {
+      throw new Error(
+        `ئەرکی "${work.title}" لە کارکردندایە — ناتوانرێت دووبارە بنێردرێت تا تەواو دەبێت.`
+      );
+    }
+    if (!isAssignableWork(work)) {
       throw new Error(`ئەرکی "${work.title}" ئامادەی ناردن نییە (${statusLabel(work.status)}).`);
     }
+
     const next: WorkItem = {
       ...work,
       status: 'open',
       assignedAt: now,
+      // Resend of a completed task starts a fresh point cycle.
+      ...(work.status === 'completed'
+        ? {
+            takenBy: null,
+            takenAt: null,
+            beforePhoto: null,
+            doneCheckedAt: null,
+            afterPhoto: null,
+            completedAt: null,
+            groupAlbumPostedAt: null,
+          }
+        : {}),
     };
     branch.works[workIndex] = next;
     assigned.push(next);
@@ -455,9 +512,9 @@ export function assignAllListedInBranch(
 ): { branch: Branch; assigned: WorkItem[]; recalled: WorkItem[] } {
   const branch = findBranch(branchNameOrId);
   if (!branch) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
-  const ids = branch.works.filter((work) => work.status === 'listed').map((work) => work.id);
+  const ids = branch.works.filter((work) => isAssignableWork(work)).map((work) => work.id);
   if (ids.length === 0) {
-    throw new Error(`لقی "${branch.name}" ئەرکی نەنێردراوی نییە.`);
+    throw new Error(`لقی "${branch.name}" ئەرکی ئامادەی ناردن نییە (یان هەموویان لە کارکردندان).`);
   }
   return assignWorksToPoint(branch.id, ids);
 }
@@ -563,6 +620,7 @@ export function takeWork(
       doneCheckedAt: null,
       afterPhoto: null,
       completedAt: null,
+      groupAlbumPostedAt: null,
     };
   });
 }
@@ -647,6 +705,35 @@ export function setAfterPhoto(
       completedAt: now,
     };
   });
+}
+
+export function needsGroupAlbumPost(work: WorkItem): boolean {
+  return (
+    work.status === 'completed' &&
+    !work.groupAlbumPostedAt &&
+    Boolean(work.beforePhoto?.localPath) &&
+    Boolean(work.afterPhoto?.localPath)
+  );
+}
+
+/** Mark album as posted (idempotent). Returns false if it was already marked. */
+export function markGroupAlbumPosted(
+  branchNameOrId: string,
+  workIdOrTitle: string
+): { branch: Branch; work: WorkItem; newlyMarked: boolean } {
+  let newlyMarked = false;
+  const result = mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.groupAlbumPostedAt) {
+      newlyMarked = false;
+      return work;
+    }
+    newlyMarked = true;
+    return {
+      ...work,
+      groupAlbumPostedAt: new Date().toISOString(),
+    };
+  });
+  return { ...result, newlyMarked };
 }
 
 export function formatBranchesSection(branches: Branch[] = listBranches()): string {

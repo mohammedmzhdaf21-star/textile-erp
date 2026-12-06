@@ -28,6 +28,7 @@ function openWork(id: string, title: string): WorkItem {
     doneCheckedAt: null,
     afterPhoto: null,
     completedAt: null,
+    groupAlbumPostedAt: null,
   };
 }
 

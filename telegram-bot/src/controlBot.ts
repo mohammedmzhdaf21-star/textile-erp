@@ -8,8 +8,9 @@ import {
   findBranch,
   formatBranchesSection,
   formatErakekanSection,
+  isAssignableWork,
+  listAssignableWorks,
   listBranches,
-  listListedWorks,
   removeBranch,
   removeWork,
 } from './erakekan.js';
@@ -378,16 +379,17 @@ export class ControlTelegramBot {
   }
 
   private async startAssignFlow(chatId: number, userId: number) {
-    // Touch store so legacy open→listed migration can run before we list.
-    const listed = listListedWorks();
-    if (listed.length === 0) {
+    // Master list stays; assignable = listed + open + completed (in-progress excluded).
+    const assignable = listAssignableWorks();
+    if (assignable.length === 0) {
       clearControlSession(userId);
       await this.api.sendMessage(
         chatId,
         [
-          'هیچ ئەرکێکی نەنێردراو نییە بۆ هەڵبژاردن.',
+          'هیچ ئەرکێکی ئامادەی ناردن نییە.',
           'سەرەتا لە «زیادکردنی ئەرک» ئەرک زیاد بکە،',
-          'پاشان دووبارە «ناردن بۆ پۆینت» — هەر ئەرکێک وەک دوگمە دەردەکەوێت.',
+          'یان چاوەڕوان بە تا ئەرکە چالاکەکان تەواو دەبن.',
+          'لیستی ئەرکەکان هەموو ئەرکەکان دەهێڵێتەوە — دەتوانیت دووبارە بیاننێریتەوە بۆ پۆینت.',
         ].join('\n'),
         { reply_markup: controlErakekanKeyboard() }
       );
@@ -395,10 +397,10 @@ export class ControlTelegramBot {
     }
 
     const branches = listBranches().filter((branch) =>
-      branch.works.some((work) => work.status === 'listed')
+      branch.works.some((work) => isAssignableWork(work))
     );
 
-    // One branch with pending tasks → show each task as a button immediately.
+    // One branch with assignable tasks → show each task as a button immediately.
     if (branches.length === 1) {
       await this.openAssignPicker(chatId, userId, branches[0]!.id);
       return;
@@ -407,7 +409,7 @@ export class ControlTelegramBot {
     setControlSession(userId, { kind: 'await_assign_branch' });
     await this.api.sendMessage(
       chatId,
-      'لقێک هەڵبژێرە — پاشان ئەرکەکان وەک دوگمە دەردەکەون بۆ هەڵبژاردن:',
+      'لقێک هەڵبژێرە — پاشان ئەرکەکان وەک دوگمە دەردەکەون بۆ هەڵبژاردن (دەتوانیت دووبارە بنێریتەوە):',
       { reply_markup: controlAssignBranchesInlineKeyboard(branches) }
     );
   }
@@ -422,10 +424,13 @@ export class ControlTelegramBot {
       return;
     }
 
-    const listed = branch.works.filter((work) => work.status === 'listed');
-    if (listed.length === 0) {
+    const assignable = branch.works.filter((work) => isAssignableWork(work));
+    if (assignable.length === 0) {
       clearControlSession(userId);
-      const text = `لقی "${branch.name}" ئەرکی نەنێردراوی نییە.`;
+      const text = [
+        `لقی "${branch.name}" ئەرکی ئامادەی ناردن نییە.`,
+        'ئەرکەکان لە لیست دەمێننەوە؛ ئەگەر لە کارکردندان چاوەڕوان بە تا تەواو دەبن.',
+      ].join('\n');
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);
       } else {
@@ -446,11 +451,12 @@ export class ControlTelegramBot {
 
     const text = [
       `هەڵبژاردنی ئەرک — لقی "${branch.name}"`,
-      `${listed.length} ئەرک — هەر دانەیەک دوگمەیەکە.`,
+      `${assignable.length} ئەرک ئامادە — هەر دانەیەک دوگمەیەکە (دەتوانیت دووبارە بنێریتەوە).`,
       'دابگرە بۆ هەڵبژاردن (✅)، دووبارە دابگرە بۆ لابردن.',
       'پاشان «ناردنی هەڵبژێردراوەکان» یان «ناردنی هەموو».',
+      'لیستی ئەرکەکان هەموو ئەرکەکان دەهێڵێتەوە.',
     ].join('\n');
-    const markup = controlAssignWorksInlineKeyboard(branch, listed, selected);
+    const markup = controlAssignWorksInlineKeyboard(branch, assignable, selected);
 
     if (messageId != null) {
       try {
