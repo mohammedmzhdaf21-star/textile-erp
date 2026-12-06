@@ -515,11 +515,36 @@ export function listUserActiveWorks(
   return rows;
 }
 
+/** First incomplete task for this user (taken / before / done_checked), if any. */
+export function getUserActiveWork(
+  userId: number
+): { branch: Branch; work: WorkItem } | null {
+  return listUserActiveWorks(userId)[0] ?? null;
+}
+
+/** Kurdish block explaining why another take is refused. */
+export function activeTaskBlockMessage(active: {
+  branch: Branch;
+  work: WorkItem;
+}): string {
+  return [
+    'ناتوانیت ئەرکێکی تر وەربگریت تا ئەم ئەرکە تەواو دەکەیت (وێنەی دوای).',
+    `ئەرکی چالاک: ${active.work.title}`,
+    `لق: ${active.branch.name}`,
+    `دۆخ: ${statusLabel(active.work.status)}`,
+  ].join('\n');
+}
+
 export function takeWork(
   branchNameOrId: string,
   workIdOrTitle: string,
   taker: WorkTaker
 ): { branch: Branch; work: WorkItem } {
+  const active = getUserActiveWork(taker.userId);
+  if (active) {
+    throw new Error(activeTaskBlockMessage(active));
+  }
+
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
     if (work.status !== 'open') {
       throw new Error(

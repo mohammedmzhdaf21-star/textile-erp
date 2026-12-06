@@ -4,6 +4,8 @@ import {
   findBranch,
   findWork,
   listBranches,
+  activeTaskBlockMessage,
+  getUserActiveWork,
   listOpenWorks,
   listUserActiveWorks,
   statusLabel,
@@ -22,6 +24,7 @@ import {
   pointHomeKeyboard,
   pointMyWorksInlineKeyboard,
   pointOpenWorkActionsKeyboard,
+  pointOpenWorkBlockedKeyboard,
   pointWorksInlineKeyboard,
 } from './keyboards.js';
 import {
@@ -186,7 +189,7 @@ export class StandaloneTelegramBot {
     }
 
     if (parsed.kind === 'branch') {
-      await this.showWorksPicker(chatId, messageId, parsed.branchId);
+      await this.showWorksPicker(chatId, messageId, parsed.branchId, user.id);
       return;
     }
 
@@ -213,14 +216,19 @@ export class StandaloneTelegramBot {
             '١) وێنەی پێش بنێرە (کامێرا) — ئەرک قبوڵ دەبێت.',
             '٢) کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە.',
             '٣) وێنەی دوای بنێرە بۆ داخستن — ئەرک دەبێتە تەواوکرا.',
+            '',
+            'تا ئەم ئەرکە تەواو نەبێت ناتوانیت ئەرکێکی تر وەربگریت.',
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
         const prompt = this.beforeCameraPrompt(result.branch.id, result.work.id, user.id);
         await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       } catch (error: any) {
+        const active = getUserActiveWork(user.id);
         await this.api.sendMessage(chatId, error.message || 'وەرگرتن سەرنەکەوت', {
-          reply_markup: pointHomeKeyboard(),
+          reply_markup: active
+            ? pointOpenWorkBlockedKeyboard(active.branch.id)
+            : pointHomeKeyboard(),
         });
       }
       return;
@@ -281,7 +289,8 @@ export class StandaloneTelegramBot {
   private async showWorksPicker(
     chatId: number | string,
     messageId: number | undefined,
-    branchIdOrName: string
+    branchIdOrName: string,
+    userId?: number
   ) {
     const branch = findBranch(branchIdOrName);
     if (!branch) {
@@ -308,12 +317,20 @@ export class StandaloneTelegramBot {
       return;
     }
 
-    const text = `ئەرکە کراوەکانی لقی "${branch.name}" (${openWorks.length}) — دانەیەک هەڵبژێرە:`;
+    const lines = [
+      `ئەرکە کراوەکانی لقی "${branch.name}" (${openWorks.length}) — دانەیەک هەڵبژێرە:`,
+    ];
+    if (userId != null) {
+      const active = getUserActiveWork(userId);
+      if (active) {
+        lines.push('', activeTaskBlockMessage(active));
+      }
+    }
     const markup = pointWorksInlineKeyboard(branch, openWorks);
     if (messageId != null) {
-      await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      await this.api.editMessageText(chatId, messageId, lines.join('\n'), { reply_markup: markup });
     } else {
-      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      await this.api.sendMessage(chatId, lines.join('\n'), { reply_markup: markup });
     }
   }
 
@@ -361,6 +378,22 @@ export class StandaloneTelegramBot {
     const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nدۆخ: ${statusLabel(work.status)}${who}`;
 
     if (work.status === 'open') {
+      const active = getUserActiveWork(userId);
+      if (active) {
+        await this.api.editMessageText(
+          chatId,
+          messageId,
+          [
+            header,
+            '',
+            activeTaskBlockMessage(active),
+            '',
+            'لە «ئەرکەکانی من» بەردەوام بە تا تەواو دەبێت.',
+          ].join('\n'),
+          { reply_markup: pointOpenWorkBlockedKeyboard(branch.id) }
+        );
+        return;
+      }
       await this.api.editMessageText(chatId, messageId, `${header}\n\nبۆ وەرگرتن دوگمەکە دابگرە.`, {
         reply_markup: pointOpenWorkActionsKeyboard(branch.id, work.id),
       });
@@ -421,10 +454,14 @@ export class StandaloneTelegramBot {
     );
   }
 
-  private async openErakekan(chatId: number | string, branchFilter?: string) {
+  private async openErakekan(
+    chatId: number | string,
+    branchFilter?: string,
+    userId?: number
+  ) {
     const open = listOpenWorks(branchFilter);
     if (branchFilter) {
-      await this.showWorksPicker(chatId, undefined, branchFilter);
+      await this.showWorksPicker(chatId, undefined, branchFilter, userId);
       return;
     }
     if (open.length === 0) {
@@ -439,7 +476,7 @@ export class StandaloneTelegramBot {
       branch.works.some((work) => work.status === 'open')
     );
     if (branches.length === 1) {
-      await this.showWorksPicker(chatId, undefined, branches[0]!.id);
+      await this.showWorksPicker(chatId, undefined, branches[0]!.id, userId);
       return;
     }
     await this.showBranchesPicker(chatId);
@@ -566,7 +603,7 @@ export class StandaloneTelegramBot {
     }
 
     if (text === BTN.erakekan || parsed?.command === 'erakekan' || parsed?.command === 'tasks') {
-      await this.openErakekan(chatId, parsed?.payload || undefined);
+      await this.openErakekan(chatId, parsed?.payload || undefined, userId);
       return;
     }
 
@@ -587,7 +624,7 @@ export class StandaloneTelegramBot {
     if (!parsed) {
       const branch = findBranch(text);
       if (branch) {
-        await this.showWorksPicker(chatId, undefined, branch.id);
+        await this.showWorksPicker(chatId, undefined, branch.id, userId);
       }
       return;
     }

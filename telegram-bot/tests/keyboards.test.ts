@@ -6,6 +6,8 @@ import {
   parseControlCallback,
   parsePointCallback,
   pointBranchesInlineKeyboard,
+  pointOpenWorkActionsKeyboard,
+  pointOpenWorkBlockedKeyboard,
   pointWorksInlineKeyboard,
   truncateButtonText,
 } from '../src/keyboards.js';
@@ -103,5 +105,15 @@ describe('point bot inline keyboards', () => {
     assert.equal(worksKb.inline_keyboard.length, 3); // 2 works + nav row
     assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w1'));
     assert.equal(worksKb.inline_keyboard[1]![0]!.text, 'Work B');
+  });
+
+  it('hides take button when the user already has an active task', () => {
+    const takeKb = pointOpenWorkActionsKeyboard('b1', 'w1');
+    assert.equal(takeKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.take('b1', 'w1'));
+
+    const blockedKb = pointOpenWorkBlockedKeyboard('b1');
+    const labels = blockedKb.inline_keyboard.flat().map((button) => button.text);
+    assert.equal(labels.some((text) => text.includes('وەرگرتنی ئەرک')), false);
+    assert.equal(labels.includes('ئەرکەکانی من'), true);
   });
 });

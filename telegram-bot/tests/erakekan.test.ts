@@ -101,6 +101,51 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('blocks taking a second task until the first is completed', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('One');
+      const first = erakekan.addWork('One', 'ئەرکی یەکەم');
+      const second = erakekan.addWork('One', 'ئەرکی دووەم');
+      erakekan.assignWorksToPoint('One', [first.work.id, second.work.id]);
+
+      const taker = { userId: 99, username: 'emp', name: 'Emp' };
+      erakekan.takeWork('One', first.work.id, taker);
+      assert.equal(erakekan.getUserActiveWork(99)?.work.title, 'ئەرکی یەکەم');
+
+      assert.throws(
+        () => erakekan.takeWork('One', second.work.id, taker),
+        /ئەرکی چالاک: ئەرکی یەکەم/
+      );
+
+      erakekan.setBeforePhoto('One', first.work.id, 99, {
+        fileId: 'b',
+        localPath: '/tmp/b.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.throws(
+        () => erakekan.takeWork('One', second.work.id, taker),
+        /ئەرکی چالاک: ئەرکی یەکەم/
+      );
+
+      erakekan.checkWorkDone('One', first.work.id, 99);
+      assert.throws(
+        () => erakekan.takeWork('One', second.work.id, taker),
+        /ناتوانیت ئەرکێکی تر وەربگریت/
+      );
+
+      erakekan.setAfterPhoto('One', first.work.id, 99, {
+        fileId: 'a',
+        localPath: '/tmp/a.jpg',
+        uploadedAt: new Date().toISOString(),
+      });
+      assert.equal(erakekan.getUserActiveWork(99), null);
+
+      const taken2 = erakekan.takeWork('One', second.work.id, taker);
+      assert.equal(taken2.work.status, 'taken');
+      assert.equal(taken2.work.title, 'ئەرکی دووەم');
+    });
+  });
+
   it('new assign replaces previous untaken open works on the branch', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('Mix');

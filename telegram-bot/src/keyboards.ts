@@ -276,6 +276,19 @@ export function pointOpenWorkActionsKeyboard(branchId: string, workId: string) {
   };
 }
 
+/** Open work detail when the user already has an unfinished active task (no take button). */
+export function pointOpenWorkBlockedKeyboard(branchId: string) {
+  return {
+    inline_keyboard: [
+      [{ text: 'ئەرکەکانی من', callback_data: POINT_CB.mine }],
+      [
+        { text: 'ئەرکەکانی ئەم لقە', callback_data: POINT_CB.branch(branchId) },
+        { text: BTN.back, callback_data: POINT_CB.home },
+      ],
+    ],
+  };
+}
+
 export function pointAwaitBeforeKeyboard(branchId: string, workId: string) {
   return {
     inline_keyboard: [
