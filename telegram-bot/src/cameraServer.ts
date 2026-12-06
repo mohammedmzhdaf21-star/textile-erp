@@ -152,9 +152,13 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       return;
     }
 
+    // Serve the Mini App at / and /telegram-camera (ERP proxy + direct tunnel).
     if (
       (req.method === 'GET' || req.method === 'HEAD') &&
-      (pathname === '/' || pathname === '/index.html')
+      (pathname === '/' ||
+        pathname === '/index.html' ||
+        pathname === '/telegram-camera' ||
+        pathname === '/telegram-camera/index.html')
     ) {
       const filePath = path.join(publicDir, 'index.html');
       const html = fs.readFileSync(filePath);
@@ -170,7 +174,11 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       return;
     }
 
-    if (req.method === 'POST' && pathname === '/upload') {
+    // Uploads may land under /upload or /telegram-camera/upload depending on public base path.
+    if (
+      req.method === 'POST' &&
+      (pathname === '/upload' || pathname === '/telegram-camera/upload')
+    ) {
       try {
         const raw = await readBody(req, 8 * 1024 * 1024);
         if (!raw.length) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Keep a public HTTPS URL for the before-photo Mini App.
-# Prefers the named ERP domain; falls back to a quick tunnel when Error 1033 / tunnel is down.
+# Keep a public HTTPS URL for the before/after-photo Mini App.
+# Prefers the named ERP domain; falls back to a quick tunnel to the local camera port.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -8,13 +8,20 @@ BOT_ENV="$ROOT/telegram-bot/.env"
 LOG_FILE="$ROOT/deploy/ensure-camera-https.log"
 BIN="$ROOT/deploy/bin/cloudflared"
 QUICK_LOG="/tmp/cf-quick-tunnel.log"
-SESSION="cf-quick-tunnel"
+SESSION="cf-camera-tunnel"
+CAMERA_PORT="${CAMERA_PORT:-3099}"
+LOCAL_ORIGIN="http://127.0.0.1:${CAMERA_PORT}"
 
 if [[ -f "$ROOT/.env" ]]; then
   set -a
   # shellcheck disable=SC1091
   source "$ROOT/.env"
   set +a
+fi
+# Prefer bot .env CAMERA_PORT when set
+if [[ -f "$BOT_ENV" ]] && grep -qE '^\s*CAMERA_PORT\s*=' "$BOT_ENV"; then
+  CAMERA_PORT="$(sed -n 's/^\s*CAMERA_PORT\s*=\s*//p' "$BOT_ENV" | head -1 | tr -d '"' | tr -d "'")"
+  LOCAL_ORIGIN="http://127.0.0.1:${CAMERA_PORT}"
 fi
 NAMED_BASE="${ERP_PUBLIC_URL:-https://erp.kutalimzhda.com}"
 
@@ -43,8 +50,10 @@ write_camera_url() {
   else
     printf '\nCAMERA_WEBAPP_URL="%s"\n' "$url" >>"$BOT_ENV"
   fi
-  if ! grep -qE '^\s*CAMERA_PORT\s*=' "$BOT_ENV"; then
-    printf 'CAMERA_PORT=3099\n' >>"$BOT_ENV"
+  if grep -qE '^\s*CAMERA_PORT\s*=' "$BOT_ENV"; then
+    sed -i "s|^\s*CAMERA_PORT\s*=.*|CAMERA_PORT=${CAMERA_PORT}|" "$BOT_ENV"
+  else
+    printf 'CAMERA_PORT=%s\n' "$CAMERA_PORT" >>"$BOT_ENV"
   fi
 }
 
@@ -58,31 +67,90 @@ ensure_cloudflared_bin() {
   chmod +x "$BIN"
 }
 
-start_quick_tunnel() {
+stop_quick_tunnel() {
+  if command -v tmux >/dev/null 2>&1 && [[ -f /exec-daemon/tmux.portal.conf ]]; then
+    tmux -f /exec-daemon/tmux.portal.conf kill-session -t "=$SESSION" 2>/dev/null || true
+    # Legacy session name from older script
+    tmux -f /exec-daemon/tmux.portal.conf kill-session -t "=cf-quick-tunnel" 2>/dev/null || true
+  fi
+  # Kill orphaned quick tunnels pointing at this machine's camera/ERP ports
+  pkill -f "cloudflared tunnel --url http://127.0.0.1:(3000|${CAMERA_PORT})" 2>/dev/null || true
+  sleep 1
+}
+
+# Start one quick-tunnel attempt. Echoes public origin on success.
+# Returns 2 when Cloudflare rate-limits (429) so caller can back off.
+_start_quick_tunnel_once() {
   ensure_cloudflared_bin
-  if tmux -f /exec-daemon/tmux.portal.conf has-session -t "=$SESSION" 2>/dev/null; then
-    # Already running — reuse URL from log if present
-    :
+  stop_quick_tunnel
+  : >"$QUICK_LOG"
+
+  # Tunnel straight to the camera Mini App port (serves HTML at /).
+  if command -v tmux >/dev/null 2>&1 && [[ -f /exec-daemon/tmux.portal.conf ]]; then
+    tmux -f /exec-daemon/tmux.portal.conf new-session -d -s "$SESSION" -c "$ROOT" -- \
+      bash -lc "\"$BIN\" tunnel --url ${LOCAL_ORIGIN} --protocol http2 2>&1 | tee \"$QUICK_LOG\""
   else
-    # Fall back without tmux if unavailable
-    if command -v tmux >/dev/null 2>&1 && [[ -f /exec-daemon/tmux.portal.conf ]]; then
-      : >"$QUICK_LOG"
-      tmux -f /exec-daemon/tmux.portal.conf new-session -d -s "$SESSION" -c "$ROOT" -- \
-        bash -lc "\"$BIN\" tunnel --url http://127.0.0.1:3000 --protocol http2 2>&1 | tee \"$QUICK_LOG\""
-    else
-      : >"$QUICK_LOG"
-      nohup "$BIN" tunnel --url http://127.0.0.1:3000 --protocol http2 >"$QUICK_LOG" 2>&1 &
-    fi
+    nohup "$BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 >"$QUICK_LOG" 2>&1 &
   fi
 
   local url=""
-  for _ in $(seq 1 45); do
-    url="$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$QUICK_LOG" 2>/dev/null | head -1 || true)"
+  local saw_429=0
+  # Quick tunnels often print a URL before edge routing is ready (curl 000 for ~30–60s).
+  for _ in $(seq 1 90); do
+    if grep -qE '429 Too Many Requests|Try again in [0-9]+ seconds|failed to request quick Tunnel' "$QUICK_LOG" 2>/dev/null; then
+      saw_429=1
+      break
+    fi
+    if grep -qE 'Unauthorized: Tunnel not found' "$QUICK_LOG" 2>/dev/null && \
+       ! grep -qE 'trycloudflare\.com' "$QUICK_LOG" 2>/dev/null; then
+      # Dead session leftover — treat as failure for this attempt
+      sleep 1
+      continue
+    fi
+    url="$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$QUICK_LOG" 2>/dev/null | tail -1 || true)"
     if [[ -n "$url" ]]; then
+      if [[ "$(http_code "${url}/")" == "200" ]]; then
+        echo "$url"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+
+  if [[ "$saw_429" -eq 1 ]]; then
+    return 2
+  fi
+  return 1
+}
+
+start_quick_tunnel() {
+  local attempt=1
+  local max_attempts=4
+  local backoff=30
+  local url=""
+  local rc=0
+
+  while [[ "$attempt" -le "$max_attempts" ]]; do
+    log "ensure-camera-https: quick tunnel attempt ${attempt}/${max_attempts}"
+    set +e
+    url="$(_start_quick_tunnel_once)"
+    rc=$?
+    set -e
+    if [[ "$rc" -eq 0 && -n "$url" ]]; then
       echo "$url"
       return 0
     fi
-    sleep 1
+    if [[ "$rc" -eq 2 ]]; then
+      log "ensure-camera-https: Cloudflare quick-tunnel rate limited (429) — waiting ${backoff}s"
+      stop_quick_tunnel
+      sleep "$backoff"
+      backoff=$((backoff * 2))
+      attempt=$((attempt + 1))
+      continue
+    fi
+    log "ensure-camera-https: quick tunnel attempt ${attempt} failed"
+    attempt=$((attempt + 1))
+    sleep 5
   done
   return 1
 }
@@ -93,6 +161,12 @@ pm2_restart_bot() {
       >>"$LOG_FILE" 2>&1 || true
   fi
 }
+
+LOCAL_CODE="$(http_code "${LOCAL_ORIGIN}/")"
+if [[ "$LOCAL_CODE" != "200" ]]; then
+  log "ensure-camera-https: ERROR local camera not healthy on ${LOCAL_ORIGIN}/ (HTTP $LOCAL_CODE) — start textile-telegram-bot first"
+  exit 1
+fi
 
 # Prefer named domain when healthy.
 NAMED_CAM="${NAMED_BASE%/}/telegram-camera/"
@@ -110,25 +184,26 @@ if [[ "$NAMED_CODE" == "200" ]]; then
   exit 0
 fi
 
-log "ensure-camera-https: named domain unhealthy (HTTP $NAMED_CODE) — using quick tunnel fallback"
+log "ensure-camera-https: named domain unhealthy (HTTP $NAMED_CODE) — using quick tunnel to ${LOCAL_ORIGIN}"
 
 CURRENT="$(read_camera_url || true)"
 if [[ -n "$CURRENT" ]]; then
   CUR_CODE="$(http_code "${CURRENT%/}/")"
   if [[ "$CUR_CODE" == "200" ]]; then
-    log "ensure-camera-https: current CAMERA_WEBAPP_URL still healthy"
+    log "ensure-camera-https: current CAMERA_WEBAPP_URL still healthy ($CURRENT)"
     exit 0
   fi
+  log "ensure-camera-https: current CAMERA_WEBAPP_URL unhealthy (HTTP $CUR_CODE) — recreating tunnel"
 fi
 
 PUBLIC="$(start_quick_tunnel)" || {
   log "ensure-camera-https: ERROR failed to start quick tunnel"
   exit 1
 }
-TARGET="${PUBLIC%/}/telegram-camera"
+# Camera server serves at / — do NOT append /telegram-camera on a direct :3099 tunnel.
+TARGET="${PUBLIC%/}"
 write_camera_url "$TARGET"
 log "ensure-camera-https: CAMERA_WEBAPP_URL=$TARGET"
-# Wait until public path is ready
 for _ in $(seq 1 20); do
   [[ "$(http_code "${TARGET}/")" == "200" ]] && break
   sleep 1
