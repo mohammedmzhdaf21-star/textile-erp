@@ -14,6 +14,7 @@ import {
   listUserActiveWorks,
   photoProgressLabel,
   statusLabel,
+  taskTypeLabel,
   takeWork,
 } from './erakekan.js';
 import { buildCameraUrl, resolveCameraPublicUrl } from './cameraServer.js';
@@ -187,7 +188,7 @@ export class StandaloneTelegramBot {
           `ناو: ${linked.title}`,
           '',
           'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
-          'ئەگەر پێویست بوو دووبارە /link بنێرە یان /status بۆ پشتڕاستکردنەوە.',
+          `ئەگەر پێویست بوو دووبارە /link@${this.profile.username} بنێرە یان /status@${this.profile.username}.`,
         ].join('\n')
       );
       return;
@@ -199,6 +200,23 @@ export class StandaloneTelegramBot {
         clearLinkedGroup();
       }
     }
+  }
+
+  /** Keep linked-group.json valid after Telegram upgrades group → supergroup. */
+  private handleChatMigration(message: NonNullable<TelegramUpdate['message']>): boolean {
+    if (message.migrate_to_chat_id == null) return false;
+    const current = readLinkedGroup();
+    if (!current || current.chatId !== String(message.chat.id)) return false;
+    writeLinkedGroup({
+      ...current,
+      chatId: String(message.migrate_to_chat_id),
+      type: 'supergroup',
+      linkedAt: new Date().toISOString(),
+    });
+    console.log(
+      `[link] migrated report group ${message.chat.id} → ${message.migrate_to_chat_id}`
+    );
+    return true;
   }
 
   private async handleCallback(update: TelegramUpdate): Promise<void> {
@@ -467,7 +485,7 @@ export class StandaloneTelegramBot {
     const who = work.takenBy
       ? `\nوەرگر: ${work.takenBy.username ? `@${work.takenBy.username}` : work.takenBy.name}`
       : '';
-    const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nدۆخ: ${statusLabel(work.status)}${who}`;
+    const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nجۆر: ${taskTypeLabel(work.taskType)}\nدۆخ: ${statusLabel(work.status)}${who}`;
 
     if (work.status === 'open') {
       const active = getUserActiveWork(userId);
@@ -640,6 +658,7 @@ export class StandaloneTelegramBot {
     if (await this.handlePhotoMessage(update)) return;
 
     const message = update.message!;
+    if (this.handleChatMigration(message)) return;
     const user = message.from;
     const session = user ? getPointSession(user.id) : { kind: 'idle' as const };
 
@@ -743,6 +762,7 @@ export class StandaloneTelegramBot {
             `ئەم گرووپە وەک گرووپی ڕاپۆرت بە @${this.profile.username} بەسترا.`,
             `ناو: ${linked.title}`,
             'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
+            `پشتڕاستکردنەوە: /status@${this.profile.username}`,
           ].join('\n')
         );
         return;
@@ -750,13 +770,14 @@ export class StandaloneTelegramBot {
 
       if (userId) clearPointSession(userId);
       await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()), {
-        reply_markup: pointHomeKeyboard(),
+        ...(isGroupChat(message.chat.type) ? {} : { reply_markup: pointHomeKeyboard() }),
       });
       return;
     }
 
     if (parsed.command === 'status') {
       const linked = readLinkedGroup();
+      const inGroup = isGroupChat(message.chat.type);
       await this.api.sendMessage(
         chatId,
         linked
@@ -765,21 +786,32 @@ export class StandaloneTelegramBot {
               `ناو: ${linked.title}`,
               `جۆر: ${linked.type}`,
               `ناسنامە: ${linked.chatId}`,
-            ].join('\n')
+              inGroup && linked.chatId === String(chatId)
+                ? '✅ ئەم چاتە هەمان گرووپی بەستراوە.'
+                : inGroup
+                  ? '⚠️ ئەم چاتە جیاوازە لە گرووپی بەستراو — /link@' +
+                    this.profile.username +
+                    ' لێرە بنێرە بۆ گۆڕین.'
+                  : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
           : [
               'هێشتا گرووپی ڕاپۆرت نەبەستراوە.',
-              `سەرەتا @${this.profile.username} زیاد بکە بۆ گرووپەکە، پاشان لەناو گرووپ /link بنێرە.`,
+              `سەرەتا @${this.profile.username} زیاد بکە بۆ گرووپەکە، پاشان /link@${this.profile.username} بنێرە.`,
             ].join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        inGroup ? undefined : { reply_markup: pointHomeKeyboard() }
       );
       return;
     }
 
     if (parsed.command === 'unlink') {
       clearLinkedGroup();
-      await this.api.sendMessage(chatId, 'گرووپی ڕاپۆرت پاککرایەوە — ئەلبومی تەواوبوون ناچێتە هیچ گرووپێک تا دووبارە /link بکەیت.', {
-        reply_markup: pointHomeKeyboard(),
-      });
+      await this.api.sendMessage(
+        chatId,
+        'گرووپی ڕاپۆرت پاککرایەوە — ئەلبومی تەواوبوون ناچێتە هیچ گرووپێک تا دووبارە /link بکەیت.',
+        isGroupChat(message.chat.type) ? undefined : { reply_markup: pointHomeKeyboard() }
+      );
       return;
     }
 
@@ -789,8 +821,9 @@ export class StandaloneTelegramBot {
           chatId,
           [
             'بۆ بەستنی گرووپی ڕاپۆرت:',
-            `1) @${this.profile.username} زیاد بکە بۆ گرووپەکە (لینکی ئینڤایت بۆت ناکاتە ژوورەوە).`,
-            '2) لەناو هەمان گرووپ /link بنێرە.',
+            `1) @${this.profile.username} زیاد بکە بۆ گرووپەکە (لینکی ئینڤایت بۆت ناکاتە ژوورەوە — بە Add members زیاد بکە).`,
+            `2) لەناو هەمان گرووپ /link@${this.profile.username} بنێرە.`,
+            `3) /status@${this.profile.username} بۆ پشتڕاستکردنەوە.`,
           ].join('\n'),
           { reply_markup: pointHomeKeyboard() }
         );
@@ -802,7 +835,9 @@ export class StandaloneTelegramBot {
         [
           `ئەم گرووپە وەک گرووپی ڕاپۆرت بە @${this.profile.username} بەسترا.`,
           `ناو: ${linked.title}`,
+          `ناسنامە: ${linked.chatId}`,
           'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
+          `پشتڕاستکردنەوە: /status@${this.profile.username}`,
         ].join('\n')
       );
     }

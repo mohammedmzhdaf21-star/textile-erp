@@ -66,12 +66,13 @@ describe('ئەرکەکان + لقەکان store', () => {
       const added = erakekan.addWork('A', 'بڕینی قوماش A');
       assert.equal(added.work.title, 'بڕینی قوماش A');
       assert.equal(added.work.status, 'listed');
+      assert.equal(added.work.taskType, 'optional');
       assert.equal(added.branch.works.length, 1);
 
       const all = erakekan.formatErakekanSection();
       assert.match(all, /لق: A/);
       assert.match(all, /بڕینی قوماش A/);
-      assert.doesNotMatch(all, /جۆر/);
+      assert.match(all, /ئارەزوومەندانە/);
 
       const stats = erakekan.countStats();
       assert.equal(stats.branches, 1);
@@ -536,6 +537,74 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.ok(branch);
       assert.equal(branch?.works.length, 1);
       assert.equal(branch?.works[0]?.title, 'کار ١');
+      assert.equal(branch?.works[0]?.taskType, 'optional');
+    });
+  });
+
+  it('defaults missing taskType to optional and sorts mandatory first for point', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const optional = erakekan.addWork('C', 'ئارەزوو ١', '', 'optional');
+      const mandatory = erakekan.addWork('C', 'پێویست ١', '', 'mandatory');
+      assert.equal(optional.work.taskType, 'optional');
+      assert.equal(mandatory.work.taskType, 'mandatory');
+
+      erakekan.assignWorksToPoint('C', [optional.work.id, mandatory.work.id]);
+      const open = erakekan.listOpenWorks('C');
+      assert.equal(open.length, 2);
+      assert.equal(open[0]!.work.taskType, 'mandatory');
+      assert.equal(open[0]!.work.title, 'پێویست ١');
+      assert.equal(open[1]!.work.taskType, 'optional');
+
+      const formatted = erakekan.formatErakekanSection(undefined, 'C');
+      assert.match(formatted, /\[پێویست\].*پێویست ١/);
+      assert.match(formatted, /\[ئارەزوومەندانە\].*ئارەزوو ١/);
+
+      const changed = erakekan.setWorkTaskType('C', optional.work.id, 'mandatory');
+      assert.equal(changed.work.taskType, 'mandatory');
+      const openAfter = erakekan.listOpenWorks('C');
+      assert.equal(openAfter.every((row) => row.work.taskType === 'mandatory'), true);
+    });
+  });
+
+  it('migrates legacy store rows without taskType to optional (never deletes)', async () => {
+    await withCleanStore((erakekan) => {
+      const storePath = erakekan.getErakekanPath();
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          branches: [
+            {
+              id: 'bbae',
+              name: 'C',
+              createdAt: new Date().toISOString(),
+              works: [
+                {
+                  id: 'legacy1',
+                  title: 'ئەرکی کۆن',
+                  note: '',
+                  createdAt: new Date().toISOString(),
+                  status: 'listed',
+                },
+              ],
+            },
+          ],
+        }),
+        'utf8'
+      );
+
+      const branch = erakekan.findBranch('C');
+      assert.ok(branch);
+      assert.equal(branch!.works.length, 1);
+      assert.equal(branch!.works[0]!.title, 'ئەرکی کۆن');
+      assert.equal(branch!.works[0]!.taskType, 'optional');
+
+      // Persist wrote taskType back without dropping the row.
+      const raw = JSON.parse(fs.readFileSync(storePath, 'utf8')) as {
+        branches: Array<{ works: Array<{ taskType?: string; title: string }> }>;
+      };
+      assert.equal(raw.branches[0]!.works[0]!.taskType, 'optional');
+      assert.equal(raw.branches[0]!.works[0]!.title, 'ئەرکی کۆن');
     });
   });
 });

@@ -34,8 +34,21 @@ async function pollBot(
         }
       }
     } catch (error) {
-      console.error(`[${label}] Polling error, retrying in 3s:`, error);
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const detail = String((error as Error)?.message || error || '');
+      const conflict = /Conflict: terminated by other getUpdates/i.test(detail);
+      const waitMs = conflict ? 12000 : 3000;
+      console.error(
+        `[${label}] Polling error, retrying in ${waitMs / 1000}s:`,
+        conflict ? '409 getUpdates conflict (another instance?)' : error
+      );
+      if (conflict) {
+        try {
+          await api.deleteWebhook();
+        } catch {
+          // ignore — polling-only bots may have no webhook
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
 }
@@ -51,6 +64,12 @@ async function main() {
   }
 
   const mainApi = new TelegramApi(mainToken);
+  // Ensure polling mode (a leftover webhook or sibling getUpdates causes silent 409s).
+  try {
+    await mainApi.deleteWebhook(false);
+  } catch (error) {
+    console.error('[main] deleteWebhook failed (continuing):', error);
+  }
   const mainMe = await mainApi.getMe();
   if (!mainMe.is_bot || !mainMe.username) {
     throw new Error('Main bot token is valid but did not return a bot username');
@@ -107,6 +126,11 @@ async function main() {
   const controlToken = loadEnvKey('TELEGRAM_CONTROL_BOT_TOKEN');
   if (controlToken) {
     const controlApi = new TelegramApi(controlToken);
+    try {
+      await controlApi.deleteWebhook(false);
+    } catch (error) {
+      console.error('[control] deleteWebhook failed (continuing):', error);
+    }
     const controlMe = await controlApi.getMe();
     if (!controlMe.is_bot || !controlMe.username) {
       throw new Error('Control bot token is valid but did not return a bot username');

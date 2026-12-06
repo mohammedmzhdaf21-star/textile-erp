@@ -15,7 +15,11 @@ import {
 } from '../src/keyboards.js';
 import type { Branch, WorkItem } from '../src/erakekan.js';
 
-function openWork(id: string, title: string): WorkItem {
+function openWork(
+  id: string,
+  title: string,
+  taskType: WorkItem['taskType'] = 'optional'
+): WorkItem {
   const now = new Date().toISOString();
   return {
     id,
@@ -23,6 +27,7 @@ function openWork(id: string, title: string): WorkItem {
     note: '',
     createdAt: now,
     status: 'open',
+    taskType,
     assignedAt: now,
     takenBy: null,
     takenAt: null,
@@ -97,7 +102,10 @@ describe('point bot inline keyboards', () => {
   });
 
   it('builds branch and work inline buttons instead of a text list', () => {
-    const works = [openWork('w1', 'Work A'), openWork('w2', 'Work B')];
+    const works = [
+      openWork('w1', 'Work A', 'optional'),
+      openWork('w2', 'Work B', 'mandatory'),
+    ];
     const branch: Branch = {
       id: 'b1',
       name: 'C',
@@ -111,8 +119,10 @@ describe('point bot inline keyboards', () => {
 
     const worksKb = pointWorksInlineKeyboard(branch, works);
     assert.equal(worksKb.inline_keyboard.length, 3); // 2 works + nav row
-    assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w1'));
-    assert.equal(worksKb.inline_keyboard[1]![0]!.text, 'Work B');
+    // Mandatory first
+    assert.equal(worksKb.inline_keyboard[0]![0]!.callback_data, POINT_CB.work('b1', 'w2'));
+    assert.match(worksKb.inline_keyboard[0]![0]!.text, /پێویست.*Work B/);
+    assert.match(worksKb.inline_keyboard[1]![0]!.text, /ئارەزوومەندانە.*Work A/);
   });
 
   it('hides take button when the user already has an active task', () => {
@@ -141,6 +151,7 @@ describe('point bot inline keyboards', () => {
       note: '',
       createdAt: now,
       status: statuses[i % statuses.length]!,
+      taskType: 'optional',
       assignedAt: null,
       takenBy: null,
       takenAt: null,

@@ -32,6 +32,7 @@ describe('linked group completion album', () => {
         note: '',
         createdAt: new Date().toISOString(),
         status: 'completed',
+        taskType: 'optional',
         assignedAt: null,
         takenBy: { userId: 1, username: 'worker', name: 'Ali' },
         takenAt: null,
@@ -53,6 +54,7 @@ describe('linked group completion album', () => {
     assert.match(caption, /@worker/);
     assert.match(caption, /خاڵی سەرەکی/);
     assert.match(caption, /Team Group/);
+    assert.match(caption, /ئارەزوومەندانە/);
   });
 
   it('marks album posted once and skips retries', async () => {

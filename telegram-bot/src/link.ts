@@ -63,12 +63,12 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
     'تا ئەرکی چالاک تەواو نەبێت ناتوانیت ئەرکێکی تر وەربگریت.',
     '',
     'گرووپی ڕاپۆرت (وێنەی پێش+دوای دوای تەواوبوون):',
-    `1) @${botUsername} زیاد بکە بۆ گرووپەکە (بۆت ناتوانێت خۆی بە لینکی ئینڤایت بێتە ژوورەوە).`,
-    '2) لەناو گرووپەکە /link بنێرە — یان هەر زیادکردنەکە خۆکار دەبەستێت.',
-    '3) /status بۆ پشتڕاستکردنەوە.',
+    `1) @${botUsername} زیاد بکە بۆ گرووپەکە (لینکی ئینڤایت بۆت ناکاتە ژوورەوە — Add members).`,
+    `2) لەناو گرووپەکە /link@${botUsername} بنێرە — یان هەر زیادکردنەکە خۆکار دەبەستێت.`,
+    `3) /status@${botUsername} بۆ پشتڕاستکردنەوە.`,
     url,
     '',
-    'فەرمانەکان: /erakekan /my /branches /status /link /unlink /help',
+    `فەرمانەکان: /erakekan /my /branches /status@${botUsername} /link@${botUsername} /unlink /help`,
     linkedLine,
   ].join('\n');
 }

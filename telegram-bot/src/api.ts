@@ -45,6 +45,12 @@ export class TelegramApi {
     return this.call<TelegramUser>('getMe');
   }
 
+  deleteWebhook(dropPendingUpdates = false) {
+    return this.call<boolean>('deleteWebhook', {
+      drop_pending_updates: dropPendingUpdates,
+    });
+  }
+
   getUpdates(offset?: number) {
     // Keep Telegram long-poll under our AbortController budget.
     return this.call<TelegramUpdate[]>(

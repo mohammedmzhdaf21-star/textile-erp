@@ -12,6 +12,13 @@ export type WorkStatus =
   | 'done_checked'
   | 'completed';
 
+/**
+ * Point-facing requirement:
+ * - mandatory (پێویست) — only when explicitly chosen in the info bot
+ * - optional (ئارەزوومەندانە) — default for legacy / unset rows
+ */
+export type WorkTaskType = 'mandatory' | 'optional';
+
 export type WorkPhoto = {
   fileId: string;
   localPath: string;
@@ -30,6 +37,9 @@ export type WorkTaker = {
 export const TASK_PHOTO_MIN = 3;
 export const TASK_PHOTO_MAX = 5;
 
+export const TASK_TYPE_MANDATORY_LABEL = 'پێویست';
+export const TASK_TYPE_OPTIONAL_LABEL = 'ئارەزوومەندانە';
+
 export type WorkItem = {
   id: string;
   title: string;
@@ -37,6 +47,11 @@ export type WorkItem = {
   createdAt: string;
   /** `listed` = info bot only; `open` = assigned to point bot for users to take. */
   status: WorkStatus;
+  /**
+   * Requirement for point workers. Missing/legacy values migrate to `optional`
+   * (including the restored branch-C list) until the info bot marks them mandatory.
+   */
+  taskType: WorkTaskType;
   /** Set when assigned to the point bot (`open`). */
   assignedAt: string | null;
   takenBy: WorkTaker | null;
@@ -89,6 +104,54 @@ const STATUS_LABEL: Record<WorkStatus, string> = {
   done_checked: 'تەواو — وێنەی دوای بۆ داخستن',
   completed: 'تەواوکرا',
 };
+
+const TASK_TYPE_LABEL: Record<WorkTaskType, string> = {
+  mandatory: TASK_TYPE_MANDATORY_LABEL,
+  optional: TASK_TYPE_OPTIONAL_LABEL,
+};
+
+/** Missing field → optional (legacy + restored branch C). */
+export function parseTaskType(raw: unknown): WorkTaskType {
+  const value = String(raw || '').trim();
+  const lower = value.toLowerCase();
+  if (
+    lower === 'mandatory' ||
+    lower === 'required' ||
+    value === TASK_TYPE_MANDATORY_LABEL ||
+    lower === 'پێویست'
+  ) {
+    return 'mandatory';
+  }
+  return 'optional';
+}
+
+export function taskTypeLabel(taskType: WorkTaskType): string {
+  return TASK_TYPE_LABEL[taskType];
+}
+
+/** Short prefix for lists/buttons. */
+export function taskTypeListMark(taskType: WorkTaskType): string {
+  return taskType === 'mandatory' ? `[${TASK_TYPE_MANDATORY_LABEL}]` : `[${TASK_TYPE_OPTIONAL_LABEL}]`;
+}
+
+export function compareWorksByTaskType(a: WorkItem, b: WorkItem): number {
+  if (a.taskType === b.taskType) return 0;
+  return a.taskType === 'mandatory' ? -1 : 1;
+}
+
+function backupStoreBeforeTaskTypeMigration(storePath: string) {
+  try {
+    if (!fs.existsSync(storePath)) return;
+    const backupDir = path.join(path.dirname(storePath), 'backups');
+    if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dest = path.join(backupDir, `erakekan.before-task-type-${stamp}.json`);
+    fs.copyFileSync(storePath, dest);
+    console.log(`[erakekan] backed up store before taskType migration → ${dest}`);
+  } catch (error) {
+    console.error('[erakekan] backup before taskType migration failed:', error);
+  }
+}
 
 function ensureDataDir() {
   if (!fs.existsSync(dataDir)) {
@@ -204,12 +267,20 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
   const title = normalizeName(String(raw.title || ''));
   if (!title) return null;
   const createdAt = String(raw.createdAt || new Date().toISOString());
+  const taskTypeRaw =
+    raw.taskType != null && raw.taskType !== ''
+      ? raw.taskType
+      : raw.requirement != null && raw.requirement !== ''
+        ? raw.requirement
+        : raw.kind;
   return {
     id: String(raw.id || newId()),
     title,
     note: typeof raw.note === 'string' ? raw.note : '',
     createdAt,
     status: parseStatus(raw.status),
+    // Legacy rows (no taskType) → optional, including the 18 under branch C.
+    taskType: parseTaskType(taskTypeRaw),
     assignedAt: raw.assignedAt == null || raw.assignedAt === '' ? null : String(raw.assignedAt),
     takenBy: parseTaker(raw.takenBy),
     takenAt: raw.takenAt == null ? null : String(raw.takenAt),
@@ -222,6 +293,15 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
         ? null
         : String(raw.groupAlbumPostedAt),
   };
+}
+
+/** True when the on-disk row lacked an explicit taskType (needs persist). */
+function workNeedsTaskTypePersist(raw: Record<string, unknown>): boolean {
+  return !(
+    (raw.taskType != null && String(raw.taskType).trim() !== '') ||
+    (raw.requirement != null && String(raw.requirement).trim() !== '') ||
+    (raw.kind != null && String(raw.kind).trim() !== '')
+  );
 }
 
 function parseWorks(raw: unknown): WorkItem[] {
@@ -259,6 +339,7 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         note: '',
         createdAt,
         status: 'listed',
+        taskType: 'optional',
         assignedAt: null,
         takenBy: null,
         takenAt: null,
@@ -279,10 +360,13 @@ function readStore(): ErakekanStore {
     if (!fs.existsSync(storePath)) return { branches: [] };
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Record<string, unknown>;
 
+    let needsPersist = false;
+
     if (!Array.isArray(parsed.branches) && Array.isArray(parsed.types)) {
       const works = migrateBranchWorks({ types: parsed.types });
       if (works.length === 0) return { branches: [] };
-      return {
+      needsPersist = true;
+      const migrated: ErakekanStore = {
         branches: [
           {
             id: newId(),
@@ -292,21 +376,40 @@ function readStore(): ErakekanStore {
           },
         ],
       };
+      backupStoreBeforeTaskTypeMigration(storePath);
+      writeStore(migrated);
+      return migrated;
     }
 
     if (!Array.isArray(parsed.branches)) return { branches: [] };
 
-    return {
-      branches: parsed.branches
-        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
-        .map((entry) => ({
+    const branches = parsed.branches
+      .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+      .map((entry) => {
+        const rawWorks = Array.isArray(entry.works) ? entry.works : [];
+        for (const raw of rawWorks) {
+          if (raw && typeof raw === 'object' && workNeedsTaskTypePersist(raw as Record<string, unknown>)) {
+            needsPersist = true;
+          }
+        }
+        if (!Array.isArray(entry.works) && Array.isArray(entry.types)) {
+          needsPersist = true;
+        }
+        return {
           id: String(entry.id || newId()),
           name: normalizeName(String(entry.name || '')),
           createdAt: String(entry.createdAt || new Date().toISOString()),
           works: migrateBranchWorks(entry),
-        }))
-        .filter((entry) => entry.name.length > 0),
-    };
+        };
+      })
+      .filter((entry) => entry.name.length > 0);
+
+    const store: ErakekanStore = { branches };
+    if (needsPersist) {
+      backupStoreBeforeTaskTypeMigration(storePath);
+      writeStore(store);
+    }
+    return store;
   } catch {
     return { branches: [] };
   }
@@ -418,10 +521,12 @@ export function removeBranch(nameOrId: string): Branch {
 export function addWork(
   branchNameOrId: string,
   title: string,
-  note = ''
+  note = '',
+  taskType: WorkTaskType = 'optional'
 ): { branch: Branch; work: WorkItem } {
   const cleanedTitle = normalizeName(title);
   if (!cleanedTitle) throw new Error('ناوی ئەرک پێویستە');
+  const resolvedType = parseTaskType(taskType);
   const store = readStore();
   const branchIndex = findBranchIndex(store, branchNameOrId);
   if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە. سەرەتا لق زیاد بکە.`);
@@ -438,6 +543,7 @@ export function addWork(
     note: note.trim(),
     createdAt: now,
     status: 'listed',
+    taskType: resolvedType,
     assignedAt: null,
     takenBy: null,
     takenAt: null,
@@ -450,6 +556,18 @@ export function addWork(
   branch.works.push(work);
   writeStore(store);
   return { branch, work };
+}
+
+export function setWorkTaskType(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  taskType: WorkTaskType
+): { branch: Branch; work: WorkItem } {
+  const resolved = parseTaskType(taskType);
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => ({
+    ...work,
+    taskType: resolved,
+  }));
 }
 
 export function listListedWorks(
@@ -632,6 +750,7 @@ export function listOpenWorks(branchFilter?: string): Array<{ branch: Branch; wo
       if (work.status === 'open') rows.push({ branch, work });
     }
   }
+  rows.sort((a, b) => compareWorksByTaskType(a.work, b.work));
   return rows;
 }
 
@@ -668,6 +787,7 @@ export function activeTaskBlockMessage(active: {
     'ناتوانیت ئەرکێکی تر وەربگریت تا ئەم ئەرکە تەواو دەکەیت (وێنەی دوای).',
     `ئەرکی چالاک: ${active.work.title}`,
     `لق: ${active.branch.name}`,
+    `جۆر: ${taskTypeLabel(active.work.taskType)}`,
     `دۆخ: ${statusLabel(active.work.status)}`,
   ].join('\n');
 }
@@ -902,11 +1022,12 @@ export function formatErakekanSection(
     if (branch.works.length === 0) {
       return `${header}\n   • هێشتا ئەرک نییە`;
     }
-    const works = branch.works
+    const ordered = branch.works.slice().sort(compareWorksByTaskType);
+    const works = ordered
       .map((work, workIndex) => {
         const note = work.note ? ` — ${work.note}` : '';
         const who = work.takenBy ? ` @${work.takenBy.username || work.takenBy.name}` : '';
-        return `   ${workIndex + 1}. ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
+        return `   ${workIndex + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
       })
       .join('\n');
     return `${header}\n${works}`;

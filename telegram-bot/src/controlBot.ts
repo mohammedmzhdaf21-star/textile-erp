@@ -11,16 +11,22 @@ import {
   isAssignableWork,
   listAssignableWorks,
   listBranches,
+  parseTaskType,
   removeBranch,
   removeWork,
+  setWorkTaskType,
+  taskTypeLabel,
 } from './erakekan.js';
 import {
   BTN,
   controlAssignBranchesInlineKeyboard,
   controlAssignWorksInlineKeyboard,
   controlBranchesKeyboard,
+  controlChangeTaskTypeInlineKeyboard,
   controlErakekanKeyboard,
   controlHomeKeyboard,
+  controlSetTaskTypeInlineKeyboard,
+  controlTaskTypeKeyboard,
   parseControlCallback,
 } from './keyboards.js';
 import { ensureControlOwner } from './owner.js';
@@ -39,9 +45,11 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     mainUsername ? `بۆتی پۆینت: @${mainUsername}` : 'بۆتی پۆینت: دانەنراوە',
     '',
     `1) ${BTN.branches} — زیادکردن/سڕینەوەی لق`,
-    `2) ${BTN.erakekan} — زیادکردنی ئەرک`,
-    `3) ${BTN.assign} — ناردنی چەند ئەرک بۆ پۆینت (بەپێی لق)`,
+    `2) ${BTN.erakekan} — زیادکردنی ئەرک (پاش ناونان: ${BTN.taskTypeMandatory} یان ${BTN.taskTypeOptional})`,
+    `3) ${BTN.changeTaskType} — گۆڕینی جۆری ئەرکی هەبوو`,
+    `4) ${BTN.assign} — ناردنی چەند ئەرک بۆ پۆینت (بەپێی لق)`,
     '',
+    `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
   ].join('\n');
 }
@@ -247,6 +255,35 @@ export class ControlTelegramBot {
       return;
     }
 
+    if (text === BTN.changeTaskType) {
+      if (listBranches().length === 0) {
+        await this.api.sendMessage(chatId, 'سەرەتا لق و ئەرک زیاد بکە.', {
+          reply_markup: controlHomeKeyboard(),
+        });
+        return;
+      }
+      const single = onlyBranchName();
+      if (single) {
+        const branch = findBranch(single);
+        if (!branch?.works.length) {
+          await this.api.sendMessage(chatId, `لقی "${single}" ئەرکی نییە.`, {
+            reply_markup: controlErakekanKeyboard(),
+          });
+          return;
+        }
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, `ئەرکێک هەڵبژێرە بۆ گۆڕینی جۆر (لق: ${single}):`, {
+          reply_markup: controlChangeTaskTypeInlineKeyboard(branch),
+        });
+        return;
+      }
+      setControlSession(userId, { kind: 'await_change_type_branch' });
+      await this.api.sendMessage(chatId, `جۆری ئەرک لە کام لق بگۆڕدرێت؟\n${branchNamesText()}`, {
+        reply_markup: controlErakekanKeyboard(),
+      });
+      return;
+    }
+
     if (session.kind === 'await_assign_branch') {
       const branch = findBranch(text);
       if (!branch) {
@@ -301,8 +338,43 @@ export class ControlTelegramBot {
     }
 
     if (session.kind === 'await_work_title') {
+      const title = text.trim();
+      if (!title) {
+        await this.api.sendMessage(chatId, 'ناوی ئەرک پێویستە — دووبارە بنووسە.');
+        return;
+      }
+      setControlSession(userId, {
+        kind: 'await_work_type',
+        branchName: session.branchName,
+        title,
+      });
+      await this.api.sendMessage(
+        chatId,
+        [
+          `ناو: ${title}`,
+          `لق: ${session.branchName}`,
+          '',
+          'جۆری ئەرک هەڵبژێرە:',
+          `• ${BTN.taskTypeMandatory} — لە پۆینت پێش ئارەزوومەندانە دەردەکەوێت`,
+          `• ${BTN.taskTypeOptional} — ئارەزوومەندانە`,
+        ].join('\n'),
+        { reply_markup: controlTaskTypeKeyboard() }
+      );
+      return;
+    }
+
+    if (session.kind === 'await_work_type') {
+      if (text !== BTN.taskTypeMandatory && text !== BTN.taskTypeOptional) {
+        await this.api.sendMessage(
+          chatId,
+          `تکایە ${BTN.taskTypeMandatory} یان ${BTN.taskTypeOptional} هەڵبژێرە.`,
+          { reply_markup: controlTaskTypeKeyboard() }
+        );
+        return;
+      }
+      const taskType = parseTaskType(text);
       try {
-        const result = addWork(session.branchName, text);
+        const result = addWork(session.branchName, session.title, '', taskType);
         setControlSession(userId, {
           kind: 'await_work_title',
           branchName: session.branchName,
@@ -313,6 +385,7 @@ export class ControlTelegramBot {
             '✅ ئەرک زیاد کرا (هێشتا لە پۆینت دەرناکەوێت)',
             `لق: ${result.branch.name}`,
             `ئەرک: ${result.work.title}`,
+            `جۆر: ${taskTypeLabel(result.work.taskType)}`,
             '',
             'ئەرکی داهاتوو بنووسە، یان «گەڕانەوە».',
             `بۆ دەرکەوتن لە پۆینت: «${BTN.assign}» → لق → هەڵبژاردنی چەند ئەرک.`,
@@ -330,6 +403,26 @@ export class ControlTelegramBot {
           { reply_markup: controlErakekanKeyboard() }
         );
       }
+      return;
+    }
+
+    if (session.kind === 'await_change_type_branch') {
+      const branch = findBranch(text);
+      if (!branch) {
+        await this.api.sendMessage(chatId, `لقی "${text}" نەدۆزرایەوە.\n${branchNamesText()}`);
+        return;
+      }
+      if (branch.works.length === 0) {
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, `لقی "${branch.name}" ئەرکی نییە.`, {
+          reply_markup: controlErakekanKeyboard(),
+        });
+        return;
+      }
+      clearControlSession(userId);
+      await this.api.sendMessage(chatId, `ئەرکێک هەڵبژێرە بۆ گۆڕینی جۆر (لق: ${branch.name}):`, {
+        reply_markup: controlChangeTaskTypeInlineKeyboard(branch),
+      });
       return;
     }
 
@@ -551,7 +644,9 @@ export class ControlTelegramBot {
         const lines = [
           `✅ ${result.assigned.length} ئەرک نێردرا بۆ بۆتی پۆینت`,
           `لق: ${result.branch.name}`,
-          ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
+          ...result.assigned.map(
+            (work, i) => `${i + 1}. [${taskTypeLabel(work.taskType)}] ${work.title}`
+          ),
         ];
         if (result.recalled.length) {
           lines.push(
@@ -582,7 +677,9 @@ export class ControlTelegramBot {
         clearControlSession(user.id);
         const lines = [
           `✅ هەموو ${result.assigned.length} ئەرکی لقی "${result.branch.name}" نێردرا بۆ پۆینت`,
-          ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
+          ...result.assigned.map(
+            (work, i) => `${i + 1}. [${taskTypeLabel(work.taskType)}] ${work.title}`
+          ),
         ];
         if (result.recalled.length) {
           lines.push(
@@ -600,6 +697,59 @@ export class ControlTelegramBot {
         );
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'ناردن سەرنەکەوت', {
+          reply_markup: controlErakekanKeyboard(),
+        });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'pick_type_work') {
+      await answer();
+      const branch = findBranch(parsed.branchId);
+      const work = branch?.works.find((entry) => entry.id === parsed.workId);
+      if (!branch || !work) {
+        await this.api.sendMessage(chatId, 'ئەرک نەدۆزرایەوە.', {
+          reply_markup: controlErakekanKeyboard(),
+        });
+        return;
+      }
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          `گۆڕینی جۆر`,
+          `لق: ${branch.name}`,
+          `ئەرک: ${work.title}`,
+          `ئێستا: ${taskTypeLabel(work.taskType)}`,
+          '',
+          'جۆری نوێ هەڵبژێرە:',
+        ].join('\n'),
+        { reply_markup: controlSetTaskTypeInlineKeyboard(branch.id, work.id) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'set_type') {
+      try {
+        const result = setWorkTaskType(parsed.branchId, parsed.workId, parsed.taskType);
+        await answer(`جۆر: ${taskTypeLabel(result.work.taskType)}`);
+        clearControlSession(user.id);
+        await this.api.editMessageText(
+          chatId,
+          messageId,
+          [
+            '✅ جۆری ئەرک نوێکرایەوە',
+            `لق: ${result.branch.name}`,
+            `ئەرک: ${result.work.title}`,
+            `جۆر: ${taskTypeLabel(result.work.taskType)}`,
+          ].join('\n')
+        );
+        await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
+          reply_markup: controlErakekanKeyboard(),
+        });
+      } catch (error: any) {
+        await answer('سەرنەکەوت');
+        await this.api.sendMessage(chatId, error.message || 'گۆڕینی جۆر سەرنەکەوت', {
           reply_markup: controlErakekanKeyboard(),
         });
       }

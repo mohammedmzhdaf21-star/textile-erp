@@ -7,6 +7,7 @@ import {
   findWork,
   markGroupAlbumPosted,
   needsGroupAlbumPost,
+  taskTypeLabel,
 } from './erakekan.js';
 import { readLinkedGroup } from './store.js';
 
@@ -33,6 +34,7 @@ export function buildCompletionAlbumCaption(
     '🏁 ئەرک تەواوکرا',
     sectionLine,
     `ئەرک: ${work.title}`,
+    `جۆر: ${taskTypeLabel(work.taskType || 'optional')}`,
     `کارمەند: ${who}`,
     `لق / خاڵ: ${branch.name}`,
   ];

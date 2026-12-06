@@ -439,9 +439,31 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
     res.end('Not found');
   });
 
-  server.listen(options.port, '0.0.0.0', () => {
-    console.log(`Camera webapp listening on :${options.port} (public URL: ${options.publicBaseUrl})`);
-  });
+  // Guard/ngrok restarts can briefly leave :3099 occupied. Retry instead of
+  // crashing the whole process (that kills Point/control polling).
+  const listenWithRetry = (attempt = 1) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off('listening', onListening);
+      if (error.code === 'EADDRINUSE' && attempt < 15) {
+        console.error(
+          `[camera] port ${options.port} in use — retry ${attempt}/15 in 500ms (not exiting pollers)`
+        );
+        setTimeout(() => listenWithRetry(attempt + 1), 500);
+        return;
+      }
+      console.error('[camera] listen failed:', error);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      console.log(
+        `Camera webapp listening on :${options.port} (public URL: ${options.publicBaseUrl})`
+      );
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(options.port, '0.0.0.0');
+  };
+  listenWithRetry();
 
   return server;
 }

@@ -1,11 +1,15 @@
-import type { Branch, WorkItem } from './erakekan.js';
+import type { Branch, WorkItem, WorkTaskType } from './erakekan.js';
 import {
   TASK_PHOTO_MAX,
   TASK_PHOTO_MIN,
+  TASK_TYPE_MANDATORY_LABEL,
+  TASK_TYPE_OPTIONAL_LABEL,
   canConfirmAfterPhotos,
   canConfirmBeforePhotos,
+  compareWorksByTaskType,
   photoProgressLabel,
   statusLabel,
+  taskTypeListMark,
 } from './erakekan.js';
 
 export const BTN = {
@@ -19,6 +23,9 @@ export const BTN = {
   assign: 'ناردن بۆ پۆینت',
   list: 'لیستی ئەرکەکان',
   removeWork: 'سڕینەوەی ئەرک',
+  changeTaskType: 'گۆڕینی جۆری ئەرک',
+  taskTypeMandatory: TASK_TYPE_MANDATORY_LABEL,
+  taskTypeOptional: TASK_TYPE_OPTIONAL_LABEL,
   help: 'یارمەتی',
   back: 'گەڕانەوە',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
@@ -56,7 +63,18 @@ export function controlErakekanKeyboard() {
   return {
     keyboard: [
       [BTN.addWork, BTN.assign],
-      [BTN.list, BTN.removeWork],
+      [BTN.list, BTN.changeTaskType],
+      [BTN.removeWork],
+      [BTN.back],
+    ],
+    resize_keyboard: true,
+  };
+}
+
+export function controlTaskTypeKeyboard() {
+  return {
+    keyboard: [
+      [BTN.taskTypeMandatory, BTN.taskTypeOptional],
       [BTN.back],
     ],
     resize_keyboard: true,
@@ -71,6 +89,9 @@ export const CONTROL_CB = {
   assignSelected: (branchId: string) => `c:ac:${branchId}`,
   assignAll: (branchId: string) => `c:aa:${branchId}`,
   cancel: 'c:ax',
+  setType: (branchId: string, workId: string, taskType: WorkTaskType) =>
+    `c:st:${taskType === 'mandatory' ? 'm' : 'o'}:${branchId}:${workId}`,
+  pickTypeWork: (branchId: string, workId: string) => `c:tw:${branchId}:${workId}`,
 } as const;
 
 export function parseControlCallback(data: string):
@@ -80,6 +101,8 @@ export function parseControlCallback(data: string):
   | { kind: 'toggle'; branchId: string; workId: string }
   | { kind: 'assign_selected'; branchId: string }
   | { kind: 'assign_all'; branchId: string }
+  | { kind: 'set_type'; branchId: string; workId: string; taskType: WorkTaskType }
+  | { kind: 'pick_type_work'; branchId: string; workId: string }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
@@ -103,7 +126,65 @@ export function parseControlCallback(data: string):
     const workId = rest.slice(sep + 1);
     return branchId && workId ? { kind: 'toggle', branchId, workId } : null;
   }
+  if (data.startsWith('c:st:')) {
+    // c:st:m|o:branchId:workId
+    const rest = data.slice('c:st:'.length);
+    const first = rest.indexOf(':');
+    if (first <= 0) return null;
+    const flag = rest.slice(0, first);
+    const rem = rest.slice(first + 1);
+    const sep = rem.indexOf(':');
+    if (sep <= 0) return null;
+    const branchId = rem.slice(0, sep);
+    const workId = rem.slice(sep + 1);
+    if (!branchId || !workId) return null;
+    if (flag !== 'm' && flag !== 'o') return null;
+    return {
+      kind: 'set_type',
+      branchId,
+      workId,
+      taskType: flag === 'm' ? 'mandatory' : 'optional',
+    };
+  }
+  if (data.startsWith('c:tw:')) {
+    const rest = data.slice('c:tw:'.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const branchId = rest.slice(0, sep);
+    const workId = rest.slice(sep + 1);
+    return branchId && workId ? { kind: 'pick_type_work', branchId, workId } : null;
+  }
   return null;
+}
+
+export function controlChangeTaskTypeInlineKeyboard(branch: Branch) {
+  const ordered = branch.works.slice().sort(compareWorksByTaskType);
+  const rows = ordered.map((work) => [
+    {
+      text: truncateButtonText(`${taskTypeListMark(work.taskType)} ${work.title}`),
+      callback_data: CONTROL_CB.pickTypeWork(branch.id, work.id),
+    },
+  ]);
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
+}
+
+export function controlSetTaskTypeInlineKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText(BTN.taskTypeMandatory),
+          callback_data: CONTROL_CB.setType(branchId, workId, 'mandatory'),
+        },
+        {
+          text: truncateButtonText(BTN.taskTypeOptional),
+          callback_data: CONTROL_CB.setType(branchId, workId, 'optional'),
+        },
+      ],
+      [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
+    ],
+  };
 }
 
 export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
@@ -128,11 +209,14 @@ export function controlAssignWorksInlineKeyboard(
   selectedIds: string[]
 ) {
   const selected = new Set(selectedIds);
-  const rows = listedWorks.map((work, index) => {
+  const ordered = listedWorks.slice().sort(compareWorksByTaskType);
+  const rows = ordered.map((work, index) => {
     const mark = selected.has(work.id) ? '✅' : '⬜️';
     return [
       {
-        text: truncateButtonText(`${mark} ${index + 1}. ${work.title}`),
+        text: truncateButtonText(
+          `${mark} ${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title}`
+        ),
         callback_data: CONTROL_CB.toggle(branch.id, work.id),
       },
     ];
@@ -266,11 +350,12 @@ export function pointBranchesInlineKeyboard(branches: Branch[]) {
   return { inline_keyboard: rows };
 }
 
-/** Open works for one branch (takeable). */
+/** Open works for one branch (takeable). Mandatory listed first. */
 export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[]) {
-  const rows = works.map((work) => [
+  const ordered = works.slice().sort(compareWorksByTaskType);
+  const rows = ordered.map((work) => [
     {
-      text: truncateButtonText(work.title),
+      text: truncateButtonText(`${taskTypeListMark(work.taskType)} ${work.title}`),
       callback_data: POINT_CB.work(branch.id, work.id),
     },
   ]);
@@ -284,9 +369,12 @@ export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[]) {
 export function pointMyWorksInlineKeyboard(
   rows: Array<{ branch: Branch; work: WorkItem }>
 ) {
-  const keyboard = rows.map(({ branch, work }) => [
+  const ordered = rows.slice().sort((a, b) => compareWorksByTaskType(a.work, b.work));
+  const keyboard = ordered.map(({ branch, work }) => [
     {
-      text: truncateButtonText(`${work.title} [${statusLabel(work.status)}]`),
+      text: truncateButtonText(
+        `${taskTypeListMark(work.taskType)} ${work.title} [${statusLabel(work.status)}]`
+      ),
       callback_data: POINT_CB.work(branch.id, work.id),
     },
   ]);

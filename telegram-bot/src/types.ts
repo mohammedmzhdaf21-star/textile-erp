@@ -31,6 +31,9 @@ export type TelegramMessage = {
   animation?: { file_id: string };
   sticker?: { file_id: string };
   from?: TelegramUser;
+  /** Present when a group is upgraded to a supergroup (old chat id → new). */
+  migrate_to_chat_id?: number;
+  migrate_from_chat_id?: number;
 };
 
 export type TelegramChatMemberUpdated = {

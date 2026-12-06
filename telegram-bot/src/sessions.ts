@@ -8,8 +8,10 @@ export type ControlSession =
   | { kind: 'await_remove_branch_name' }
   | { kind: 'await_work_branch' }
   | { kind: 'await_work_title'; branchName: string }
+  | { kind: 'await_work_type'; branchName: string; title: string }
   | { kind: 'await_remove_work_branch' }
   | { kind: 'await_remove_work_title'; branchName: string }
+  | { kind: 'await_change_type_branch' }
   | { kind: 'await_assign_branch' }
   | { kind: 'assign_pick'; branchId: string; selected: string[] };
 
