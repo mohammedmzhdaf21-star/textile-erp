@@ -570,6 +570,7 @@ export function addWork(
     afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
+    revokedAt: null,
   };
   branch.works.push(work);
   writeStore(store);

@@ -8,6 +8,7 @@ import { StandaloneTelegramBot } from './bot.js';
 import { resolveCameraPublicUrl, startCameraServer } from './cameraServer.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
+import { startPointsScheduler } from './pointsScheduler.js';
 import {
   countStats,
   findWork,
@@ -222,6 +223,7 @@ async function main() {
     botToken: mainToken,
     resolvePublicCameraUrl: () => resolveCameraPublicUrl(loadEnvKey),
   });
+  startPointsScheduler();
 
   const pollers: Array<Promise<void>> = [
     pollBot('main', mainApi, (update) => mainBot.handleUpdate(update)),

@@ -19,6 +19,7 @@ import {
   setWorkTaskType,
   statusLabel,
   taskTypeLabel,
+  type WorkTaskType,
 } from './erakekan.js';
 import {
   BTN,
@@ -28,6 +29,11 @@ import {
   controlChangeTaskTypeInlineKeyboard,
   controlErakekanKeyboard,
   controlHomeKeyboard,
+  controlPointsEmployeesInlineKeyboard,
+  controlPointsKeyboard,
+  controlPointsTasksInlineKeyboard,
+  controlPointsTypeInlineKeyboard,
+  controlPointsValueInlineKeyboard,
   controlRevokeBranchesInlineKeyboard,
   controlRevokeConfirmInlineKeyboard,
   controlRevokeWorksInlineKeyboard,
@@ -36,6 +42,16 @@ import {
   parseControlCallback,
 } from './keyboards.js';
 import { ensureControlOwner } from './owner.js';
+import {
+  clearTaskPointsRule,
+  formatLedgerLines,
+  formatPointsRuleHint,
+  getTaskPointsRule,
+  listEmployeeBalances,
+  listLedgerForUser,
+  parsePointsAmount,
+  setTaskPointsRule,
+} from './points.js';
 import {
   clearControlSession,
   clearPointSession,
@@ -56,9 +72,11 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `3) ${BTN.changeTaskType} — گۆڕینی جۆری ئەرکی هەبوو`,
     `4) ${BTN.assign} — ناردنی چەند ئەرک بۆ پۆینت (بەپێی لق)`,
     `5) ${BTN.revoke} — هەڵوەشاندنەوەی ئەرکی بەهەڵە نێردراو (لە پۆینت لادەچێت)`,
+    `6) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
+    'خاڵ: ئارەزوومەندانە = +خاڵ کاتێک تەواو بێت؛ پێویست = -خاڵ ئەگەر تا کۆتایی ڕۆژ تەواونەکرێت.',
   ].join('\n');
 }
 
@@ -213,6 +231,81 @@ export class ControlTelegramBot {
 
     if (text === BTN.revoke || text === '/revoke') {
       await this.startRevokeFlow(chatId, userId);
+      return;
+    }
+
+    if (text === BTN.points || text === '/points') {
+      clearControlSession(userId);
+      await this.api.sendMessage(
+        chatId,
+        [
+          'حسابی خاڵەکان',
+          `• ${BTN.pointsSet} — پێویست یان ئارەزوومەندانە هەڵبژێرە، ئەرک هەڵبژێرە، ژمارە بنووسە`,
+          `• ${BTN.pointsEmployees} — کۆی خاڵ و جووڵەکانی هەر کارمەند`,
+          '',
+          'ئارەزوومەندانە: +خاڵ کاتێک ئەرک تەواو بێت.',
+          'پێویست: -خاڵ ئەگەر تا ٢٣:٠٠ (کاتی بەغدا) تەواونەکرێت.',
+        ].join('\n'),
+        { reply_markup: controlPointsKeyboard() }
+      );
+      return;
+    }
+
+    if (text === BTN.pointsSet) {
+      clearControlSession(userId);
+      await this.api.sendMessage(chatId, 'جۆری ئەرک هەڵبژێرە بۆ دانانی خاڵ:', {
+        reply_markup: controlPointsTypeInlineKeyboard(),
+      });
+      return;
+    }
+
+    if (text === BTN.pointsEmployees) {
+      clearControlSession(userId);
+      await this.showPointsEmployees(chatId);
+      return;
+    }
+
+    if (session.kind === 'await_points_value') {
+      if (text === BTN.pointsClear || text === '0' || text === '٠') {
+        clearTaskPointsRule(session.branchId, session.workId);
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, 'خاڵی ئەرک سڕایەوە.', {
+          reply_markup: controlPointsKeyboard(),
+        });
+        return;
+      }
+      const amount = parsePointsAmount(text);
+      if (amount == null || amount < 1) {
+        await this.api.sendMessage(
+          chatId,
+          'ژمارەیەکی دروست بنووسە (١–٩٩٩٩٩)، یان ٠ بۆ سڕینەوە.',
+          { reply_markup: controlPointsKeyboard() }
+        );
+        return;
+      }
+      try {
+        const rule = setTaskPointsRule(session.branchId, session.workId, amount, userId);
+        const found = findBranch(session.branchId);
+        const work = found?.works.find((entry) => entry.id === session.workId);
+        clearControlSession(userId);
+        await this.api.sendMessage(
+          chatId,
+          [
+            '✅ خاڵ پاشەکەوت کرا',
+            work ? `ئەرک: ${work.title}` : '',
+            found ? `لق: ${found.name}` : '',
+            work ? formatPointsRuleHint(work.taskType, rule.points) : `خاڵ: ${rule.points}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          { reply_markup: controlPointsKeyboard() }
+        );
+      } catch (error: any) {
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, error.message || 'دانانی خاڵ سەرنەکەوت', {
+          reply_markup: controlPointsKeyboard(),
+        });
+      }
       return;
     }
 
@@ -544,6 +637,77 @@ export class ControlTelegramBot {
     );
   }
 
+  private async showPointsEmployees(chatId: number, messageId?: number) {
+    const rows = listEmployeeBalances();
+    if (rows.length === 0) {
+      const text = 'هیچ کارمەندێک تۆمار نەکراوە — سەرەتا لە بۆتی پۆینت /start بکەن.';
+      if (messageId != null) await this.api.editMessageText(chatId, messageId, text);
+      else await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+      return;
+    }
+    const text = [
+      'خاڵی کارمەندان — یەکێک هەڵبژێرە بۆ بینینی جووڵەکان:',
+      ...rows.slice(0, 30).map((row, i) => `${i + 1}) ${row.name}: ${row.balance}`),
+    ].join('\n');
+    const markup = controlPointsEmployeesInlineKeyboard(rows.slice(0, 30));
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    } else {
+      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async openPointsTaskPicker(
+    chatId: number,
+    userId: number,
+    taskType: WorkTaskType,
+    messageId?: number
+  ) {
+    const rows: Array<{
+      branch: ReturnType<typeof listBranches>[number];
+      work: ReturnType<typeof listBranches>[number]['works'][number];
+      points: number | null;
+    }> = [];
+    for (const branch of listBranches()) {
+      for (const work of branch.works) {
+        if (work.status === 'revoked') continue;
+        if (work.taskType !== taskType) continue;
+        const rule = getTaskPointsRule(branch.id, work.id);
+        rows.push({ branch, work, points: rule?.points ?? null });
+      }
+    }
+    if (rows.length === 0) {
+      clearControlSession(userId);
+      const label = taskTypeLabel(taskType);
+      const text = `هیچ ئەرکی "${label}" نییە بۆ دانانی خاڵ.`;
+      if (messageId != null) await this.api.editMessageText(chatId, messageId, text);
+      else await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+      return;
+    }
+    clearControlSession(userId);
+    const text = [
+      `دانانی خاڵ — ${taskTypeLabel(taskType)}`,
+      taskType === 'optional'
+        ? 'ئەم ژمارەیە +خاڵ دەدات کاتێک ئەرک تەواو بێت.'
+        : 'ئەم ژمارەیە -خاڵ دەکات ئەگەر تا ٢٣:٠٠ تەواونەکرێت.',
+      'ئەرکێک هەڵبژێرە (ژمارەی ئێستا لە دوگمەدا دەردەکەوێت ئەگەر هەبێت):',
+    ].join('\n');
+    const markup = controlPointsTasksInlineKeyboard(rows.slice(0, 40));
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    } else {
+      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
   private async startRevokeFlow(chatId: number, userId: number, messageId?: number) {
     const revocable = listRevocableWorks();
     if (revocable.length === 0) {
@@ -855,6 +1019,80 @@ export class ControlTelegramBot {
           reply_markup: controlErakekanKeyboard(),
         });
       }
+      return;
+    }
+
+    if (parsed.kind === 'points_type') {
+      await answer();
+      await this.openPointsTaskPicker(chatId, user.id, parsed.taskType, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'points_pick') {
+      await answer();
+      const branch = findBranch(parsed.branchId);
+      const work = branch?.works.find((entry) => entry.id === parsed.workId);
+      if (!branch || !work) {
+        await this.api.sendMessage(chatId, 'ئەرک نەدۆزرایەوە.', {
+          reply_markup: controlPointsKeyboard(),
+        });
+        return;
+      }
+      const current = getTaskPointsRule(branch.id, work.id);
+      setControlSession(user.id, {
+        kind: 'await_points_value',
+        branchId: branch.id,
+        workId: work.id,
+      });
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'دانانی / گۆڕینی خاڵ',
+          `لق: ${branch.name}`,
+          `ئەرک: ${work.title}`,
+          `جۆر: ${taskTypeLabel(work.taskType)}`,
+          current
+            ? `ئێستا: ${formatPointsRuleHint(work.taskType, current.points)}`
+            : 'ئێستا: خاڵ دانەنراوە',
+          '',
+          'ژمارەی خاڵ بنووسە (١–٩٩٩٩٩)، یان ٠ / «سڕینەوەی خاڵ» بۆ لابردن.',
+        ].join('\n'),
+        { reply_markup: controlPointsValueInlineKeyboard(branch.id, work.id) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'points_clear') {
+      await answer('سڕایەوە');
+      clearTaskPointsRule(parsed.branchId, parsed.workId);
+      clearControlSession(user.id);
+      await this.api.editMessageText(chatId, messageId, 'خاڵی ئەرک سڕایەوە.');
+      await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
+        reply_markup: controlPointsKeyboard(),
+      });
+      return;
+    }
+
+    if (parsed.kind === 'points_employee') {
+      await answer();
+      const rows = listEmployeeBalances();
+      const row = rows.find((entry) => entry.userId === parsed.userId);
+      const ledger = listLedgerForUser(parsed.userId, 12);
+      const text = [
+        `خاڵی کارمەند: ${row?.name || parsed.userId}`,
+        row?.username ? `@${row.username}` : '',
+        `کۆ: ${row?.balance ?? 0}`,
+        '',
+        'دوایین جووڵەکان:',
+        formatLedgerLines(ledger),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      await this.api.editMessageText(chatId, messageId, text);
+      await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
+        reply_markup: controlPointsKeyboard(),
+      });
       return;
     }
 

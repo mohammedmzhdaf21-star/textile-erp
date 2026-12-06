@@ -23,6 +23,11 @@ export const BTN = {
   addWork: 'زیادکردنی ئەرک',
   assign: 'ناردن بۆ پۆینت',
   revoke: 'هەڵوەشاندنەوەی ناردن',
+  points: 'حسابی خاڵەکان',
+  pointsSet: 'دانانی خاڵی ئەرک',
+  pointsEmployees: 'خاڵی کارمەندان',
+  pointsClear: 'سڕینەوەی خاڵ (٠)',
+  myPoints: 'خاڵەکانم',
   list: 'لیستی ئەرکەکان',
   removeWork: 'سڕینەوەی ئەرک',
   changeTaskType: 'گۆڕینی جۆری ئەرک',
@@ -50,8 +55,16 @@ export function controlHomeKeyboard() {
   return {
     keyboard: [
       [BTN.branches, BTN.erakekan],
+      [BTN.points],
       [BTN.help],
     ],
+    resize_keyboard: true,
+  };
+}
+
+export function controlPointsKeyboard() {
+  return {
+    keyboard: [[BTN.pointsSet], [BTN.pointsEmployees], [BTN.back]],
     resize_keyboard: true,
   };
 }
@@ -100,6 +113,10 @@ export const CONTROL_CB = {
   revokeBranch: (branchId: string) => `c:rbr:${branchId}`,
   revokePick: (branchId: string, workId: string) => `c:rw:${branchId}:${workId}`,
   revokeConfirm: (branchId: string, workId: string) => `c:rok:${branchId}:${workId}`,
+  pointsType: (taskType: WorkTaskType) => `c:pt:${taskType === 'mandatory' ? 'm' : 'o'}`,
+  pointsPick: (branchId: string, workId: string) => `c:pp:${branchId}:${workId}`,
+  pointsClear: (branchId: string, workId: string) => `c:pc:${branchId}:${workId}`,
+  pointsEmployee: (userId: number) => `c:pe:${userId}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -123,10 +140,28 @@ export function parseControlCallback(data: string):
   | { kind: 'revoke_branch'; branchId: string }
   | { kind: 'revoke_pick'; branchId: string; workId: string }
   | { kind: 'revoke_confirm'; branchId: string; workId: string }
+  | { kind: 'points_type'; taskType: WorkTaskType }
+  | { kind: 'points_pick'; branchId: string; workId: string }
+  | { kind: 'points_clear'; branchId: string; workId: string }
+  | { kind: 'points_employee'; userId: number }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
+  if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
+  if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
+  if (data.startsWith('c:pe:')) {
+    const userId = Number(data.slice('c:pe:'.length));
+    return Number.isFinite(userId) ? { kind: 'points_employee', userId } : null;
+  }
+  if (data.startsWith('c:pp:')) {
+    const pair = parseBranchWork(data.slice('c:pp:'.length));
+    return pair ? { kind: 'points_pick', ...pair } : null;
+  }
+  if (data.startsWith('c:pc:')) {
+    const pair = parseBranchWork(data.slice('c:pc:'.length));
+    return pair ? { kind: 'points_clear', ...pair } : null;
+  }
   if (data.startsWith('c:abr:')) {
     const branchId = data.slice('c:abr:'.length);
     return branchId ? { kind: 'assign_branch', branchId } : null;
@@ -267,6 +302,70 @@ export function controlRevokeConfirmInlineKeyboard(branchId: string, workId: str
   };
 }
 
+export function controlPointsTypeInlineKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText(BTN.taskTypeMandatory),
+          callback_data: CONTROL_CB.pointsType('mandatory'),
+        },
+        {
+          text: truncateButtonText(BTN.taskTypeOptional),
+          callback_data: CONTROL_CB.pointsType('optional'),
+        },
+      ],
+      [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlPointsTasksInlineKeyboard(
+  rows: Array<{ branch: Branch; work: WorkItem; points: number | null }>
+) {
+  const keyboard = rows.map(({ branch, work, points }) => [
+    {
+      text: truncateButtonText(
+        `${taskTypeListMark(work.taskType)} ${work.title} [${branch.name}]${
+          points != null ? ` · ${points}` : ''
+        }`
+      ),
+      callback_data: CONTROL_CB.pointsPick(branch.id, work.id),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlPointsValueInlineKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText(BTN.pointsClear),
+          callback_data: CONTROL_CB.pointsClear(branchId, workId),
+        },
+      ],
+      [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlPointsEmployeesInlineKeyboard(
+  rows: Array<{ userId: number; name: string; username: string | null; balance: number }>
+) {
+  const keyboard = rows.map((row) => [
+    {
+      text: truncateButtonText(
+        `${row.name}${row.username ? ` @${row.username}` : ''} · ${row.balance}`
+      ),
+      callback_data: CONTROL_CB.pointsEmployee(row.userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
 /** One inline button per task for multi-select assign. */
 export function controlAssignWorksInlineKeyboard(
   branch: Branch,
@@ -307,7 +406,8 @@ export function pointHomeKeyboard() {
     keyboard: [
       [BTN.attendance],
       [BTN.erakekan, BTN.myTasks],
-      [BTN.branches, BTN.help],
+      [BTN.myPoints, BTN.branches],
+      [BTN.help],
     ],
     resize_keyboard: true,
   };

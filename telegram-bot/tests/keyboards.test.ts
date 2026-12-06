@@ -122,6 +122,31 @@ describe('point bot inline keyboards', () => {
     });
   });
 
+  it('parses control points callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsType('mandatory')), {
+      kind: 'points_type',
+      taskType: 'mandatory',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsType('optional')), {
+      kind: 'points_type',
+      taskType: 'optional',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsPick('b1', 'w2')), {
+      kind: 'points_pick',
+      branchId: 'b1',
+      workId: 'w2',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsClear('b1', 'w2')), {
+      kind: 'points_clear',
+      branchId: 'b1',
+      workId: 'w2',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsEmployee(42)), {
+      kind: 'points_employee',
+      userId: 42,
+    });
+  });
+
   it('builds branch and work inline buttons instead of a text list', () => {
     const works = [
       openWork('w1', 'Work A', 'optional'),

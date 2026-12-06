@@ -59,6 +59,12 @@ import {
 } from './link.js';
 import { isControlOwner } from './owner.js';
 import {
+  awardOptionalCompletion,
+  formatBalanceLine,
+  formatLedgerLines,
+  listLedgerForUser,
+} from './points.js';
+import {
   clearPointSession,
   getPointSession,
   setPointSession,
@@ -468,12 +474,29 @@ export class StandaloneTelegramBot {
         }
         const result = confirmAfterPhotos(parsed.branchId, parsed.workId, user.id);
         clearPointSession(user.id);
+        let pointsLine = '';
+        try {
+          const awarded = awardOptionalCompletion({
+            branchId: result.branch.id,
+            workId: result.work.id,
+            userId: user.id,
+            work: result.work,
+          });
+          if (awarded) {
+            pointsLine = `\n+${awarded.delta} خاڵ (کۆ: ${awarded.balanceAfter})`;
+          }
+        } catch (error) {
+          console.error('[points] optional award failed', error);
+        }
         const text = [
           `🏁 ئەرک تەواوکرا: ${result.work.title}`,
           `وێنەی پێش: ${result.work.beforePhotos.length}`,
           `وێنەی دوای: ${result.work.afterPhotos.length}`,
           `لق: ${result.branch.name}`,
-        ].join('\n');
+          pointsLine.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n');
         await this.api.editCallbackMessage(chatId, messageId, text, {
           reply_markup: pointCompletedKeyboard(result.branch.id),
           sourceMessage: query.message,
@@ -483,9 +506,11 @@ export class StandaloneTelegramBot {
         } catch (error: any) {
           console.error('[point] group album notify crashed:', error?.message || error);
         }
-        await this.api.sendMessage(chatId, 'ئەرک تەواوکرا.', {
-          reply_markup: pointHomeKeyboard(),
-        });
+        await this.api.sendMessage(
+          chatId,
+          pointsLine ? `ئەرک تەواوکرا.${pointsLine}` : 'ئەرک تەواوکرا.',
+          { reply_markup: pointHomeKeyboard() }
+        );
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'تەواوکردن سەرنەکەوت', {
           reply_markup: pointHomeKeyboard(),
@@ -896,6 +921,16 @@ export class StandaloneTelegramBot {
 
     if (text === BTN.erakekan || parsed?.command === 'erakekan' || parsed?.command === 'tasks') {
       await this.openErakekan(chatId, parsed?.payload || undefined, userId);
+      return;
+    }
+
+    if (text === BTN.myPoints || parsed?.command === 'points' || parsed?.command === 'خاڵ') {
+      const ledger = listLedgerForUser(user.id, 8);
+      await this.api.sendMessage(
+        chatId,
+        [formatBalanceLine(user.id), '', 'دوایین جووڵەکان:', formatLedgerLines(ledger)].join('\n'),
+        { reply_markup: pointHomeKeyboard() }
+      );
       return;
     }
 
