@@ -3,9 +3,26 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
-import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
+import {
+  TASK_PHOTO_MAX,
+  TASK_PHOTO_MIN,
+  canConfirmAfterPhotos,
+  canConfirmBeforePhotos,
+  ensurePhotosDir,
+  photoProgressLabel,
+  setAfterPhoto,
+  setBeforePhoto,
+} from './erakekan.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
-import { clearPointSession } from './sessions.js';
+import {
+  pointAfterCameraKeyboard,
+  pointAfterProgressKeyboard,
+  pointBeforeCameraKeyboard,
+  pointBeforeProgressKeyboard,
+  pointCompletedKeyboard,
+  pointHomeKeyboard,
+} from './keyboards.js';
+import { clearPointSession, setPointSession } from './sessions.js';
 import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,6 +37,8 @@ type UploadBody = {
   imageBase64?: string;
   initData?: string;
   camToken?: string;
+  /** Stable per-capture id so retries replace the same photo slot. */
+  clientUploadId?: string;
 };
 
 function normalizePhotoKind(value: unknown): PhotoKind | null {
@@ -203,73 +222,140 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           return;
         }
 
+        const clientUploadId =
+          typeof body.clientUploadId === 'string' && body.clientUploadId.trim()
+            ? body.clientUploadId.trim().slice(0, 80)
+            : null;
         const dir = ensurePhotosDir();
-        const localPath = path.join(dir, `${body.workId}-${kind}.jpg`);
+        const stamp = Date.now();
+        const slotHint = clientUploadId ? clientUploadId.replace(/[^\w.-]/g, '').slice(0, 24) : String(stamp);
+        const localPath = path.join(dir, `${body.workId}-${kind}-${slotHint}.jpg`);
         fs.writeFileSync(localPath, buffer);
 
         const saved = {
-          fileId: `camera:${body.workId}:${kind}:${Date.now()}`,
+          fileId: `camera:${body.workId}:${kind}:${clientUploadId || stamp}`,
           localPath,
           uploadedAt: new Date().toISOString(),
+          ...(clientUploadId ? { clientUploadId } : {}),
         };
 
         const result =
           kind === 'before'
             ? setBeforePhoto(body.branchId, body.workId, auth.userId, saved)
             : setAfterPhoto(body.branchId, body.workId, auth.userId, saved);
-        clearPointSession(auth.userId);
 
-        const replyMarkup =
+        const count =
+          kind === 'before' ? result.work.beforePhotos.length : result.work.afterPhotos.length;
+        const completed = result.work.status === 'completed';
+        const canConfirm =
           kind === 'before'
-            ? {
-                inline_keyboard: [
-                  [
-                    {
-                      text: '✔️ تەواوبوونی ئەرک',
-                      callback_data: `p:d:${result.branch.id}:${result.work.id}`,
-                    },
-                  ],
-                ],
-              }
-            : {
-                keyboard: [[{ text: 'ئەرکەکانی من' }, { text: 'گەڕانەوە' }]],
-                resize_keyboard: true,
-              };
+            ? canConfirmBeforePhotos(result.work)
+            : canConfirmAfterPhotos(result.work);
+        const needMore = count < TASK_PHOTO_MAX && !completed;
+        const progress = photoProgressLabel(count);
+
+        if (kind === 'before') {
+          setPointSession(auth.userId, {
+            kind: 'await_before',
+            branchId: result.branch.id,
+            workId: result.work.id,
+          });
+        } else if (!completed) {
+          setPointSession(auth.userId, {
+            kind: 'await_after',
+            branchId: result.branch.id,
+            workId: result.work.id,
+          });
+        } else {
+          clearPointSession(auth.userId);
+        }
+
+        const cameraUrl = buildCameraUrl(
+          options.publicBaseUrl,
+          result.branch.id,
+          result.work.id,
+          kind,
+          { userId: auth.userId, botToken: options.botToken }
+        );
+
+        const inlineMarkup =
+          kind === 'before'
+            ? pointBeforeProgressKeyboard(result.work, result.branch.id)
+            : completed
+              ? pointCompletedKeyboard(result.branch.id)
+              : pointAfterProgressKeyboard(result.work, result.branch.id);
+
+        const replyKeyboard =
+          kind === 'before'
+            ? needMore
+              ? pointBeforeCameraKeyboard(cameraUrl)
+              : pointHomeKeyboard()
+            : completed
+              ? pointHomeKeyboard()
+              : pointAfterCameraKeyboard(cameraUrl);
 
         const caption =
           kind === 'before'
             ? [
-                '✅ وێنەی پێش — ئەرک قبوڵکرا',
+                `✅ وێنەی پێش #${count}`,
+                `پێشڕەوی: ${progress}`,
                 `ئەرک: ${result.work.title}`,
                 '',
-                'کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بۆ داخستنی ئەرک.',
+                count < TASK_PHOTO_MIN
+                  ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش «تەواوبوونی ئەرک».`
+                  : count < TASK_PHOTO_MAX
+                    ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوبوونی ئەرک» دابگرە.'
+                    : 'گەیشتیتە زۆرترین — «تەواوبوونی ئەرک» دابگرە.',
               ].join('\n')
-            : [
-                '🏁 وێنەی دوای — ئەرک تەواوکرا / داخرا',
-                `ئەرک: ${result.work.title}`,
-                `لق: ${result.branch.name}`,
-              ].join('\n');
+            : completed
+              ? [
+                  `🏁 وێنەی دوای #${count} — ئەرک تەواوکرا / داخرا`,
+                  `پێشڕەوی: ${progress}`,
+                  `ئەرک: ${result.work.title}`,
+                  `لق: ${result.branch.name}`,
+                ].join('\n')
+              : [
+                  `✅ وێنەی دوای #${count}`,
+                  `پێشڕەوی: ${progress}`,
+                  `ئەرک: ${result.work.title}`,
+                  '',
+                  count < TASK_PHOTO_MIN
+                    ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش تەواوکردن.`
+                    : 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوکردن / داخستن» دابگرە.',
+                ].join('\n');
 
         // Must deliver the image into Telegram chat — this is what the user views.
         let delivered = false;
         let deliverError: string | null = null;
         try {
           await options.api.sendPhoto(auth.userId, buffer, {
-            filename: `${result.work.id}-${kind}.jpg`,
+            filename: `${result.work.id}-${kind}-${count}.jpg`,
             caption,
-            reply_markup: replyMarkup,
+            reply_markup: inlineMarkup,
           });
+          // Keep camera reply keyboard available while more photos are needed.
+          await options.api.sendMessage(
+            auth.userId,
+            needMore
+              ? `کامێرا بۆ وێنەی ${kind === 'before' ? 'پێش' : 'دوای'}ی تر (${progress})`
+              : completed
+                ? 'ئەرک تەواوکرا.'
+                : kind === 'before'
+                  ? 'ئێستا دەتوانیت «تەواوبوونی ئەرک» دابگرە.'
+                  : 'ئێستا دەتوانیت «تەواوکردن / داخستن» دابگرە.',
+            { reply_markup: replyKeyboard }
+          );
           delivered = true;
         } catch (error: any) {
           deliverError = error?.message || 'sendPhoto failed';
           console.error('[camera] sendPhoto failed:', deliverError);
-          // Retry once without reply markup (some clients reject markup edge-cases).
           try {
             await options.api.sendPhoto(auth.userId, buffer, {
-              filename: `${result.work.id}-${kind}.jpg`,
+              filename: `${result.work.id}-${kind}-${count}.jpg`,
               caption,
             });
-            await options.api.sendMessage(auth.userId, caption, { reply_markup: replyMarkup });
+            await options.api.sendMessage(auth.userId, caption, { reply_markup: inlineMarkup });
+            await options.api.sendMessage(auth.userId, 'بەردەوامبە:', { reply_markup: replyKeyboard });
             delivered = true;
             deliverError = null;
           } catch (retryError: any) {
@@ -286,12 +372,13 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
               (deliverError || ''),
             workId: result.work.id,
             kind,
+            count,
           });
           return;
         }
 
         // After-photo completion → optional linked-group album (never fails the upload).
-        if (kind === 'after') {
+        if (kind === 'after' && completed) {
           try {
             await postCompletionAlbumToLinkedGroup(options.api, result.branch, result.work);
           } catch (error: any) {
@@ -299,7 +386,19 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           }
         }
 
-        sendJson(res, 200, { ok: true, workId: result.work.id, kind, delivered: true });
+        sendJson(res, 200, {
+          ok: true,
+          workId: result.work.id,
+          kind,
+          delivered: true,
+          count,
+          min: TASK_PHOTO_MIN,
+          max: TASK_PHOTO_MAX,
+          progress,
+          needMore,
+          canConfirm,
+          completed,
+        });
       } catch (error: any) {
         console.error('[camera] upload failed:', error?.message || error);
         sendJson(res, 400, { ok: false, error: error?.message || 'upload failed' });

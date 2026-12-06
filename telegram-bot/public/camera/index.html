@@ -118,16 +118,16 @@
       const labels =
         kind === 'after'
           ? {
-              title: 'وێنەی دوای (تەنها کامێرا)',
-              subtitle: '١) وێنەی دوای بگرە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
-              success: '✅ وێنەی دوای نێردرا بۆ چات. ئێستا لە چات بیبینە.',
+              title: 'وێنەی دوای (٣–٥ دانە)',
+              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوکردن.',
+              success: '✅ وێنەی دوای نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوکردن دابگرە.',
               mainCapture: '📷 گرتنی وێنەی دوای',
               mainSend: '📤 ناردن بۆ چات',
             }
           : {
-              title: 'وێنەی پێش (تەنها کامێرا)',
-              subtitle: '١) وێنەی پێش بگرە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
-              success: '✅ وێنەی پێش نێردرا بۆ چات. ئێستا لە چات بیبینە.',
+              title: 'وێنەی پێش (٣–٥ دانە)',
+              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوبوون.',
+              success: '✅ وێنەی پێش نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوبوون دابگرە.',
               mainCapture: '📷 گرتنی وێنەی پێش',
               mainSend: '📤 ناردن بۆ چات',
             };
@@ -146,8 +146,18 @@
 
       let stream = null;
       let imageBase64 = null;
+      let clientUploadId = null;
       let busy = false;
       let phase = 'live'; // live | preview
+
+      function newUploadId() {
+        return (
+          'u_' +
+          Date.now().toString(36) +
+          '_' +
+          Math.random().toString(36).slice(2, 10)
+        );
+      }
 
       function showStatus(text, ok) {
         statusEl.hidden = !text;
@@ -299,6 +309,7 @@
         try {
           const shot = captureJpegBase64();
           imageBase64 = shot.base64;
+          clientUploadId = newUploadId();
           showPreview(shot.dataUrl);
           stopCamera();
           showStatus('وێنەکە ئامادەیە — «ناردن بۆ چات» دابگرە.', true);
@@ -363,6 +374,7 @@
               imageBase64: imageBase64,
               camToken: camToken,
               initData: initData,
+              clientUploadId: clientUploadId,
             }),
             signal: controller.signal,
           });
@@ -378,7 +390,13 @@
             throw new Error(data.error || 'ناردن بۆ چات سەرنەکەوت (HTTP ' + res.status + ')');
           }
 
-          showStatus(labels.success, true);
+          const progress =
+            data.progress ||
+            (typeof data.count === 'number' ? data.count + '/3 کەمترین' : '');
+          const okMsg = progress
+            ? labels.success + '\n' + progress
+            : labels.success;
+          showStatus(okMsg, true);
           if (tg) {
             try {
               tg.HapticFeedback &&
@@ -386,11 +404,31 @@
                 tg.HapticFeedback.notificationOccurred('success');
             } catch (_) {}
             try {
-              tg.showAlert && tg.showAlert(labels.success);
+              tg.showAlert && tg.showAlert(okMsg);
             } catch (_) {}
+          }
+
+          if (data.needMore) {
+            // Stay in Mini App so the user can capture the next photo (up to max 5).
+            imageBase64 = null;
+            clientUploadId = null;
+            phase = 'live';
+            preview.style.display = 'none';
+            video.style.display = 'block';
+            sendBtn.style.display = 'none';
+            retakeBtn.style.display = 'none';
+            captureBtn.style.display = 'block';
+            captureBtn.disabled = false;
+            sendBtn.disabled = false;
+            await startCamera();
+            showStatus(
+              (progress ? progress + '\n' : '') + 'وێنەی تر بگرە، یان لە چات بەردەوام بە.',
+              true
+            );
+          } else {
             setTimeout(function () {
               try {
-                tg.close();
+                tg && tg.close && tg.close();
               } catch (_) {}
             }, 1200);
           }

@@ -35,9 +35,9 @@ describe('linked group completion album', () => {
         assignedAt: null,
         takenBy: { userId: 1, username: 'worker', name: 'Ali' },
         takenAt: null,
-        beforePhoto: null,
+        beforePhotos: [],
         doneCheckedAt: null,
-        afterPhoto: null,
+        afterPhotos: [],
         completedAt: null,
         groupAlbumPostedAt: null,
       },
@@ -65,23 +65,32 @@ describe('linked group completion album', () => {
         username: 'emp',
         name: 'Emp',
       });
-      const beforePath = '/tmp/group-before-test.jpg';
-      const afterPath = '/tmp/group-after-test.jpg';
-      fs.writeFileSync(beforePath, Buffer.alloc(1200, 1));
-      fs.writeFileSync(afterPath, Buffer.alloc(1200, 2));
-      erakekan.setBeforePhoto('G', created.work.id, 5, {
-        fileId: 'b',
-        localPath: beforePath,
-        uploadedAt: new Date().toISOString(),
-      });
+      for (let i = 0; i < 3; i += 1) {
+        const beforePath = `/tmp/group-before-test-${i}.jpg`;
+        fs.writeFileSync(beforePath, Buffer.alloc(1200, 1));
+        erakekan.setBeforePhoto('G', created.work.id, 5, {
+          fileId: `b${i}`,
+          localPath: beforePath,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `gb-${i}`,
+        });
+      }
       erakekan.checkWorkDone('G', created.work.id, 5);
-      erakekan.setAfterPhoto('G', created.work.id, 5, {
-        fileId: 'a',
-        localPath: afterPath,
-        uploadedAt: new Date().toISOString(),
-      });
+      for (let i = 0; i < 3; i += 1) {
+        const afterPath = `/tmp/group-after-test-${i}.jpg`;
+        fs.writeFileSync(afterPath, Buffer.alloc(1200, 2));
+        erakekan.setAfterPhoto('G', created.work.id, 5, {
+          fileId: `a${i}`,
+          localPath: afterPath,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `ga-${i}`,
+        });
+      }
+      erakekan.confirmAfterPhotos('G', created.work.id, 5);
 
       const completed = erakekan.findWork('G', created.work.id)!;
+      assert.equal(completed.work.beforePhotos.length, 3);
+      assert.equal(completed.work.afterPhotos.length, 3);
       assert.equal(erakekan.needsGroupAlbumPost(completed.work), true);
 
       const first = erakekan.markGroupAlbumPosted('G', created.work.id);
@@ -98,6 +107,10 @@ describe('linked group completion album', () => {
           sendCount += 1;
           return [];
         },
+        async sendPhoto() {
+          sendCount += 1;
+          return {};
+        },
       };
 
       const skipped = await postCompletionAlbumToLinkedGroup(
@@ -107,6 +120,84 @@ describe('linked group completion album', () => {
       );
       assert.equal(skipped, 'skipped');
       assert.equal(sendCount, 0);
+    });
+  });
+
+  it('posts before and after albums separately with captions', async () => {
+    await withCleanStore(async (erakekan) => {
+      erakekan.addBranch('A');
+      const created = erakekan.addWork('A', 'ئەلبوم');
+      erakekan.assignWorksToPoint('A', [created.work.id]);
+      erakekan.takeWork('A', created.work.id, {
+        userId: 3,
+        username: null,
+        name: 'Ali',
+      });
+      for (let i = 0; i < 3; i += 1) {
+        const p = `/tmp/album-b-${i}.jpg`;
+        fs.writeFileSync(p, Buffer.alloc(1200, 5));
+        erakekan.setBeforePhoto('A', created.work.id, 3, {
+          fileId: `b${i}`,
+          localPath: p,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `ab-${i}`,
+        });
+      }
+      erakekan.checkWorkDone('A', created.work.id, 3);
+      for (let i = 0; i < 4; i += 1) {
+        const p = `/tmp/album-a-${i}.jpg`;
+        fs.writeFileSync(p, Buffer.alloc(1200, 6));
+        erakekan.setAfterPhoto('A', created.work.id, 3, {
+          fileId: `a${i}`,
+          localPath: p,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `aa-${i}`,
+        });
+      }
+      erakekan.confirmAfterPhotos('A', created.work.id, 3);
+      const completed = erakekan.findWork('A', created.work.id)!;
+
+      const storeMod = await import('../src/store.js');
+      const prev = storeMod.readLinkedGroup();
+      storeMod.writeLinkedGroup({
+        chatId: '-100999',
+        title: 'Report',
+        type: 'supergroup',
+        linkedAt: new Date().toISOString(),
+      });
+      const calls: Array<{ kind: string; count: number; caption?: string }> = [];
+      try {
+        const fakeApi = {
+          async sendMediaGroup(_chatId: string, photos: Array<{ caption?: string }>) {
+            calls.push({
+              kind: 'album',
+              count: photos.length,
+              caption: photos[0]?.caption,
+            });
+            return [];
+          },
+          async sendPhoto() {
+            calls.push({ kind: 'photo', count: 1 });
+            return {};
+          },
+        };
+        const result = await postCompletionAlbumToLinkedGroup(
+          fakeApi as any,
+          completed.branch,
+          completed.work
+        );
+        assert.equal(result, 'posted');
+        assert.equal(calls.length, 2);
+        assert.equal(calls[0]!.count, 3);
+        assert.equal(calls[1]!.count, 4);
+        assert.match(String(calls[0]!.caption), /وێنەی پێش/);
+        assert.match(String(calls[1]!.caption), /وێنەی دوای/);
+        assert.match(String(calls[0]!.caption), /ئەلبوم/);
+        assert.ok(erakekan.findWork('A', created.work.id)?.work.groupAlbumPostedAt);
+      } finally {
+        if (prev) storeMod.writeLinkedGroup(prev);
+        else storeMod.clearLinkedGroup();
+      }
     });
   });
 
@@ -120,21 +211,28 @@ describe('linked group completion album', () => {
         username: null,
         name: 'N',
       });
-      const beforePath = '/tmp/group-fail-before.jpg';
-      const afterPath = '/tmp/group-fail-after.jpg';
-      fs.writeFileSync(beforePath, Buffer.alloc(1200, 3));
-      fs.writeFileSync(afterPath, Buffer.alloc(1200, 4));
-      erakekan.setBeforePhoto('F', created.work.id, 9, {
-        fileId: 'b',
-        localPath: beforePath,
-        uploadedAt: new Date().toISOString(),
-      });
+      for (let i = 0; i < 3; i += 1) {
+        const beforePath = `/tmp/group-fail-before-${i}.jpg`;
+        fs.writeFileSync(beforePath, Buffer.alloc(1200, 3));
+        erakekan.setBeforePhoto('F', created.work.id, 9, {
+          fileId: `b${i}`,
+          localPath: beforePath,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `fb-${i}`,
+        });
+      }
       erakekan.checkWorkDone('F', created.work.id, 9);
-      const after = erakekan.setAfterPhoto('F', created.work.id, 9, {
-        fileId: 'a',
-        localPath: afterPath,
-        uploadedAt: new Date().toISOString(),
-      });
+      for (let i = 0; i < 3; i += 1) {
+        const afterPath = `/tmp/group-fail-after-${i}.jpg`;
+        fs.writeFileSync(afterPath, Buffer.alloc(1200, 4));
+        erakekan.setAfterPhoto('F', created.work.id, 9, {
+          fileId: `a${i}`,
+          localPath: afterPath,
+          uploadedAt: new Date().toISOString(),
+          clientUploadId: `fa-${i}`,
+        });
+      }
+      const after = erakekan.confirmAfterPhotos('F', created.work.id, 9);
 
       // Force a linked group via temporary store rewrite through module path
       const storeMod = await import('../src/store.js');
@@ -148,6 +246,9 @@ describe('linked group completion album', () => {
       try {
         const fakeApi = {
           async sendMediaGroup() {
+            throw new Error('network down');
+          },
+          async sendPhoto() {
             throw new Error('network down');
           },
         };

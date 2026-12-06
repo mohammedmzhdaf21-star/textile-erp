@@ -1,25 +1,32 @@
 import { TelegramApi } from './api.js';
 import {
+  TASK_PHOTO_MAX,
+  TASK_PHOTO_MIN,
+  activeTaskBlockMessage,
+  canConfirmBeforePhotos,
   checkWorkDone,
+  confirmAfterPhotos,
   findBranch,
   findWork,
-  listBranches,
-  activeTaskBlockMessage,
   getUserActiveWork,
+  listBranches,
   listOpenWorks,
   listUserActiveWorks,
+  photoProgressLabel,
   statusLabel,
   takeWork,
 } from './erakekan.js';
 import { buildCameraUrl } from './cameraServer.js';
+import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import {
   BTN,
   parsePointCallback,
   pointAfterCameraKeyboard,
+  pointAfterProgressKeyboard,
   pointAwaitAfterKeyboard,
   pointBeforeCameraKeyboard,
+  pointBeforeProgressKeyboard,
   pointBranchesInlineKeyboard,
-  pointCheckDoneKeyboard,
   pointCompletedKeyboard,
   pointHomeKeyboard,
   pointMyWorksInlineKeyboard,
@@ -81,15 +88,13 @@ export class StandaloneTelegramBot {
       userId,
       botToken: this.botToken,
     });
-    const button =
-      kind === 'after' ? '📷 وێنەی دوای — گرتن و ناردن' : '📷 وێنەی پێش — گرتن و ناردن';
     return {
       text: [
-        `${label}: تەنها وێنەی ئێستا لە کامێرا.`,
+        `${label}: تەنها وێنەی ئێستا لە کامێرا (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX} دانە).`,
         'گەلەری، فایل، و وێنەی کۆن قبوڵ نین.',
         '',
-        `دوگمەی «${button}» دابگرە،`,
-        'پاشان: ١) گرتنی وێنە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
+        'دوگمەی کامێرا دابگرە، پاشان: ١) گرتن  ٢) ناردن بۆ چات.',
+        `دووبارە بکەرەوە تا لانیکەم ${TASK_PHOTO_MIN} وێنە (زۆرترین ${TASK_PHOTO_MAX}).`,
         'ئەگەر بەستەر کۆن بوو: «🔄 نوێکردنەوەی کامێرا».',
       ].join('\n'),
       reply_markup:
@@ -213,9 +218,9 @@ export class StandaloneTelegramBot {
             `ئەرکت وەرگرت: ${result.work.title}`,
             `لق: ${result.branch.name}`,
             '',
-            '١) وێنەی پێش بنێرە (کامێرا) — ئەرک قبوڵ دەبێت.',
-            '٢) کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە.',
-            '٣) وێنەی دوای بنێرە بۆ داخستن — ئەرک دەبێتە تەواوکرا.',
+            `١) وێنەی پێش بنێرە (کامێرا) — لانیکەم ${TASK_PHOTO_MIN}، زۆرترین ${TASK_PHOTO_MAX}.`,
+            '٢) کاتێک لانیکەم ٣ وێنەت هەبوو «تەواوبوونی ئەرک» دابگرە.',
+            `٣) وێنەی دوای بنێرە (هەمان ${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX}) بۆ داخستن.`,
             '',
             'تا ئەم ئەرکە تەواو نەبێت ناتوانیت ئەرکێکی تر وەربگریت.',
           ].join('\n'),
@@ -244,9 +249,10 @@ export class StandaloneTelegramBot {
         });
         const doneText = [
           `تەواوبوون تۆمارکرا: ${result.work.title}`,
+          `وێنەی پێش: ${photoProgressLabel(result.work.beforePhotos.length)}`,
           '',
-          'ئێستا وێنەی دوای بنێرە (کامێرا) بۆ داخستنی ئەرک.',
-          'دوای وێنەی دوای، ئەرک دەبێتە تەواوکرا.',
+          `ئێستا وێنەی دوای بنێرە (لانیکەم ${TASK_PHOTO_MIN}، زۆرترین ${TASK_PHOTO_MAX}).`,
+          'دوای لانیکەم ٣ وێنە «تەواوکردن / داخستن» دابگرە (یان تا ٥ زیاد بکە).',
         ].join('\n');
         // Before-photo confirmation is often a photo message — edit caption, not text.
         await this.api.editCallbackMessage(chatId, messageId, doneText, {
@@ -259,6 +265,36 @@ export class StandaloneTelegramBot {
         });
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'تەواوبوون سەرنەکەوت', {
+          reply_markup: pointHomeKeyboard(),
+        });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'complete_after') {
+      try {
+        const result = confirmAfterPhotos(parsed.branchId, parsed.workId, user.id);
+        clearPointSession(user.id);
+        const text = [
+          `🏁 ئەرک تەواوکرا: ${result.work.title}`,
+          `وێنەی پێش: ${result.work.beforePhotos.length}`,
+          `وێنەی دوای: ${result.work.afterPhotos.length}`,
+          `لق: ${result.branch.name}`,
+        ].join('\n');
+        await this.api.editCallbackMessage(chatId, messageId, text, {
+          reply_markup: pointCompletedKeyboard(result.branch.id),
+          sourceMessage: query.message,
+        });
+        try {
+          await postCompletionAlbumToLinkedGroup(this.api, result.branch, result.work);
+        } catch (error: any) {
+          console.error('[point] group album notify crashed:', error?.message || error);
+        }
+        await this.api.sendMessage(chatId, 'ئەرک تەواوکرا.', {
+          reply_markup: pointHomeKeyboard(),
+        });
+      } catch (error: any) {
+        await this.api.sendMessage(chatId, error.message || 'تەواوکردن سەرنەکەوت', {
           reply_markup: pointHomeKeyboard(),
         });
       }
@@ -405,7 +441,7 @@ export class StandaloneTelegramBot {
       await this.api.editMessageText(
         chatId,
         messageId,
-        `${header}\n\nوێنەی پێش تەنها لە کامێرا.`,
+        `${header}\n\nوێنەی پێش تەنها لە کامێرا (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX}).\nپێشڕەوی: ${photoProgressLabel(0)}`,
         { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
       );
       const prompt = this.beforeCameraPrompt(branch.id, work.id, userId);
@@ -414,12 +450,25 @@ export class StandaloneTelegramBot {
     }
 
     if (work.takenBy?.userId === userId && work.status === 'before') {
+      setPointSession(userId, { kind: 'await_before', branchId: branch.id, workId: work.id });
+      const ready = canConfirmBeforePhotos(work);
       await this.api.editMessageText(
         chatId,
         messageId,
-        `${header}\n\nوێنەی پێش تۆمارکرا — ئەرک قبوڵکرا.\nکاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای.`,
-        { reply_markup: pointCheckDoneKeyboard(branch.id, work.id) }
+        [
+          header,
+          '',
+          `وێنەی پێش: ${photoProgressLabel(work.beforePhotos.length)}`,
+          ready
+            ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوبوونی ئەرک» دابگرە.'
+            : `هێشتا لانیکەم ${TASK_PHOTO_MIN} وێنەی پێش پێویستە.`,
+        ].join('\n'),
+        { reply_markup: pointBeforeProgressKeyboard(work, branch.id) }
       );
+      if (work.beforePhotos.length < TASK_PHOTO_MAX) {
+        const prompt = this.beforeCameraPrompt(branch.id, work.id, userId);
+        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      }
       return;
     }
 
@@ -428,11 +477,20 @@ export class StandaloneTelegramBot {
       await this.api.editMessageText(
         chatId,
         messageId,
-        `${header}\n\nوێنەی دوای تەنها لە کامێرا.`,
-        { reply_markup: pointAwaitAfterKeyboard(branch.id, work.id) }
+        [
+          header,
+          '',
+          `وێنەی دوای: ${photoProgressLabel(work.afterPhotos.length)}`,
+          work.afterPhotos.length >= TASK_PHOTO_MIN
+            ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوکردن / داخستن» دابگرە.'
+            : `وێنەی دوای تەنها لە کامێرا — لانیکەم ${TASK_PHOTO_MIN}.`,
+        ].join('\n'),
+        { reply_markup: pointAfterProgressKeyboard(work, branch.id) }
       );
-      const prompt = this.afterCameraPrompt(branch.id, work.id, userId);
-      await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      if (work.afterPhotos.length < TASK_PHOTO_MAX) {
+        const prompt = this.afterCameraPrompt(branch.id, work.id, userId);
+        await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      }
       return;
     }
 

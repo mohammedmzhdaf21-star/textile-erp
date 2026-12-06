@@ -20,6 +20,43 @@ async function withCleanStore(run: (mod: typeof import('../src/erakekan.js')) =>
   }
 }
 
+
+function photo(tag: string, uploadId?: string) {
+  return {
+    fileId: tag,
+    localPath: `/tmp/${tag}.jpg`,
+    uploadedAt: new Date().toISOString(),
+    ...(uploadId ? { clientUploadId: uploadId } : {}),
+  };
+}
+
+function addBefore(
+  erakekan: typeof import('../src/erakekan.js'),
+  branch: string,
+  workId: string,
+  userId: number,
+  count: number,
+  prefix = 'b'
+) {
+  for (let i = 0; i < count; i += 1) {
+    erakekan.setBeforePhoto(branch, workId, userId, photo(`${prefix}${i}`, `${prefix}-${workId}-${i}`));
+  }
+}
+
+function addAfter(
+  erakekan: typeof import('../src/erakekan.js'),
+  branch: string,
+  workId: string,
+  userId: number,
+  count: number,
+  prefix = 'a'
+) {
+  for (let i = 0; i < count; i += 1) {
+    erakekan.setAfterPhoto(branch, workId, userId, photo(`${prefix}${i}`, `${prefix}-${workId}-${i}`));
+  }
+}
+
+
 describe('ئەرکەکان + لقەکان store', () => {
   it('stores works directly under a branch without types', async () => {
     await withCleanStore((erakekan) => {
@@ -127,17 +164,10 @@ describe('ئەرکەکان + لقەکان store', () => {
         username: null,
         name: 'W',
       });
-      erakekan.setBeforePhoto('Resend', first.id, 7, {
-        fileId: 'b',
-        localPath: '/tmp/b.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
+      addBefore(erakekan, 'Resend', first.id, 7, 3);
       erakekan.checkWorkDone('Resend', first.id, 7);
-      erakekan.setAfterPhoto('Resend', first.id, 7, {
-        fileId: 'a',
-        localPath: '/tmp/a.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
+      addAfter(erakekan, 'Resend', first.id, 7, 3);
+      erakekan.confirmAfterPhotos('Resend', first.id, 7);
       assert.equal(erakekan.findWork('Resend', first.id)?.work.status, 'completed');
 
       // New send of the other two open leftovers + two listed: first stays completed until selected
@@ -191,33 +221,30 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(erakekan.findBranch('C')?.works.length, 18);
 
       const taker = (n: number) => ({ userId: 100 + n, username: null, name: `U${n}` });
-      const photo = (tag: string) => ({
-        fileId: tag,
-        localPath: `/tmp/${tag}.jpg`,
-        uploadedAt: new Date().toISOString(),
-      });
+      // uses module-level photo()
 
       // taken: 3,4,5
       for (let i = 3; i <= 5; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
       }
-      // before: 6,7,8
+      // before: 6,7,8 (1 photo each — still before, not finishable)
       for (let i = 6; i <= 8; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
-        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`, `u-b-${i}`));
       }
       // done_checked: 9,10,11
       for (let i = 9; i <= 11; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
-        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+        addBefore(erakekan, 'C', ids[i]!, 100 + i, 3, `db${i}`);
         erakekan.checkWorkDone('C', ids[i]!, 100 + i);
       }
       // completed: 12,13,14
       for (let i = 12; i <= 14; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
-        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+        addBefore(erakekan, 'C', ids[i]!, 100 + i, 3, `cb${i}`);
         erakekan.checkWorkDone('C', ids[i]!, 100 + i);
-        erakekan.setAfterPhoto('C', ids[i]!, 100 + i, photo(`a${i}`));
+        addAfter(erakekan, 'C', ids[i]!, 100 + i, 3, `ca${i}`);
+        erakekan.confirmAfterPhotos('C', ids[i]!, 100 + i);
       }
       // 15,16,17 remain open
 
@@ -291,11 +318,7 @@ describe('ئەرکەکان + لقەکان store', () => {
         /ئەرکی چالاک: ئەرکی یەکەم/
       );
 
-      erakekan.setBeforePhoto('One', first.work.id, 99, {
-        fileId: 'b',
-        localPath: '/tmp/b.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
+      addBefore(erakekan, 'One', first.work.id, 99, 3);
       assert.throws(
         () => erakekan.takeWork('One', second.work.id, taker),
         /ئەرکی چالاک: ئەرکی یەکەم/
@@ -307,11 +330,8 @@ describe('ئەرکەکان + لقەکان store', () => {
         /ناتوانیت ئەرکێکی تر وەربگریت/
       );
 
-      erakekan.setAfterPhoto('One', first.work.id, 99, {
-        fileId: 'a',
-        localPath: '/tmp/a.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
+      addAfter(erakekan, 'One', first.work.id, 99, 3);
+      erakekan.confirmAfterPhotos('One', first.work.id, 99);
       assert.equal(erakekan.getUserActiveWork(99), null);
 
       const taken2 = erakekan.takeWork('One', second.work.id, taker);
@@ -347,7 +367,7 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
-  it('take → before photo → check done → after photo', async () => {
+  it('take → 3 before photos → check done → 3 after photos → confirm', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('C');
       const created = erakekan.addWork('C', 'کارێکی تاقیکردنەوە');
@@ -363,50 +383,41 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(erakekan.listOpenWorks().length, 0);
       assert.equal(erakekan.listUserActiveWorks(42).length, 1);
 
-      assert.throws(() =>
-        erakekan.checkWorkDone('C', created.work.id, 42)
-      );
+      assert.throws(() => erakekan.checkWorkDone('C', created.work.id, 42));
 
-      const before = erakekan.setBeforePhoto('C', created.work.id, 42, {
-        fileId: 'before-file',
-        localPath: '/tmp/before.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
-      assert.equal(before.work.status, 'before');
+      erakekan.setBeforePhoto('C', created.work.id, 42, photo('before-1', 'up-b1'));
+      assert.equal(erakekan.findWork('C', created.work.id)?.work.status, 'before');
+      assert.throws(() => erakekan.checkWorkDone('C', created.work.id, 42), /بەس نییە/);
+
+      addBefore(erakekan, 'C', created.work.id, 42, 2, 'before-more');
+      assert.equal(erakekan.findWork('C', created.work.id)?.work.beforePhotos.length, 3);
 
       const done = erakekan.checkWorkDone('C', created.work.id, 42);
       assert.equal(done.work.status, 'done_checked');
       assert.ok(done.work.doneCheckedAt);
 
       assert.throws(() =>
-        erakekan.setAfterPhoto('C', created.work.id, 99, {
-          fileId: 'x',
-          localPath: '/tmp/x.jpg',
-          uploadedAt: new Date().toISOString(),
-        })
+        erakekan.setAfterPhoto('C', created.work.id, 99, photo('x', 'up-x'))
       );
 
-      const after = erakekan.setAfterPhoto('C', created.work.id, 42, {
-        fileId: 'after-file',
-        localPath: '/tmp/after.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
-      assert.equal(after.work.status, 'completed');
+      erakekan.setAfterPhoto('C', created.work.id, 42, photo('after-1', 'up-a1'));
+      assert.equal(erakekan.findWork('C', created.work.id)?.work.status, 'done_checked');
+      assert.throws(() => erakekan.confirmAfterPhotos('C', created.work.id, 42), /بەس نییە/);
+
+      addAfter(erakekan, 'C', created.work.id, 42, 2, 'after-more');
+      const completed = erakekan.confirmAfterPhotos('C', created.work.id, 42);
+      assert.equal(completed.work.status, 'completed');
+      assert.equal(completed.work.afterPhotos.length, 3);
       assert.equal(erakekan.listUserActiveWorks(42).length, 0);
       assert.equal(erakekan.countStats().completed, 1);
 
-      // completed work must not accept a fresh before photo
       assert.throws(() =>
-        erakekan.setBeforePhoto('C', created.work.id, 42, {
-          fileId: 'nope',
-          localPath: '/tmp/nope.jpg',
-          uploadedAt: new Date().toISOString(),
-        })
+        erakekan.setBeforePhoto('C', created.work.id, 42, photo('nope', 'up-nope'))
       );
     });
   });
 
-  it('allows retry of before/after photo when already saved', async () => {
+  it('keeps camera retries idempotent via clientUploadId and caps at 5', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('R');
       const created = erakekan.addWork('R', 'دووبارە ناردن');
@@ -416,32 +427,76 @@ describe('ئەرکەکان + لقەکان store', () => {
         username: null,
         name: 'R',
       });
-      erakekan.setBeforePhoto('R', created.work.id, 7, {
-        fileId: 'b1',
-        localPath: '/tmp/b1.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
-      const retry = erakekan.setBeforePhoto('R', created.work.id, 7, {
-        fileId: 'b2',
-        localPath: '/tmp/b2.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
+
+      erakekan.setBeforePhoto('R', created.work.id, 7, photo('b1', 'same-before'));
+      const retry = erakekan.setBeforePhoto('R', created.work.id, 7, photo('b1-retry', 'same-before'));
       assert.equal(retry.work.status, 'before');
-      assert.equal(retry.work.beforePhoto?.fileId, 'b2');
+      assert.equal(retry.work.beforePhotos.length, 1);
+      assert.equal(retry.work.beforePhotos[0]?.fileId, 'b1-retry');
+
+      addBefore(erakekan, 'R', created.work.id, 7, 4, 'bx');
+      assert.equal(erakekan.findWork('R', created.work.id)?.work.beforePhotos.length, 5);
+      assert.throws(
+        () => erakekan.setBeforePhoto('R', created.work.id, 7, photo('b6', 'new-before')),
+        /زۆرترین/
+      );
 
       erakekan.checkWorkDone('R', created.work.id, 7);
-      erakekan.setAfterPhoto('R', created.work.id, 7, {
-        fileId: 'a1',
-        localPath: '/tmp/a1.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
-      const afterRetry = erakekan.setAfterPhoto('R', created.work.id, 7, {
-        fileId: 'a2',
-        localPath: '/tmp/a2.jpg',
-        uploadedAt: new Date().toISOString(),
-      });
-      assert.equal(afterRetry.work.status, 'completed');
-      assert.equal(afterRetry.work.afterPhoto?.fileId, 'a2');
+      erakekan.setAfterPhoto('R', created.work.id, 7, photo('a1', 'same-after'));
+      const afterRetry = erakekan.setAfterPhoto('R', created.work.id, 7, photo('a1-retry', 'same-after'));
+      assert.equal(afterRetry.work.afterPhotos.length, 1);
+      assert.equal(afterRetry.work.afterPhotos[0]?.fileId, 'a1-retry');
+
+      // 4 more → hits max 5 and auto-completes
+      addAfter(erakekan, 'R', created.work.id, 7, 4, 'ax');
+      assert.equal(erakekan.findWork('R', created.work.id)?.work.status, 'completed');
+      assert.equal(erakekan.findWork('R', created.work.id)?.work.afterPhotos.length, 5);
+    });
+  });
+
+  it('migrates legacy single beforePhoto/afterPhoto fields into arrays', async () => {
+    await withCleanStore((erakekan) => {
+      const storePath = erakekan.getErakekanPath();
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          branches: [
+            {
+              id: 'b1',
+              name: 'Legacy',
+              createdAt: new Date().toISOString(),
+              works: [
+                {
+                  id: 'w1',
+                  title: 'کار کۆن',
+                  note: '',
+                  createdAt: new Date().toISOString(),
+                  status: 'completed',
+                  beforePhoto: {
+                    fileId: 'old-b',
+                    localPath: '/tmp/old-b.jpg',
+                    uploadedAt: new Date().toISOString(),
+                  },
+                  afterPhoto: {
+                    fileId: 'old-a',
+                    localPath: '/tmp/old-a.jpg',
+                    uploadedAt: new Date().toISOString(),
+                  },
+                },
+              ],
+            },
+          ],
+        })
+      );
+
+      const work = erakekan.findWork('Legacy', 'w1')?.work;
+      assert.ok(work);
+      assert.equal(work!.beforePhotos.length, 1);
+      assert.equal(work!.beforePhotos[0]?.fileId, 'old-b');
+      assert.equal(work!.afterPhotos.length, 1);
+      assert.equal(work!.afterPhotos[0]?.fileId, 'old-a');
+      assert.equal(erakekan.needsGroupAlbumPost(work!), true);
     });
   });
 

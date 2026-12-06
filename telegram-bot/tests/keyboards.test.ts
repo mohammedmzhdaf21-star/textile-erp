@@ -26,9 +26,9 @@ function openWork(id: string, title: string): WorkItem {
     assignedAt: now,
     takenBy: null,
     takenAt: null,
-    beforePhoto: null,
+    beforePhotos: [],
     doneCheckedAt: null,
-    afterPhoto: null,
+    afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
   };
@@ -62,6 +62,11 @@ describe('point bot inline keyboards', () => {
     });
     assert.deepEqual(parsePointCallback(POINT_CB.done('abc123', 'def456')), {
       kind: 'done',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
+    assert.deepEqual(parsePointCallback(POINT_CB.completeAfter('abc123', 'def456')), {
+      kind: 'complete_after',
       branchId: 'abc123',
       workId: 'def456',
     });
@@ -139,9 +144,9 @@ describe('point bot inline keyboards', () => {
       assignedAt: null,
       takenBy: null,
       takenAt: null,
-      beforePhoto: null,
+      beforePhotos: [],
       doneCheckedAt: null,
-      afterPhoto: null,
+      afterPhotos: [],
       completedAt: null,
       groupAlbumPostedAt: null,
     }));

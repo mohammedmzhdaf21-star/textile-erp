@@ -1,5 +1,12 @@
 import type { Branch, WorkItem } from './erakekan.js';
-import { statusLabel } from './erakekan.js';
+import {
+  TASK_PHOTO_MAX,
+  TASK_PHOTO_MIN,
+  canConfirmAfterPhotos,
+  canConfirmBeforePhotos,
+  photoProgressLabel,
+  statusLabel,
+} from './erakekan.js';
 
 export const BTN = {
   erakekan: 'ئەرکەکان',
@@ -158,8 +165,8 @@ export function pointHomeKeyboard() {
 export function pointCameraKeyboard(cameraUrl: string, kind: 'before' | 'after' = 'before') {
   const label =
     kind === 'after'
-      ? '📷 وێنەی دوای — گرتن و ناردن'
-      : '📷 وێنەی پێش — گرتن و ناردن';
+      ? `📷 وێنەی دوای (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`
+      : `📷 وێنەی پێش (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`;
   return {
     keyboard: [
       [
@@ -190,6 +197,8 @@ export const POINT_CB = {
   work: (branchId: string, workId: string) => `p:w:${branchId}:${workId}`,
   take: (branchId: string, workId: string) => `p:t:${branchId}:${workId}`,
   done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
+  /** Confirm after-photo set (≥3) and complete the task. */
+  completeAfter: (branchId: string, workId: string) => `p:ca:${branchId}:${workId}`,
   mine: 'p:m',
   home: 'p:h',
 } as const;
@@ -202,6 +211,7 @@ export function parsePointCallback(data: string):
   | { kind: 'work'; branchId: string; workId: string }
   | { kind: 'take'; branchId: string; workId: string }
   | { kind: 'done'; branchId: string; workId: string }
+  | { kind: 'complete_after'; branchId: string; workId: string }
   | null {
   if (data === POINT_CB.home) return { kind: 'home' };
   if (data === POINT_CB.branches) return { kind: 'branches' };
@@ -210,7 +220,10 @@ export function parsePointCallback(data: string):
     const branchId = data.slice('p:br:'.length);
     return branchId ? { kind: 'branch', branchId } : null;
   }
-  const pair = (prefix: string, kind: 'work' | 'take' | 'done') => {
+  const pair = (
+    prefix: string,
+    kind: 'work' | 'take' | 'done' | 'complete_after'
+  ) => {
     if (!data.startsWith(prefix)) return null;
     const rest = data.slice(prefix.length);
     const sep = rest.indexOf(':');
@@ -219,7 +232,12 @@ export function parsePointCallback(data: string):
     const workId = rest.slice(sep + 1);
     return branchId && workId ? { kind, branchId, workId } : null;
   };
-  return pair('p:w:', 'work') || pair('p:t:', 'take') || pair('p:d:', 'done');
+  return (
+    pair('p:w:', 'work') ||
+    pair('p:t:', 'take') ||
+    pair('p:d:', 'done') ||
+    pair('p:ca:', 'complete_after')
+  );
 }
 
 /** Inline branch picker — open-task counts. */
@@ -301,7 +319,7 @@ export function pointAwaitBeforeKeyboard(branchId: string, workId: string) {
   };
 }
 
-/** After before-photo: check done (before after-photo). */
+/** After enough before photos: allow finish (still may add more via camera keyboard). */
 export function pointCheckDoneKeyboard(branchId: string, workId: string) {
   return {
     inline_keyboard: [
@@ -314,6 +332,24 @@ export function pointCheckDoneKeyboard(branchId: string, workId: string) {
   };
 }
 
+/** Inline actions while collecting before photos. */
+export function pointBeforeProgressKeyboard(work: WorkItem, branchId: string) {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (canConfirmBeforePhotos(work)) {
+    rows.push([
+      {
+        text: `✔️ تەواوبوونی ئەرک (${photoProgressLabel(work.beforePhotos.length)})`,
+        callback_data: POINT_CB.done(branchId, work.id),
+      },
+    ]);
+  }
+  rows.push([
+    { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
+    { text: BTN.back, callback_data: POINT_CB.home },
+  ]);
+  return { inline_keyboard: rows };
+}
+
 export function pointAwaitAfterKeyboard(branchId: string, workId: string) {
   return {
     inline_keyboard: [
@@ -323,6 +359,24 @@ export function pointAwaitAfterKeyboard(branchId: string, workId: string) {
       ],
     ],
   };
+}
+
+/** Inline actions while collecting after photos. */
+export function pointAfterProgressKeyboard(work: WorkItem, branchId: string) {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (canConfirmAfterPhotos(work)) {
+    rows.push([
+      {
+        text: `🏁 تەواوکردن / داخستن (${photoProgressLabel(work.afterPhotos.length)})`,
+        callback_data: POINT_CB.completeAfter(branchId, work.id),
+      },
+    ]);
+  }
+  rows.push([
+    { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },
+    { text: BTN.back, callback_data: POINT_CB.home },
+  ]);
+  return { inline_keyboard: rows };
 }
 
 export function pointCompletedKeyboard(branchId: string) {

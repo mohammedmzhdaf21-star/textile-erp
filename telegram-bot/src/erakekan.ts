@@ -16,6 +16,8 @@ export type WorkPhoto = {
   fileId: string;
   localPath: string;
   uploadedAt: string;
+  /** Optional client id so camera retries replace the same slot instead of duplicating. */
+  clientUploadId?: string | null;
 };
 
 export type WorkTaker = {
@@ -23,6 +25,10 @@ export type WorkTaker = {
   username: string | null;
   name: string;
 };
+
+/** Before and after photo sets: at least 3, at most 5. */
+export const TASK_PHOTO_MIN = 3;
+export const TASK_PHOTO_MAX = 5;
 
 export type WorkItem = {
   id: string;
@@ -35,9 +41,11 @@ export type WorkItem = {
   assignedAt: string | null;
   takenBy: WorkTaker | null;
   takenAt: string | null;
-  beforePhoto: WorkPhoto | null;
+  /** Collected before photos (3–5 required to finish). Legacy `beforePhoto` migrates here. */
+  beforePhotos: WorkPhoto[];
   doneCheckedAt: string | null;
-  afterPhoto: WorkPhoto | null;
+  /** Collected after photos (3–5 required to complete). Legacy `afterPhoto` migrates here. */
+  afterPhotos: WorkPhoto[];
   completedAt: string | null;
   /** When before+after album was posted to the linked group (idempotency). */
   groupAlbumPostedAt: string | null;
@@ -126,11 +134,58 @@ function parsePhoto(raw: unknown): WorkPhoto | null {
   const fileId = String(photo.fileId || '');
   const localPath = String(photo.localPath || '');
   if (!fileId || !localPath) return null;
+  const clientUploadId =
+    photo.clientUploadId == null || photo.clientUploadId === ''
+      ? null
+      : String(photo.clientUploadId);
   return {
     fileId,
     localPath,
     uploadedAt: String(photo.uploadedAt || new Date().toISOString()),
+    ...(clientUploadId ? { clientUploadId } : {}),
   };
+}
+
+/** Prefer `beforePhotos`/`afterPhotos` arrays; fall back to legacy single photo fields. */
+function parsePhotoList(rawList: unknown, legacySingle: unknown): WorkPhoto[] {
+  if (Array.isArray(rawList)) {
+    return rawList
+      .map((entry) => parsePhoto(entry))
+      .filter((photo): photo is WorkPhoto => Boolean(photo))
+      .slice(0, TASK_PHOTO_MAX);
+  }
+  const one = parsePhoto(legacySingle);
+  return one ? [one] : [];
+}
+
+export function photoProgressLabel(count: number): string {
+  return `${count}/${TASK_PHOTO_MIN} کەمترین · زۆرترین ${TASK_PHOTO_MAX}`;
+}
+
+export function canConfirmBeforePhotos(work: WorkItem): boolean {
+  return work.beforePhotos.length >= TASK_PHOTO_MIN;
+}
+
+export function canConfirmAfterPhotos(work: WorkItem): boolean {
+  return work.afterPhotos.length >= TASK_PHOTO_MIN;
+}
+
+function upsertPhoto(list: WorkPhoto[], photo: WorkPhoto): WorkPhoto[] {
+  const byClient =
+    photo.clientUploadId != null && photo.clientUploadId !== ''
+      ? list.findIndex((entry) => entry.clientUploadId === photo.clientUploadId)
+      : -1;
+  const byFile = list.findIndex((entry) => entry.fileId === photo.fileId);
+  const index = byClient >= 0 ? byClient : byFile;
+  if (index >= 0) {
+    const next = list.slice();
+    next[index] = photo;
+    return next;
+  }
+  if (list.length >= TASK_PHOTO_MAX) {
+    throw new Error(`گەیشتیتە زۆرترین ${TASK_PHOTO_MAX} وێنە.`);
+  }
+  return [...list, photo];
 }
 
 function parseTaker(raw: unknown): WorkTaker | null {
@@ -158,9 +213,9 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     assignedAt: raw.assignedAt == null || raw.assignedAt === '' ? null : String(raw.assignedAt),
     takenBy: parseTaker(raw.takenBy),
     takenAt: raw.takenAt == null ? null : String(raw.takenAt),
-    beforePhoto: parsePhoto(raw.beforePhoto),
+    beforePhotos: parsePhotoList(raw.beforePhotos, raw.beforePhoto),
     doneCheckedAt: raw.doneCheckedAt == null ? null : String(raw.doneCheckedAt),
-    afterPhoto: parsePhoto(raw.afterPhoto),
+    afterPhotos: parsePhotoList(raw.afterPhotos, raw.afterPhoto),
     completedAt: raw.completedAt == null ? null : String(raw.completedAt),
     groupAlbumPostedAt:
       raw.groupAlbumPostedAt == null || raw.groupAlbumPostedAt === ''
@@ -207,9 +262,9 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         assignedAt: null,
         takenBy: null,
         takenAt: null,
-        beforePhoto: null,
+        beforePhotos: [],
         doneCheckedAt: null,
-        afterPhoto: null,
+        afterPhotos: [],
         completedAt: null,
         groupAlbumPostedAt: null,
       });
@@ -386,9 +441,9 @@ export function addWork(
     assignedAt: null,
     takenBy: null,
     takenAt: null,
-    beforePhoto: null,
+    beforePhotos: [],
     doneCheckedAt: null,
-    afterPhoto: null,
+    afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
   };
@@ -448,22 +503,22 @@ export function listAssignableWorks(
 }
 
 /** Clear point-cycle fields so a resent task starts fresh on the point bot. */
-function resetPointCycle(work: WorkItem): Pick<
+function resetPointCycle(_work: WorkItem): Pick<
   WorkItem,
   | 'takenBy'
   | 'takenAt'
-  | 'beforePhoto'
+  | 'beforePhotos'
   | 'doneCheckedAt'
-  | 'afterPhoto'
+  | 'afterPhotos'
   | 'completedAt'
   | 'groupAlbumPostedAt'
 > {
   return {
     takenBy: null,
     takenAt: null,
-    beforePhoto: null,
+    beforePhotos: [],
     doneCheckedAt: null,
-    afterPhoto: null,
+    afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
   };
@@ -641,15 +696,19 @@ export function takeWork(
       status: 'taken',
       takenBy: taker,
       takenAt: now,
-      beforePhoto: null,
+      beforePhotos: [],
       doneCheckedAt: null,
-      afterPhoto: null,
+      afterPhotos: [],
       completedAt: null,
       groupAlbumPostedAt: null,
     };
   });
 }
 
+/**
+ * Add (or idempotently replace) a before photo.
+ * Status becomes `before` on the first photo; finish is gated separately at min 3.
+ */
 export function setBeforePhoto(
   branchNameOrId: string,
   workIdOrTitle: string,
@@ -660,25 +719,22 @@ export function setBeforePhoto(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی پێش بنێرێت.');
     }
-    // Idempotent retry: if before photo already saved, refresh the file and succeed.
-    if (work.status === 'before' && work.beforePhoto) {
-      return {
-        ...work,
-        beforePhoto: photo,
-      };
+    if (work.status === 'done_checked' || work.status === 'completed') {
+      throw new Error('وێنەی پێش داخراوە — ناتوانیت زیاتر زیاد بکەیت.');
     }
-    if (work.status !== 'taken') {
+    if (work.status !== 'taken' && work.status !== 'before') {
       throw new Error('ئێستا کاتی وێنەی پێش نییە — سەرەتا ئەرک وەربگرە.');
     }
+    const beforePhotos = upsertPhoto(work.beforePhotos, photo);
     return {
       ...work,
       status: 'before',
-      beforePhoto: photo,
+      beforePhotos,
     };
   });
 }
 
-/** Finished must happen after before-photo and before after-photo. */
+/** Finished must happen after ≥3 before photos and before after photos. */
 export function checkWorkDone(
   branchNameOrId: string,
   workIdOrTitle: string,
@@ -688,11 +744,18 @@ export function checkWorkDone(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت تەواوی بکات.');
     }
-    if (work.status === 'done_checked' && work.beforePhoto) {
+    if (work.status === 'done_checked' && canConfirmBeforePhotos(work)) {
       return work;
     }
-    if (work.status !== 'before' || !work.beforePhoto) {
-      throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان «تەواوبوونی ئەرک» دابگرە.');
+    if (work.status !== 'before') {
+      throw new Error(
+        `سەرەتا وێنەی پێش بنێرە (${photoProgressLabel(work.beforePhotos.length)})، پاشان «تەواوبوونی ئەرک» دابگرە.`
+      );
+    }
+    if (!canConfirmBeforePhotos(work)) {
+      throw new Error(
+        `هێشتا وێنەی پێش بەس نییە — ${photoProgressLabel(work.beforePhotos.length)}. لانیکەم ${TASK_PHOTO_MIN} وێنە بنێرە.`
+      );
     }
     return {
       ...work,
@@ -702,6 +765,10 @@ export function checkWorkDone(
   });
 }
 
+/**
+ * Add (or idempotently replace) an after photo.
+ * Stays `done_checked` until min 3 are confirmed (or max 5 auto-completes).
+ */
 export function setAfterPhoto(
   branchNameOrId: string,
   workIdOrTitle: string,
@@ -712,22 +779,59 @@ export function setAfterPhoto(
     if (work.takenBy?.userId !== userId) {
       throw new Error('تەنها کەسی وەرگر دەتوانێت وێنەی دوای بنێرێت.');
     }
-    // Idempotent retry: closing photo already saved.
-    if (work.status === 'completed' && work.afterPhoto) {
-      return {
-        ...work,
-        afterPhoto: photo,
-      };
+    // Idempotent retry after already completed: replace matching slot or last photo.
+    if (work.status === 'completed') {
+      const afterPhotos = upsertPhoto(
+        work.afterPhotos.length > 0 ? work.afterPhotos : [],
+        photo
+      );
+      return { ...work, afterPhotos };
     }
     if (work.status !== 'done_checked') {
       throw new Error('سەرەتا «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بنێرە.');
     }
-    const now = new Date().toISOString();
+    const afterPhotos = upsertPhoto(work.afterPhotos, photo);
+    // Auto-complete only when the maximum set is reached.
+    if (afterPhotos.length >= TASK_PHOTO_MAX) {
+      return {
+        ...work,
+        status: 'completed',
+        afterPhotos,
+        completedAt: new Date().toISOString(),
+      };
+    }
+    return {
+      ...work,
+      afterPhotos,
+    };
+  });
+}
+
+/** Confirm after-photo set (≥3) and mark the work completed. */
+export function confirmAfterPhotos(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت ئەرک تەواو بکات.');
+    }
+    if (work.status === 'completed' && canConfirmAfterPhotos(work)) {
+      return work;
+    }
+    if (work.status !== 'done_checked') {
+      throw new Error('سەرەتا وێنەی دوای بنێرە، پاشان تەواوکردن دابگرە.');
+    }
+    if (!canConfirmAfterPhotos(work)) {
+      throw new Error(
+        `هێشتا وێنەی دوای بەس نییە — ${photoProgressLabel(work.afterPhotos.length)}. لانیکەم ${TASK_PHOTO_MIN} وێنە بنێرە.`
+      );
+    }
     return {
       ...work,
       status: 'completed',
-      afterPhoto: photo,
-      completedAt: now,
+      completedAt: new Date().toISOString(),
     };
   });
 }
@@ -736,8 +840,8 @@ export function needsGroupAlbumPost(work: WorkItem): boolean {
   return (
     work.status === 'completed' &&
     !work.groupAlbumPostedAt &&
-    Boolean(work.beforePhoto?.localPath) &&
-    Boolean(work.afterPhoto?.localPath)
+    work.beforePhotos.some((photo) => Boolean(photo.localPath)) &&
+    work.afterPhotos.some((photo) => Boolean(photo.localPath))
   );
 }
 
