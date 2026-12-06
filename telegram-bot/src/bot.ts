@@ -308,7 +308,7 @@ export class StandaloneTelegramBot {
       return;
     }
 
-    const text = `ئەرکە کراوەکانی لقی "${branch.name}" — دانەیەک هەڵبژێرە:`;
+    const text = `ئەرکە کراوەکانی لقی "${branch.name}" (${openWorks.length}) — دانەیەک هەڵبژێرە:`;
     const markup = pointWorksInlineKeyboard(branch, openWorks);
     if (messageId != null) {
       await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });

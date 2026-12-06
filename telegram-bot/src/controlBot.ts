@@ -543,20 +543,23 @@ export class ControlTelegramBot {
       try {
         const result = assignWorksToPoint(parsed.branchId, selected);
         clearControlSession(user.id);
-        await this.api.editMessageText(
-          chatId,
-          messageId,
-          [
-            `✅ ${result.assigned.length} ئەرک نێردرا بۆ بۆتی پۆینت`,
-            `لق: ${result.branch.name}`,
-            ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
-          ].join('\n')
-        );
+        const lines = [
+          `✅ ${result.assigned.length} ئەرک نێردرا بۆ بۆتی پۆینت`,
+          `لق: ${result.branch.name}`,
+          ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
+        ];
+        if (result.recalled.length) {
+          lines.push(
+            '',
+            `↩ ${result.recalled.length} ئەرکی کۆنی کراوە گەڕێنرایەوە (تێکەڵ نەبن).`
+          );
+        }
+        await this.api.editMessageText(chatId, messageId, lines.join('\n'));
         await this.api.sendMessage(
           chatId,
           this.mainBotUsername
-            ? `ئێستا لە @${this.mainBotUsername} دەرکەون بۆ وەرگرتن.`
-            : 'ئێستا لە بۆتی پۆینت دەرکەون بۆ وەرگرتن.',
+            ? `ئێستا تەنها ئەم ${result.assigned.length} ئەرکە لە @${this.mainBotUsername} دەرکەون.`
+            : `ئێستا تەنها ئەم ${result.assigned.length} ئەرکە لە بۆتی پۆینت دەرکەون.`,
           { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
@@ -572,19 +575,22 @@ export class ControlTelegramBot {
       try {
         const result = assignAllListedInBranch(parsed.branchId);
         clearControlSession(user.id);
-        await this.api.editMessageText(
-          chatId,
-          messageId,
-          [
-            `✅ هەموو ${result.assigned.length} ئەرکی لقی "${result.branch.name}" نێردرا بۆ پۆینت`,
-            ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
-          ].join('\n')
-        );
+        const lines = [
+          `✅ هەموو ${result.assigned.length} ئەرکی لقی "${result.branch.name}" نێردرا بۆ پۆینت`,
+          ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
+        ];
+        if (result.recalled.length) {
+          lines.push(
+            '',
+            `↩ ${result.recalled.length} ئەرکی کۆنی کراوە گەڕێنرایەوە (تێکەڵ نەبن).`
+          );
+        }
+        await this.api.editMessageText(chatId, messageId, lines.join('\n'));
         await this.api.sendMessage(
           chatId,
           this.mainBotUsername
-            ? `ئێستا لە @${this.mainBotUsername} دەرکەون بۆ وەرگرتن.`
-            : 'ئێستا لە بۆتی پۆینت دەرکەون بۆ وەرگرتن.',
+            ? `ئێستا تەنها ئەم ${result.assigned.length} ئەرکە لە @${this.mainBotUsername} دەرکەون.`
+            : `ئێستا تەنها ئەم ${result.assigned.length} ئەرکە لە بۆتی پۆینت دەرکەون.`,
           { reply_markup: controlErakekanKeyboard() }
         );
       } catch (error: any) {
