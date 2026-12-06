@@ -131,6 +131,16 @@ describe('point bot inline keyboards', () => {
       kind: 'points_type',
       taskType: 'optional',
     });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsBranch('mandatory', 'b1')), {
+      kind: 'points_branch',
+      taskType: 'mandatory',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointsBranch('optional', 'C')), {
+      kind: 'points_branch',
+      taskType: 'optional',
+      branchId: 'C',
+    });
     assert.deepEqual(parseControlCallback(CONTROL_CB.pointsPick('b1', 'w2')), {
       kind: 'points_pick',
       branchId: 'b1',

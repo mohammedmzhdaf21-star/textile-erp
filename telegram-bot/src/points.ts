@@ -147,9 +147,7 @@ export function setTaskPointsRule(
   }
   const found = findWork(branchId, workId);
   if (!found) throw new Error('ئەرک نەدۆزرایەوە.');
-  if (found.work.status === 'revoked') {
-    throw new Error('ئەرکی هەڵوەشێنراو خاڵی بۆ دانانرێت.');
-  }
+  // Revoked tasks stay on the master list — points may still be set/edited for later re-send.
   const store = readStore();
   const key = ruleKey(found.branch.id, found.work.id);
   const rule: PointsTaskRule = {
@@ -175,6 +173,39 @@ export function clearTaskPointsRule(branchId: string, workId: string): boolean {
 
 export function listTaskPointsRules(): PointsTaskRule[] {
   return Object.values(readStore().rules);
+}
+
+/** All works of a type on a branch (including revoked) for the points picker. */
+export function listPointsWorksForBranch(
+  branchId: string,
+  taskType: WorkTaskType
+): Array<{ branchId: string; branchName: string; work: WorkItem; points: number | null }> {
+  const branch = listBranches().find(
+    (entry) =>
+      entry.id === branchId || entry.name.toLowerCase() === String(branchId).trim().toLowerCase()
+  );
+  if (!branch) return [];
+  return branch.works
+    .filter((work) => work.taskType === taskType)
+    .map((work) => ({
+      branchId: branch.id,
+      branchName: branch.name,
+      work,
+      points: getTaskPointsRule(branch.id, work.id)?.points ?? null,
+    }));
+}
+
+/** Branches that have at least one work of the given type (including revoked). */
+export function listPointsBranchesForType(
+  taskType: WorkTaskType
+): Array<{ branchId: string; branchName: string; count: number }> {
+  return listBranches()
+    .map((branch) => ({
+      branchId: branch.id,
+      branchName: branch.name,
+      count: branch.works.filter((work) => work.taskType === taskType).length,
+    }))
+    .filter((row) => row.count > 0);
 }
 
 export function getEmployeeBalance(userId: number): number {

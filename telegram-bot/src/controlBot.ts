@@ -29,6 +29,7 @@ import {
   controlChangeTaskTypeInlineKeyboard,
   controlErakekanKeyboard,
   controlHomeKeyboard,
+  controlPointsBranchesInlineKeyboard,
   controlPointsEmployeesInlineKeyboard,
   controlPointsKeyboard,
   controlPointsTasksInlineKeyboard,
@@ -49,6 +50,8 @@ import {
   getTaskPointsRule,
   listEmployeeBalances,
   listLedgerForUser,
+  listPointsBranchesForType,
+  listPointsWorksForBranch,
   parsePointsAmount,
   setTaskPointsRule,
 } from './points.js';
@@ -661,31 +664,26 @@ export class ControlTelegramBot {
     }
   }
 
-  private async openPointsTaskPicker(
+  private async openPointsBranchPicker(
     chatId: number,
     userId: number,
     taskType: WorkTaskType,
     messageId?: number
   ) {
-    const rows: Array<{
-      branch: ReturnType<typeof listBranches>[number];
-      work: ReturnType<typeof listBranches>[number]['works'][number];
-      points: number | null;
-    }> = [];
-    for (const branch of listBranches()) {
-      for (const work of branch.works) {
-        if (work.status === 'revoked') continue;
-        if (work.taskType !== taskType) continue;
-        const rule = getTaskPointsRule(branch.id, work.id);
-        rows.push({ branch, work, points: rule?.points ?? null });
-      }
-    }
+    const rows = listPointsBranchesForType(taskType);
     if (rows.length === 0) {
       clearControlSession(userId);
       const label = taskTypeLabel(taskType);
       const text = `هیچ ئەرکی "${label}" نییە بۆ دانانی خاڵ.`;
-      if (messageId != null) await this.api.editMessageText(chatId, messageId, text);
-      else await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+      if (messageId != null) {
+        try {
+          await this.api.editMessageText(chatId, messageId, text);
+        } catch {
+          await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+        }
+      } else {
+        await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+      }
       return;
     }
     clearControlSession(userId);
@@ -694,9 +692,59 @@ export class ControlTelegramBot {
       taskType === 'optional'
         ? 'ئەم ژمارەیە +خاڵ دەدات کاتێک ئەرک تەواو بێت.'
         : 'ئەم ژمارەیە -خاڵ دەکات ئەگەر تا ٢٣:٠٠ تەواونەکرێت.',
+      'لقێک هەڵبژێرە:',
+    ].join('\n');
+    const markup = controlPointsBranchesInlineKeyboard(taskType, rows);
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    } else {
+      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async openPointsTaskPicker(
+    chatId: number,
+    userId: number,
+    taskType: WorkTaskType,
+    branchId: string,
+    messageId?: number
+  ) {
+    const rows = listPointsWorksForBranch(branchId, taskType);
+    if (rows.length === 0) {
+      clearControlSession(userId);
+      const label = taskTypeLabel(taskType);
+      const text = `هیچ ئەرکی "${label}" لەم لقەدا نییە.`;
+      if (messageId != null) {
+        try {
+          await this.api.editMessageText(chatId, messageId, text);
+        } catch {
+          await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+        }
+      } else {
+        await this.api.sendMessage(chatId, text, { reply_markup: controlPointsKeyboard() });
+      }
+      return;
+    }
+    clearControlSession(userId);
+    const branchName = rows[0]?.branchName || branchId;
+    const text = [
+      `دانانی خاڵ — ${taskTypeLabel(taskType)}`,
+      `لق: ${branchName}`,
+      `ژمارە: ${rows.length} ئەرک (هەموو دۆخەکان، لەوانە هەڵوەشێنراو)`,
       'ئەرکێک هەڵبژێرە (ژمارەی ئێستا لە دوگمەدا دەردەکەوێت ئەگەر هەبێت):',
     ].join('\n');
-    const markup = controlPointsTasksInlineKeyboard(rows.slice(0, 40));
+    const markup = controlPointsTasksInlineKeyboard(
+      rows.map((row) => ({
+        branchId: row.branchId,
+        work: row.work,
+        points: row.points,
+      })),
+      { backTaskType: taskType }
+    );
     if (messageId != null) {
       try {
         await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
@@ -1024,7 +1072,19 @@ export class ControlTelegramBot {
 
     if (parsed.kind === 'points_type') {
       await answer();
-      await this.openPointsTaskPicker(chatId, user.id, parsed.taskType, messageId);
+      await this.openPointsBranchPicker(chatId, user.id, parsed.taskType, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'points_branch') {
+      await answer();
+      await this.openPointsTaskPicker(
+        chatId,
+        user.id,
+        parsed.taskType,
+        parsed.branchId,
+        messageId
+      );
       return;
     }
 

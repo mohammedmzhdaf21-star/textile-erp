@@ -114,6 +114,8 @@ export const CONTROL_CB = {
   revokePick: (branchId: string, workId: string) => `c:rw:${branchId}:${workId}`,
   revokeConfirm: (branchId: string, workId: string) => `c:rok:${branchId}:${workId}`,
   pointsType: (taskType: WorkTaskType) => `c:pt:${taskType === 'mandatory' ? 'm' : 'o'}`,
+  pointsBranch: (taskType: WorkTaskType, branchId: string) =>
+    `c:pb:${taskType === 'mandatory' ? 'm' : 'o'}:${branchId}`,
   pointsPick: (branchId: string, workId: string) => `c:pp:${branchId}:${workId}`,
   pointsClear: (branchId: string, workId: string) => `c:pc:${branchId}:${workId}`,
   pointsEmployee: (userId: number) => `c:pe:${userId}`,
@@ -141,6 +143,7 @@ export function parseControlCallback(data: string):
   | { kind: 'revoke_pick'; branchId: string; workId: string }
   | { kind: 'revoke_confirm'; branchId: string; workId: string }
   | { kind: 'points_type'; taskType: WorkTaskType }
+  | { kind: 'points_branch'; taskType: WorkTaskType; branchId: string }
   | { kind: 'points_pick'; branchId: string; workId: string }
   | { kind: 'points_clear'; branchId: string; workId: string }
   | { kind: 'points_employee'; userId: number }
@@ -150,6 +153,20 @@ export function parseControlCallback(data: string):
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
+  if (data.startsWith('c:pb:')) {
+    // c:pb:m|o:branchId
+    const rest = data.slice('c:pb:'.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const flag = rest.slice(0, sep);
+    const branchId = rest.slice(sep + 1);
+    if (!branchId || (flag !== 'm' && flag !== 'o')) return null;
+    return {
+      kind: 'points_branch',
+      taskType: flag === 'm' ? 'mandatory' : 'optional',
+      branchId,
+    };
+  }
   if (data.startsWith('c:pe:')) {
     const userId = Number(data.slice('c:pe:'.length));
     return Number.isFinite(userId) ? { kind: 'points_employee', userId } : null;
@@ -320,20 +337,46 @@ export function controlPointsTypeInlineKeyboard() {
   };
 }
 
-export function controlPointsTasksInlineKeyboard(
-  rows: Array<{ branch: Branch; work: WorkItem; points: number | null }>
+/** After type: pick a branch that has tasks of that type. */
+export function controlPointsBranchesInlineKeyboard(
+  taskType: WorkTaskType,
+  rows: Array<{ branchId: string; branchName: string; count: number }>
 ) {
-  const keyboard = rows.map(({ branch, work, points }) => [
+  const keyboard = rows.map((row) => [
     {
-      text: truncateButtonText(
-        `${taskTypeListMark(work.taskType)} ${work.title} [${branch.name}]${
-          points != null ? ` · ${points}` : ''
-        }`
-      ),
-      callback_data: CONTROL_CB.pointsPick(branch.id, work.id),
+      text: truncateButtonText(`${row.branchName} (${row.count} ئەرک)`),
+      callback_data: CONTROL_CB.pointsBranch(taskType, row.branchId),
     },
   ]);
   keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+/** All tasks of one type on one branch (including revoked). */
+export function controlPointsTasksInlineKeyboard(
+  rows: Array<{ branchId: string; work: WorkItem; points: number | null }>,
+  opts?: { backTaskType?: WorkTaskType }
+) {
+  const keyboard = rows.map(({ branchId, work, points }, index) => [
+    {
+      text: truncateButtonText(
+        `${index + 1}. ${work.title}${points != null ? ` · ${points}` : ''}${
+          work.status === 'revoked' ? ' [هەڵوەشێنراو]' : ''
+        }`
+      ),
+      callback_data: CONTROL_CB.pointsPick(branchId, work.id),
+    },
+  ]);
+  if (opts?.backTaskType) {
+    keyboard.push([
+      {
+        text: BTN.back,
+        callback_data: CONTROL_CB.pointsType(opts.backTaskType),
+      },
+    ]);
+  } else {
+    keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  }
   return { inline_keyboard: keyboard };
 }
 

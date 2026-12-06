@@ -195,4 +195,52 @@ describe('points account', () => {
       assert.match(points.formatPointsRuleHint('mandatory', 5), /-5/);
     });
   });
+
+  it('lists all tasks per branch/type including revoked for points picker', async () => {
+    await withCleanStores(async ({ erakekan, points }) => {
+      erakekan.addBranch('C');
+      erakekan.addBranch('E');
+      const cOpt = [];
+      for (let i = 1; i <= 5; i += 1) {
+        cOpt.push(erakekan.addWork('C', `ئارەزوو ${i}`, '', 'optional'));
+      }
+      const eMand = [];
+      for (let i = 1; i <= 3; i += 1) {
+        eMand.push(erakekan.addWork('E', `پێویست ${i}`, '', 'mandatory'));
+      }
+      erakekan.assignWorksToPoint('C', [cOpt[0]!.work.id, cOpt[1]!.work.id]);
+      erakekan.revokeWork('C', cOpt[0]!.work.id);
+      erakekan.revokeWork('C', cOpt[1]!.work.id);
+      erakekan.assignWorksToPoint('E', [eMand[0]!.work.id]);
+      erakekan.revokeWork('E', eMand[0]!.work.id);
+
+      const cBranches = points.listPointsBranchesForType('optional');
+      assert.deepEqual(
+        cBranches.map((row) => ({ name: row.branchName, count: row.count })),
+        [{ name: 'C', count: 5 }]
+      );
+      const eBranches = points.listPointsBranchesForType('mandatory');
+      assert.deepEqual(
+        eBranches.map((row) => ({ name: row.branchName, count: row.count })),
+        [{ name: 'E', count: 3 }]
+      );
+
+      const cWorks = points.listPointsWorksForBranch('C', 'optional');
+      assert.equal(cWorks.length, 5);
+      assert.equal(cWorks.filter((row) => row.work.status === 'revoked').length, 2);
+
+      const eWorks = points.listPointsWorksForBranch('E', 'mandatory');
+      assert.equal(eWorks.length, 3);
+      assert.equal(eWorks.filter((row) => row.work.status === 'revoked').length, 1);
+
+      // Points may still be set on revoked master-list tasks.
+      points.setTaskPointsRule(eMand[0]!.branch.id, eMand[0]!.work.id, 9, 1);
+      assert.equal(points.getTaskPointsRule(eMand[0]!.branch.id, eMand[0]!.work.id)?.points, 9);
+      const refreshed = points.listPointsWorksForBranch('E', 'mandatory');
+      assert.equal(
+        refreshed.find((row) => row.work.id === eMand[0]!.work.id)?.points,
+        9
+      );
+    });
+  });
 });
