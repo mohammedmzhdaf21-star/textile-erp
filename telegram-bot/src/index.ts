@@ -15,6 +15,26 @@ async function pollBot(
 ) {
   let offset: number | undefined;
   let lastHeartbeat = 0;
+  // Keep getUpdates moving while handlers (sendMessage) may be slow/retrying.
+  // Serial queue preserves per-bot session order without blocking Telegram acks.
+  const pending: TelegramUpdate[] = [];
+  let draining: Promise<void> = Promise.resolve();
+
+  const enqueue = (update: TelegramUpdate) => {
+    pending.push(update);
+    draining = draining.then(async () => {
+      while (pending.length > 0) {
+        const next = pending.shift();
+        if (!next) break;
+        try {
+          await handleUpdate(next);
+        } catch (error) {
+          console.error(`[${label}] Failed to handle update`, next.update_id, error);
+        }
+      }
+    });
+  };
+
   for (;;) {
     try {
       const updates = await api.getUpdates(offset);
@@ -33,11 +53,7 @@ async function pollBot(
         if (preview) {
           console.log(`[${label}] update ${update.update_id}: ${String(preview).slice(0, 80)}`);
         }
-        try {
-          await handleUpdate(update);
-        } catch (error) {
-          console.error(`[${label}] Failed to handle update`, update.update_id, error);
-        }
+        enqueue(update);
       }
     } catch (error) {
       const detail = String((error as Error)?.message || error || '');

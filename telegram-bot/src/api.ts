@@ -1,3 +1,4 @@
+import { Agent, setGlobalDispatcher } from 'undici';
 import type { TelegramUpdate, TelegramUser } from './types.js';
 
 type ApiResponse<T> = {
@@ -5,6 +6,16 @@ type ApiResponse<T> = {
   description?: string;
   result?: T;
 };
+
+/** Longer connect timeout than undici's 10s default — Cloud VMs often hit ConnectTimeout to api.telegram.org. */
+const telegramAgent = new Agent({
+  connect: { timeout: 30_000 },
+  headersTimeout: 120_000,
+  bodyTimeout: 120_000,
+  keepAliveTimeout: 30_000,
+  keepAliveMaxTimeout: 60_000,
+});
+setGlobalDispatcher(telegramAgent);
 
 function isTransientTelegramNetworkError(error: unknown): boolean {
   const err = error as { name?: string; message?: string; cause?: { code?: string; message?: string } };
@@ -38,7 +49,9 @@ export class TelegramApi {
           headers: { 'Content-Type': 'application/json' },
           body: body ? JSON.stringify(body) : undefined,
           signal: controller.signal,
-        });
+          // Node fetch accepts undici Dispatcher
+          dispatcher: telegramAgent,
+        } as RequestInit);
 
         let payload: ApiResponse<T>;
         try {
@@ -86,6 +99,7 @@ export class TelegramApi {
     // Telegram long-poll `timeout` is seconds the server may hold the request.
     // Client abort must be comfortably above that — a tight 35s budget was
     // aborting healthy polls on slow paths and leaving Point silent for minutes.
+    // retries=1: outer poll loop already backs off on network errors.
     return this.call<TelegramUpdate[]>(
       'getUpdates',
       {
@@ -93,7 +107,8 @@ export class TelegramApi {
         offset,
         allowed_updates: ['message', 'my_chat_member', 'callback_query'],
       },
-      90000
+      90000,
+      1
     );
   }
 
@@ -161,7 +176,8 @@ export class TelegramApi {
         },
         body,
         signal: controller.signal,
-      });
+        dispatcher: telegramAgent,
+      } as RequestInit);
       let payload: ApiResponse<unknown>;
       try {
         payload = (await response.json()) as ApiResponse<unknown>;
@@ -225,7 +241,8 @@ export class TelegramApi {
         },
         body,
         signal: controller.signal,
-      });
+        dispatcher: telegramAgent,
+      } as RequestInit);
       let payload: ApiResponse<unknown>;
       try {
         payload = (await response.json()) as ApiResponse<unknown>;
@@ -342,7 +359,10 @@ export class TelegramApi {
     try {
       const response = await fetch(
         `https://api.telegram.org/file/bot${this.token}/${filePath}`,
-        { signal: controller.signal }
+        {
+          signal: controller.signal,
+          dispatcher: telegramAgent,
+        } as RequestInit
       );
       if (!response.ok) {
         throw new Error(`Failed to download Telegram file (${response.status})`);
