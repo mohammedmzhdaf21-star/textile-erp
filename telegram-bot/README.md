@@ -32,16 +32,22 @@ CAMERA_PORT=3099
 The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
 The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
 
-**Why outages recur:** temporary `*.trycloudflare.com` URLs die/change on restart. Telegram freezes Mini App URLs inside messages, so old buttons go dead.
+**Preferred permanent HTTPS:** ngrok free static domain (fixed URL).
 
-**Permanent (user action on the server):** put `CLOUDFLARE_TUNNEL_TOKEN` in **repo-root** `.env` (from Cloudflare Zero Trust → Tunnels → Install connector). Never paste the token in chat. Then `npm run rebuild:tunnel`. Full steps: [`deploy/cloudflared/README.md`](../deploy/cloudflared/README.md).
+```bash
+# In repo-root .env on the server (never paste secrets in chat):
+# NGROK_AUTHTOKEN=…
+# NGROK_DOMAIN=your-name.ngrok-free.app
+npm run setup:ngrok
+```
 
-**Automatic until then:**
+Full steps: [`deploy/ngrok/README.md`](../deploy/ngrok/README.md).
 
-- PM2 `textile-camera-https-guard` checks the public camera URL every minute, recreates a quick tunnel if needed, rewrites `CAMERA_WEBAPP_URL`, restarts the bot, and alerts the linked report group / control owner.
-- Camera reply keyboard no longer embeds a URL — users tap **📷 کردنەوەی کامێرا** and the bot issues a **fresh** Mini App link at click time (also **🔄 نوێکردنەوەی کامێرا**).
+**Automatic:**
 
-Manual repair:
+- PM2 `textile-ngrok-camera` + `textile-camera-https-guard` (ngrok → named CF → quick tunnel fallback).
+- Alerts the linked report group when the tunnel is down/replaced.
+- Camera reply keyboard issues a **fresh** Mini App link at click time (**📷 کردنەوەی کامێرا**).
 
 ```bash
 npm run ensure:camera-https

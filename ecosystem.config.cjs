@@ -45,7 +45,20 @@ module.exports = {
       exec_mode: 'fork',
     },
     {
-      // Self-heal camera Mini App HTTPS (named domain or quick tunnel).
+      // Stable camera Mini App HTTPS via ngrok free static domain (NGROK_* in root .env).
+      name: 'textile-ngrok-camera',
+      script: path.join(root, 'scripts/run-ngrok-camera.sh'),
+      interpreter: 'bash',
+      cwd: root,
+      autorestart: true,
+      max_restarts: 200,
+      restart_delay: 5000,
+      min_uptime: '10s',
+      // Do not start until NGROK_AUTHTOKEN + NGROK_DOMAIN exist — use: npm run setup:ngrok
+      // Guard will start it when vars are present.
+    },
+    {
+      // Self-heal camera Mini App HTTPS (ngrok primary → named CF → quick tunnel).
       name: 'textile-camera-https-guard',
       script: path.join(root, 'scripts/camera-https-guard-loop.sh'),
       interpreter: 'bash',

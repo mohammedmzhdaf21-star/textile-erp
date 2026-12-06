@@ -130,11 +130,27 @@ print((bot or {}).get("pm2_env",{}).get("status","missing"))' 2>/dev/null || ech
 }
 
 ensure_pm2_app textile-telegram-bot
-# Minute watchdog: recreate quick tunnel / prefer named domain, rewrite URL, alert, restart bot.
-chmod +x "$ROOT/scripts/camera-https-guard-loop.sh" "$ROOT/scripts/alert-camera-tunnel.sh" 2>/dev/null || true
+
+# Stable ngrok camera tunnel when NGROK_* are set in root .env (never log the token).
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/ngrok-env.sh"
+chmod +x \
+  "$ROOT/scripts/camera-https-guard-loop.sh" \
+  "$ROOT/scripts/alert-camera-tunnel.sh" \
+  "$ROOT/scripts/run-ngrok-camera.sh" \
+  "$ROOT/scripts/install-ngrok.sh" 2>/dev/null || true
+if ngrok_vars_configured "$ROOT"; then
+  log "ensure-telegram-bot: NGROK_* present — ensuring textile-ngrok-camera"
+  ensure_pm2_app textile-ngrok-camera
+else
+  log "ensure-telegram-bot: NGROK_* not set — skip textile-ngrok-camera (see deploy/ngrok/README.md)"
+fi
+
+# Minute watchdog: ngrok primary → named CF → quick tunnel; alert + restart bot.
 ensure_pm2_app textile-camera-https-guard
 
 pm2_cmd save >>"$LOG_FILE" 2>&1 || true
 log "ensure-telegram-bot: done"
 pm2_cmd describe textile-telegram-bot | sed -n '1,25p' | tee -a "$LOG_FILE" || true
+pm2_cmd describe textile-ngrok-camera 2>/dev/null | sed -n '1,15p' | tee -a "$LOG_FILE" || true
 pm2_cmd describe textile-camera-https-guard | sed -n '1,20p' | tee -a "$LOG_FILE" || true

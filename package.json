@@ -18,6 +18,8 @@
     "ensure:24-7": "bash scripts/ensure-24-7.sh",
     "ensure:telegram-bot": "bash scripts/ensure-telegram-bot.sh",
     "ensure:camera-https": "bash scripts/ensure-camera-https.sh",
+    "setup:ngrok": "bash scripts/setup-ngrok.sh",
+    "install:ngrok": "bash scripts/install-ngrok.sh",
     "setup:boot-persistence": "bash scripts/setup-boot-persistence.sh",
     "build": "tsc",
     "studio": "prisma studio",

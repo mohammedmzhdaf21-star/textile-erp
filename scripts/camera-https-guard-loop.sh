@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Self-healing camera Mini App HTTPS watchdog (PM2-supervised).
-# Every minute: prefer named domain, else keep/repair quick tunnel, rewrite
-# CAMERA_WEBAPP_URL, restart the bot when the URL changes, and alert.
+# Prefers stable ngrok domain; falls back via ensure-camera-https.sh.
+# Alerts the report group when the tunnel is down or the URL is replaced.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/ngrok-env.sh"
+
 INTERVAL="${CAMERA_HTTPS_GUARD_INTERVAL_SEC:-60}"
 STATE_FILE="$ROOT/deploy/camera-webapp-url.state"
 LOG_FILE="$ROOT/deploy/camera-https-guard.log"
@@ -37,7 +40,12 @@ write_state() {
 }
 
 PREV="$(cat "$STATE_FILE" 2>/dev/null || true)"
-log "camera-https-guard started (interval=${INTERVAL}s) prev=${PREV:-none}"
+if ngrok_vars_configured "$ROOT"; then
+  MODE="ngrok"
+else
+  MODE="fallback"
+fi
+log "camera-https-guard started (interval=${INTERVAL}s mode=$MODE) prev=${PREV:-none}"
 
 while true; do
   if CAMERA_HTTPS_SKIP_BOT_RESTART=1 bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG_FILE" 2>&1; then
@@ -47,7 +55,7 @@ while true; do
       log "camera-https-guard: WARN ensure ok but CAMERA_WEBAPP_URL empty (fails=$FAILS)"
       if [[ "$FAILS" -eq 1 || $((FAILS % 5)) -eq 0 ]]; then
         bash "$ROOT/scripts/alert-camera-tunnel.sh" \
-          "⚠️ Camera HTTPS ensure ran but CAMERA_WEBAPP_URL is empty. Set CLOUDFLARE_TUNNEL_TOKEN in root .env for a stable named tunnel, or check quick-tunnel logs." \
+          "⚠️ Camera HTTPS ensure ran but CAMERA_WEBAPP_URL is empty. Set NGROK_AUTHTOKEN + NGROK_DOMAIN in root .env (server only), then: npm run setup:ngrok" \
           >>"$LOG_FILE" 2>&1 || true
       fi
     else
@@ -55,9 +63,13 @@ while true; do
       if [[ "$CODE" != "200" ]]; then
         FAILS=$((FAILS + 1))
         log "camera-https-guard: WARN public URL unhealthy HTTP $CODE ($NEW) fails=$FAILS"
+        if ngrok_vars_configured "$ROOT"; then
+          log "camera-https-guard: restarting textile-ngrok-camera"
+          pm2_cmd restart textile-ngrok-camera --update-env >>"$LOG_FILE" 2>&1 || true
+        fi
         if [[ "$FAILS" -eq 1 || $((FAILS % 5)) -eq 0 ]]; then
           bash "$ROOT/scripts/alert-camera-tunnel.sh" \
-            "⚠️ Camera Mini App URL unhealthy (HTTP $CODE): $NEW — attempting repair next cycle." \
+            "⚠️ Camera Mini App URL unhealthy (HTTP $CODE): $NEW — repairing (ngrok/quick-tunnel)." \
             >>"$LOG_FILE" 2>&1 || true
         fi
       else
@@ -68,7 +80,7 @@ while true; do
 Old: ${PREV:-<none>}
 New: $NEW
 
-Old camera buttons are stale — users should tap «📷 کردنەوەی کامێرا» or «🔄 نوێکردنەوەی کامێرا» (opens current URL)." \
+Tap «📷 کردنەوەی کامێرا» for a fresh open." \
             >>"$LOG_FILE" 2>&1 || true
           pm2_cmd restart textile-telegram-bot --update-env >>"$LOG_FILE" 2>&1 || true
           PREV="$NEW"
@@ -90,7 +102,7 @@ Old camera buttons are stale — users should tap «📷 کردنەوەی کام
     log "camera-https-guard: ERROR ensure-camera-https failed (fails=$FAILS)"
     if [[ "$FAILS" -eq 1 || $((FAILS % 5)) -eq 0 ]]; then
       bash "$ROOT/scripts/alert-camera-tunnel.sh" \
-        "🚨 Camera HTTPS ensure failed (${FAILS}x). Named tunnel may need CLOUDFLARE_TUNNEL_TOKEN in root .env (do not paste the token in chat — write it on the server). Quick tunnel may be rate-limited." \
+        "🚨 Camera HTTPS ensure failed (${FAILS}x). Prefer NGROK_AUTHTOKEN + NGROK_DOMAIN in root .env (never paste in chat), then npm run setup:ngrok." \
         >>"$LOG_FILE" 2>&1 || true
     fi
   fi

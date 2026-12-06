@@ -53,3 +53,12 @@ describe('camera keyboard + live URL', () => {
     assert.equal(url, 'https://erp.kutalimzhda.com/telegram-camera');
   });
 });
+
+describe('ngrok-style CAMERA_WEBAPP_URL shape', () => {
+  it('uses https origin without path for direct camera tunnel', () => {
+    const url = resolveCameraPublicUrl((key) =>
+      key === 'CAMERA_WEBAPP_URL' ? 'https://demo.ngrok-free.app' : null
+    );
+    assert.equal(url, 'https://demo.ngrok-free.app');
+  });
+});
