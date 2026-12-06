@@ -43,8 +43,27 @@ That prefers the named domain when healthy, otherwise starts a temporary quick t
 
 ## Bots
 
-1. **Point bot** — take / complete works with photos
+1. **Point bot** — take / complete works with photos; posts completion albums to the linked report group
 2. **Info bot** — add/remove branches and works
+
+## Report group (completion albums)
+
+Before+after albums go to one linked Telegram group (point bot only).
+
+Bots **cannot** join via invite links such as `https://t.me/+…`. A human must add the bot.
+
+1. Open the target group.
+2. Add **`@Kutalimzhdapoint_bot`** (point bot) as a member.
+3. In that group, send **`/link`** (or just adding the bot auto-binds on `my_chat_member`).
+4. Confirm with **`/status`** — it should show the group title and chat id.
+5. Complete any task with before+after photos; the album posts there.
+
+Permissions:
+
+- Privacy mode can stay **ON** (`/link` still works).
+- Admin is **not** required unless the group only allows admins to send media — then grant the bot permission to post photos/messages.
+
+Optional env fallback (if you already know the numeric chat id): `TELEGRAM_REPORT_GROUP_CHAT_ID` in `.env` (see `.env.example`). `/link` still preferred.
 
 ## Setup (tokens)
 

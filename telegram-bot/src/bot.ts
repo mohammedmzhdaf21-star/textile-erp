@@ -130,12 +130,12 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         event.chat.id,
         [
-          `ئەم گرووپە بە @${this.profile.username} بەسترا.`,
+          `ئەم گرووپە وەک گرووپی ڕاپۆرت بە @${this.profile.username} بەسترا.`,
           `ناو: ${linked.title}`,
           '',
-          'ئەرکەکان لە بۆتی زانیاری دادەنرێن و لێرە وەردەگیرێن.',
-        ].join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+          'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
+          'ئەگەر پێویست بوو دووبارە /link بنێرە یان /status بۆ پشتڕاستکردنەوە.',
+        ].join('\n')
       );
       return;
     }
@@ -634,8 +634,11 @@ export class StandaloneTelegramBot {
         const linked = writeLinkedGroup(toLinkedGroup(message.chat));
         await this.api.sendMessage(
           chatId,
-          `ئەم گرووپە بە @${this.profile.username} بەسترا.\nناو: ${linked.title}`,
-          { reply_markup: pointHomeKeyboard() }
+          [
+            `ئەم گرووپە وەک گرووپی ڕاپۆرت بە @${this.profile.username} بەسترا.`,
+            `ناو: ${linked.title}`,
+            'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
+          ].join('\n')
         );
         return;
       }
@@ -652,8 +655,16 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         linked
-          ? `گرووپی بەستراو: ${linked.title}\nجۆر: ${linked.type}\nناسنامە: ${linked.chatId}`
-          : 'هێشتا گرووپێک نەبەستراوە. لینکی startgroup بەکاربهێنە یان /link بنێرە.',
+          ? [
+              'گرووپی ڕاپۆرت (ئەلبومی تەواوبوون):',
+              `ناو: ${linked.title}`,
+              `جۆر: ${linked.type}`,
+              `ناسنامە: ${linked.chatId}`,
+            ].join('\n')
+          : [
+              'هێشتا گرووپی ڕاپۆرت نەبەستراوە.',
+              `سەرەتا @${this.profile.username} زیاد بکە بۆ گرووپەکە، پاشان لەناو گرووپ /link بنێرە.`,
+            ].join('\n'),
         { reply_markup: pointHomeKeyboard() }
       );
       return;
@@ -661,7 +672,7 @@ export class StandaloneTelegramBot {
 
     if (parsed.command === 'unlink') {
       clearLinkedGroup();
-      await this.api.sendMessage(chatId, 'گرووپی بەستراو پاککرایەوە.', {
+      await this.api.sendMessage(chatId, 'گرووپی ڕاپۆرت پاککرایەوە — ئەلبومی تەواوبوون ناچێتە هیچ گرووپێک تا دووبارە /link بکەیت.', {
         reply_markup: pointHomeKeyboard(),
       });
       return;
@@ -671,7 +682,11 @@ export class StandaloneTelegramBot {
       if (!isGroupChat(message.chat.type)) {
         await this.api.sendMessage(
           chatId,
-          'سەرەتا من زیاد بکە بۆ گرووپێک، یان لینکی Create / link group بەکاربهێنە.',
+          [
+            'بۆ بەستنی گرووپی ڕاپۆرت:',
+            `1) @${this.profile.username} زیاد بکە بۆ گرووپەکە (لینکی ئینڤایت بۆت ناکاتە ژوورەوە).`,
+            '2) لەناو هەمان گرووپ /link بنێرە.',
+          ].join('\n'),
           { reply_markup: pointHomeKeyboard() }
         );
         return;
@@ -679,8 +694,11 @@ export class StandaloneTelegramBot {
       const linked = writeLinkedGroup(toLinkedGroup(message.chat));
       await this.api.sendMessage(
         chatId,
-        `ئەم گرووپە بە @${this.profile.username} بەسترا.\nناو: ${linked.title}`,
-        { reply_markup: pointHomeKeyboard() }
+        [
+          `ئەم گرووپە وەک گرووپی ڕاپۆرت بە @${this.profile.username} بەسترا.`,
+          `ناو: ${linked.title}`,
+          'دوای تەواوبوونی ئەرک، وێنەی پێش+دوای لێرە وەک ئەلبوم دەنێردرێت.',
+        ].join('\n')
       );
     }
   }

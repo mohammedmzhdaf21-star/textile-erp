@@ -17,21 +17,37 @@ export function getStorePath() {
   return storePath;
 }
 
+/**
+ * Completion-album / report destination.
+ * Prefer the live `/link` binding in linked-group.json.
+ * Optional fallback: TELEGRAM_REPORT_GROUP_CHAT_ID (+ optional TELEGRAM_REPORT_GROUP_TITLE).
+ */
 export function readLinkedGroup(): LinkedGroup | null {
   try {
-    if (!fs.existsSync(storePath)) return null;
-    const raw = fs.readFileSync(storePath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<LinkedGroup>;
-    if (!parsed.chatId || !parsed.title || !parsed.type || !parsed.linkedAt) return null;
-    return {
-      chatId: String(parsed.chatId),
-      title: String(parsed.title),
-      type: String(parsed.type),
-      linkedAt: String(parsed.linkedAt),
-    };
+    if (fs.existsSync(storePath)) {
+      const raw = fs.readFileSync(storePath, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<LinkedGroup>;
+      if (parsed.chatId && parsed.title && parsed.type && parsed.linkedAt) {
+        return {
+          chatId: String(parsed.chatId),
+          title: String(parsed.title),
+          type: String(parsed.type),
+          linkedAt: String(parsed.linkedAt),
+        };
+      }
+    }
   } catch {
-    return null;
+    // fall through to env
   }
+
+  const chatId = process.env.TELEGRAM_REPORT_GROUP_CHAT_ID?.trim();
+  if (!chatId) return null;
+  return {
+    chatId,
+    title: process.env.TELEGRAM_REPORT_GROUP_TITLE?.trim() || 'Report group',
+    type: process.env.TELEGRAM_REPORT_GROUP_TYPE?.trim() || 'supergroup',
+    linkedAt: process.env.TELEGRAM_REPORT_GROUP_LINKED_AT?.trim() || new Date(0).toISOString(),
+  };
 }
 
 export function writeLinkedGroup(group: LinkedGroup): LinkedGroup {

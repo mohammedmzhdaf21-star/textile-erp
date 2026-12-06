@@ -44,8 +44,8 @@ export function toLinkedGroup(chat: TelegramChat): LinkedGroup {
 export function helpText(botUsername: string, linked: LinkedGroup | null): string {
   const url = buildStartGroupUrl(botUsername);
   const linkedLine = linked
-    ? `گرووپی بەستراو: ${linked.title}`
-    : 'هێشتا گرووپێک نەبەستراوە.';
+    ? `گرووپی ڕاپۆرت (ئەلبومی تەواوبوون): ${linked.title}`
+    : 'هێشتا گرووپی ڕاپۆرت نەبەستراوە — بۆتی پۆینت زیاد بکە بۆ گرووپەکە، پاشان /link بنێرە.';
 
   return [
     `بۆتی پۆینت @${botUsername}`,
@@ -62,7 +62,10 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
     '4) وێنەی دوای بنێرە — ئەرک دادەخرێت / تەواوکرا',
     'تا ئەرکی چالاک تەواو نەبێت ناتوانیت ئەرکێکی تر وەربگریت.',
     '',
-    'بەستنی گرووپ:',
+    'گرووپی ڕاپۆرت (وێنەی پێش+دوای دوای تەواوبوون):',
+    `1) @${botUsername} زیاد بکە بۆ گرووپەکە (بۆت ناتوانێت خۆی بە لینکی ئینڤایت بێتە ژوورەوە).`,
+    '2) لەناو گرووپەکە /link بنێرە — یان هەر زیادکردنەکە خۆکار دەبەستێت.',
+    '3) /status بۆ پشتڕاستکردنەوە.',
     url,
     '',
     'فەرمانەکان: /erakekan /my /branches /status /link /unlink /help',
