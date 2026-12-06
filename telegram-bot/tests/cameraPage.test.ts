@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+
+const htmlPath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../public/camera/index.html'
+);
+
+describe('camera Mini App page (attendance front camera)', () => {
+  it('uses getUserMedia front camera for attendance with flip, no file picker', () => {
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    assert.match(html, /getUserMedia/);
+    assert.match(html, /facingMode:\s*\{\s*ideal:\s*facing/);
+    assert.match(html, /facingMode:\s*\{\s*exact:\s*facing/);
+    assert.match(html, /enumerateDevices/);
+    assert.match(html, /id="flip"/);
+    assert.match(html, /preferredFacing = isAttendance \? 'user'/);
+    assert.match(html, /playsinline/);
+    assert.match(html, /webkit-playsinline/);
+    assert.match(html, /mirrorPreview/);
+    assert.match(html, /drawImage\(video/);
+    assert.doesNotMatch(html, /<input[^>]*type=["']file["']/i);
+    assert.doesNotMatch(html, /capture=["'](?:environment|user|camera)["']/i);
+    // Attendance never loops for more photos after upload.
+    assert.match(html, /data\.needMore && !isAttendance/);
+  });
+});

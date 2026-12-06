@@ -42,7 +42,37 @@
         object-fit: cover;
         display: block;
       }
+      #video.mirror {
+        transform: scaleX(-1);
+      }
       #preview {
+        display: none;
+      }
+      #preview.mirror {
+        transform: scaleX(-1);
+      }
+      #flip {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        z-index: 2;
+        border: 0;
+        border-radius: 999px;
+        padding: 10px 14px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+      }
+      #startCam {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        border: 0;
+        background: rgba(0, 0, 0, 0.72);
+        color: #fff;
+        font-size: 1.05rem;
+        font-weight: 700;
         display: none;
       }
       .actions {
@@ -50,7 +80,7 @@
         gap: 10px;
         margin-top: 14px;
       }
-      button {
+      button.action {
         border: 0;
         border-radius: 10px;
         padding: 14px 16px;
@@ -88,14 +118,17 @@
     <h1 id="title">وێنە (تەنها کامێرا)</h1>
     <p id="subtitle">١) وێنە بگرە تا پیشان بدرێت  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.</p>
     <div class="stage">
-      <video id="video" playsinline muted autoplay></video>
+      <button id="flip" type="button" hidden>🔄 گۆڕینی کامێرا</button>
+      <button id="startCam" type="button">📷 کردنەوەی کامێرا (دەستی)</button>
+      <!-- playsinline + muted required for iOS Safari / Telegram WebView autoplay -->
+      <video id="video" playsinline webkit-playsinline muted autoplay></video>
       <img id="preview" alt="preview" />
       <canvas id="canvas" hidden></canvas>
     </div>
     <div class="actions">
-      <button id="capture" type="button">📷 گرتنی وێنە</button>
-      <button id="send" type="button">📤 ناردن بۆ چاتی تێلێگرام</button>
-      <button id="retake" type="button">دووبارە بگرە</button>
+      <button id="capture" class="action" type="button">📷 گرتنی وێنە</button>
+      <button id="send" class="action" type="button">📤 ناردن بۆ چاتی تێلێگرام</button>
+      <button id="retake" class="action" type="button">دووبارە بگرە</button>
     </div>
     <div id="status" hidden></div>
 
@@ -116,32 +149,34 @@
       const kind =
         kindParam === 'after' ? 'after' : kindParam === 'attendance' ? 'attendance' : 'before';
       const camToken = params.get('cam') || '';
-      const facingMode = kind === 'attendance' ? 'user' : 'environment';
+      const isAttendance = kind === 'attendance';
+      /** Preferred facing: attendance → front (user); task photos → back (environment). */
+      let preferredFacing = isAttendance ? 'user' : 'environment';
 
-      const labels =
-        kind === 'attendance'
+      const labels = isAttendance
+        ? {
+            title: 'سێڵفی ئامادەبوون',
+            subtitle:
+              'کامێرای پێشەوە (سێڵفی). گەلەری/فایل قەدەغەیە. ئەگەر پشتەوەیە: «گۆڕینی کامێرا».',
+            success: '✅ سێڵفی نێردرا. دەتوانیت چاتەکە دابخەیت.',
+            mainCapture: '📷 گرتنی سێڵفی',
+            mainSend: '📤 ناردن',
+          }
+        : kind === 'after'
           ? {
-              title: 'سێڵفی ئامادەبوون',
-              subtitle: 'تەنها کامێرای پێشەوە — یەک وێنە. گەلەری/فایل قەدەغەیە. ١) بگرە  ٢) بنێرە.',
-              success: '✅ سێڵفی نێردرا. دەتوانیت چاتەکە دابخەیت.',
-              mainCapture: '📷 گرتنی سێڵفی',
-              mainSend: '📤 ناردن',
+              title: 'وێنەی دوای (٣–٥ دانە)',
+              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوکردن.',
+              success: '✅ وێنەی دوای نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوکردن دابگرە.',
+              mainCapture: '📷 گرتنی وێنەی دوای',
+              mainSend: '📤 ناردن بۆ چات',
             }
-          : kind === 'after'
-            ? {
-                title: 'وێنەی دوای (٣–٥ دانە)',
-                subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوکردن.',
-                success: '✅ وێنەی دوای نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوکردن دابگرە.',
-                mainCapture: '📷 گرتنی وێنەی دوای',
-                mainSend: '📤 ناردن بۆ چات',
-              }
-            : {
-                title: 'وێنەی پێش (٣–٥ دانە)',
-                subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوبوون.',
-                success: '✅ وێنەی پێش نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوبوون دابگرە.',
-                mainCapture: '📷 گرتنی وێنەی پێش',
-                mainSend: '📤 ناردن بۆ چات',
-              };
+          : {
+              title: 'وێنەی پێش (٣–٥ دانە)',
+              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوبوون.',
+              success: '✅ وێنەی پێش نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوبوون دابگرە.',
+              mainCapture: '📷 گرتنی وێنەی پێش',
+              mainSend: '📤 ناردن بۆ چات',
+            };
 
       document.getElementById('title').textContent = labels.title;
       document.getElementById('subtitle').textContent = labels.subtitle;
@@ -153,13 +188,24 @@
       const captureBtn = document.getElementById('capture');
       const sendBtn = document.getElementById('send');
       const retakeBtn = document.getElementById('retake');
+      const flipBtn = document.getElementById('flip');
+      const startCamBtn = document.getElementById('startCam');
       const statusEl = document.getElementById('status');
+
+      // Hard iOS attributes (attribute + property).
+      video.setAttribute('playsinline', 'true');
+      video.setAttribute('webkit-playsinline', 'true');
+      video.muted = true;
+      video.playsInline = true;
 
       let stream = null;
       let imageBase64 = null;
       let clientUploadId = null;
       let busy = false;
       let phase = 'live'; // live | preview
+      let videoInputs = [];
+      let currentDeviceId = null;
+      let mirrorPreview = isAttendance;
 
       function newUploadId() {
         return (
@@ -192,6 +238,16 @@
         return basePath + 'upload';
       }
 
+      function applyMirrorClass() {
+        if (mirrorPreview) {
+          video.classList.add('mirror');
+          preview.classList.add('mirror');
+        } else {
+          video.classList.remove('mirror');
+          preview.classList.remove('mirror');
+        }
+      }
+
       function syncMainButton() {
         if (!tg || !tg.MainButton) return;
         try {
@@ -209,6 +265,196 @@
         } catch (_) {}
       }
 
+      function stopStreamTracks(s) {
+        if (!s) return;
+        try {
+          s.getTracks().forEach(function (t) {
+            try {
+              t.stop();
+            } catch (_) {}
+          });
+        } catch (_) {}
+      }
+
+      function stopCamera() {
+        stopStreamTracks(stream);
+        stream = null;
+        video.srcObject = null;
+      }
+
+      async function refreshVideoInputs() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+          videoInputs = [];
+          return;
+        }
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          videoInputs = all.filter(function (d) {
+            return d.kind === 'videoinput';
+          });
+        } catch (_) {
+          videoInputs = [];
+        }
+        flipBtn.hidden = videoInputs.length < 2 && !isAttendance ? true : false;
+        // Always show flip for attendance so user can recover if back camera opened.
+        if (isAttendance) flipBtn.hidden = false;
+      }
+
+      function trackLabelLooksFront(label) {
+        const l = String(label || '').toLowerCase();
+        return /front|user|face|selfie|پێش|سێڵفی/.test(l);
+      }
+
+      function trackLabelLooksBack(label) {
+        const l = String(label || '').toLowerCase();
+        return /back|rear|environment|پس|دوا/.test(l);
+      }
+
+      function pickDeviceIdForFacing(facing) {
+        if (!videoInputs.length) return null;
+        if (facing === 'user') {
+          const front = videoInputs.find(function (d) {
+            return trackLabelLooksFront(d.label);
+          });
+          if (front) return front.deviceId;
+          // Prefer first non-back if labels exist
+          const notBack = videoInputs.find(function (d) {
+            return d.label && !trackLabelLooksBack(d.label);
+          });
+          return (notBack || videoInputs[0]).deviceId;
+        }
+        const back = videoInputs.find(function (d) {
+          return trackLabelLooksBack(d.label);
+        });
+        if (back) return back.deviceId;
+        return (videoInputs[videoInputs.length - 1] || videoInputs[0]).deviceId;
+      }
+
+      async function getStreamForFacing(facing, deviceId) {
+        const attempts = [];
+        if (deviceId) {
+          attempts.push({
+            audio: false,
+            video: {
+              deviceId: { exact: deviceId },
+              width: { ideal: 1280 },
+              height: { ideal: 1280 },
+            },
+          });
+        }
+        // facingMode ideal then exact — iOS often ignores ideal alone for front.
+        attempts.push({
+          audio: false,
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 1280 },
+          },
+        });
+        attempts.push({
+          audio: false,
+          video: {
+            facingMode: { exact: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 1280 },
+          },
+        });
+        attempts.push({ audio: false, video: { facingMode: facing } });
+        attempts.push({ audio: false, video: true });
+
+        let lastErr = null;
+        for (let i = 0; i < attempts.length; i += 1) {
+          try {
+            return await navigator.mediaDevices.getUserMedia(attempts[i]);
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        throw lastErr || new Error('getUserMedia failed');
+      }
+
+      function updateMirrorFromStream(s, facing) {
+        let facingNow = facing;
+        try {
+          const track = s && s.getVideoTracks && s.getVideoTracks()[0];
+          const settings = track && track.getSettings ? track.getSettings() : {};
+          if (settings.facingMode === 'user' || settings.facingMode === 'environment') {
+            facingNow = settings.facingMode;
+          } else if (settings.deviceId && videoInputs.length) {
+            const match = videoInputs.find(function (d) {
+              return d.deviceId === settings.deviceId;
+            });
+            if (match) {
+              if (trackLabelLooksFront(match.label)) facingNow = 'user';
+              else if (trackLabelLooksBack(match.label)) facingNow = 'environment';
+            }
+            currentDeviceId = settings.deviceId || currentDeviceId;
+          }
+        } catch (_) {}
+        mirrorPreview = facingNow === 'user';
+        preferredFacing = facingNow;
+        applyMirrorClass();
+      }
+
+      async function startCamera(opts) {
+        const options = opts || {};
+        showStatus('');
+        startCamBtn.style.display = 'none';
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          alertError('ئەم ئامێرە کامێرای ڕاستەوخۆ پشتگیری ناکات (تەنها getUserMedia).');
+          return false;
+        }
+        try {
+          stopCamera();
+          const facing = options.facing || preferredFacing;
+          const deviceId =
+            options.deviceId ||
+            (options.forceDevicePick ? pickDeviceIdForFacing(facing) : currentDeviceId);
+          stream = await getStreamForFacing(facing, deviceId || null);
+          video.srcObject = stream;
+          video.muted = true;
+          try {
+            await video.play();
+          } catch (playErr) {
+            // iOS often needs a user gesture — show tap-to-start overlay.
+            startCamBtn.style.display = 'block';
+            showStatus('بۆ کردنەوەی کامێرا دوگمەی ناو پەڕەکە دابگرە (مۆڵەتی کامێرا).', false);
+          }
+          await refreshVideoInputs();
+          updateMirrorFromStream(stream, facing);
+          // If attendance but we landed on back camera, try once more with exact user / front device.
+          if (isAttendance && preferredFacing !== 'user' && !options.skipFrontRetry) {
+            const frontId = pickDeviceIdForFacing('user');
+            if (frontId && frontId !== currentDeviceId) {
+              return startCamera({ facing: 'user', deviceId: frontId, skipFrontRetry: true });
+            }
+            try {
+              stopCamera();
+              stream = await getStreamForFacing('user', null);
+              video.srcObject = stream;
+              await video.play();
+              await refreshVideoInputs();
+              updateMirrorFromStream(stream, 'user');
+            } catch (_) {
+              // keep whatever we have; flip button available
+            }
+          }
+          syncMainButton();
+          showStatus(
+            preferredFacing === 'user' ? 'کامێرای پێشەوە چالاکە.' : 'کامێرای پشتەوە چالاکە.',
+            true
+          );
+          return true;
+        } catch (err) {
+          startCamBtn.style.display = 'block';
+          alertError(
+            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە و دوگمەکە دابگرە.\n' +
+              ((err && err.message) || '')
+          );
+          return false;
+        }
+      }
+
       function fitCanvasFromVideo() {
         const maxSide = 960;
         let w = video.videoWidth || 0;
@@ -218,11 +464,19 @@
         canvas.width = Math.max(1, Math.round(w * scale));
         canvas.height = Math.max(1, Math.round(h * scale));
         const ctx = canvas.getContext('2d');
+        // Match mirrored preview so the saved selfie matches what the user saw.
+        if (mirrorPreview) {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         return true;
       }
 
       function captureJpegBase64() {
+        if (!stream || !video.srcObject) {
+          throw new Error('کامێرای ڕاستەوخۆ ناکاراە — فایل/گەلەری قەدەغەیە.');
+        }
         if (!fitCanvasFromVideo()) {
           throw new Error('کامێرا ئامادە نییە — چاوەڕوان بە تا وێنە دەرکەوێت.');
         }
@@ -244,8 +498,11 @@
 
       function showPreview(dataUrl) {
         preview.src = dataUrl;
+        // Preview image is already mirrored in the canvas when needed — don't double-mirror.
+        preview.classList.remove('mirror');
         preview.style.display = 'block';
         video.style.display = 'none';
+        flipBtn.hidden = true;
         captureBtn.style.display = 'none';
         sendBtn.style.display = 'block';
         retakeBtn.style.display = 'block';
@@ -263,48 +520,44 @@
         sendBtn.style.display = 'none';
         sendBtn.disabled = false;
         retakeBtn.style.display = 'none';
+        if (isAttendance || videoInputs.length > 1) flipBtn.hidden = false;
         phase = 'live';
+        applyMirrorClass();
         syncMainButton();
       }
 
-      async function startCamera() {
-        showStatus('');
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          alertError('ئەم ئامێرە کامێرا پشتگیری ناکات.');
-          return;
-        }
+      async function flipCamera() {
+        if (busy || phase !== 'live') return;
+        busy = true;
+        flipBtn.disabled = true;
         try {
-          if (stream) {
-            stream.getTracks().forEach(function (t) {
-              t.stop();
-            });
+          await refreshVideoInputs();
+          let nextFacing = preferredFacing === 'user' ? 'environment' : 'user';
+          let nextDeviceId = null;
+          if (videoInputs.length >= 2) {
+            const idx = Math.max(
+              0,
+              videoInputs.findIndex(function (d) {
+                return d.deviceId === currentDeviceId;
+              })
+            );
+            const next = videoInputs[(idx + 1) % videoInputs.length];
+            nextDeviceId = next.deviceId;
+            if (trackLabelLooksFront(next.label)) nextFacing = 'user';
+            else if (trackLabelLooksBack(next.label)) nextFacing = 'environment';
           }
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: {
-              facingMode: { ideal: facingMode },
-              width: { ideal: 1280 },
-              height: { ideal: 1280 },
-            },
+          currentDeviceId = nextDeviceId;
+          preferredFacing = nextFacing;
+          await startCamera({
+            facing: nextFacing,
+            deviceId: nextDeviceId,
+            forceDevicePick: !nextDeviceId,
+            skipFrontRetry: true,
           });
-          video.srcObject = stream;
-          await video.play();
-          syncMainButton();
-        } catch (err) {
-          alertError(
-            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە.\n' + ((err && err.message) || '')
-          );
+        } finally {
+          busy = false;
+          flipBtn.disabled = false;
         }
-      }
-
-      function stopCamera() {
-        if (stream) {
-          stream.getTracks().forEach(function (t) {
-            t.stop();
-          });
-          stream = null;
-        }
-        video.srcObject = null;
       }
 
       async function doCapture() {
@@ -323,7 +576,7 @@
           clientUploadId = newUploadId();
           showPreview(shot.dataUrl);
           stopCamera();
-          showStatus('وێنەکە ئامادەیە — «ناردن بۆ چات» دابگرە.', true);
+          showStatus('وێنەکە ئامادەیە — «ناردن» دابگرە.', true);
         } catch (err) {
           alertError((err && err.message) || 'گرتن سەرنەکەوت');
           captureBtn.disabled = false;
@@ -349,8 +602,6 @@
           return;
         }
         const initData = (tg && tg.initData) || '';
-        // Prefer signed cam token from the bot button URL — some Telegram clients
-        // leave initData empty even inside a real Mini App.
         if (!camToken && !initData) {
           alertError(
             'بەستەری کامێرا کۆنە یان نادروستە. لە بۆت «🔄 نوێکردنەوەی کامێرا» دابگرە و دووبارە بکەوە.'
@@ -375,7 +626,6 @@
           }, 60000);
           const headers = {
             'Content-Type': 'application/json',
-            // Free ngrok: keep uploads from being replaced by the interstitial HTML page.
             'ngrok-skip-browser-warning': '1',
           };
           if (initData) headers['X-Telegram-Init-Data'] = initData;
@@ -408,9 +658,7 @@
           const progress =
             data.progress ||
             (typeof data.count === 'number' ? data.count + '/3 کەمترین' : '');
-          const okMsg = progress
-            ? labels.success + '\n' + progress
-            : labels.success;
+          const okMsg = progress ? labels.success + '\n' + progress : labels.success;
           showStatus(okMsg, true);
           if (tg) {
             try {
@@ -423,8 +671,8 @@
             } catch (_) {}
           }
 
-          if (data.needMore) {
-            // Stay in Mini App so the user can capture the next photo (up to max 5).
+          // Attendance is always a single photo — never loop for more.
+          if (data.needMore && !isAttendance) {
             imageBase64 = null;
             clientUploadId = null;
             phase = 'live';
@@ -435,6 +683,7 @@
             captureBtn.style.display = 'block';
             captureBtn.disabled = false;
             sendBtn.disabled = false;
+            if (isAttendance || videoInputs.length > 1) flipBtn.hidden = false;
             await startCamera();
             showStatus(
               (progress ? progress + '\n' : '') + 'وێنەی تر بگرە، یان لە چات بەردەوام بە.',
@@ -481,6 +730,13 @@
         showLive();
         await startCamera();
       });
+      flipBtn.addEventListener('click', function () {
+        flipCamera();
+      });
+      startCamBtn.addEventListener('click', async function () {
+        startCamBtn.style.display = 'none';
+        await startCamera({ facing: preferredFacing, forceDevicePick: true });
+      });
 
       if (tg && tg.MainButton) {
         try {
@@ -491,7 +747,9 @@
         } catch (_) {}
       }
 
-      startCamera();
+      applyMirrorClass();
+      // Try auto-start; if iOS blocks, startCam overlay appears.
+      startCamera({ facing: preferredFacing, forceDevicePick: isAttendance });
     </script>
   </body>
 </html>
