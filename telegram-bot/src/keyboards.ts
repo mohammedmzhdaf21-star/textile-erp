@@ -14,6 +14,7 @@ export const BTN = {
   removeWork: 'سڕینەوەی ئەرک',
   help: 'یارمەتی',
   back: 'گەڕانەوە',
+  refreshCamera: '🔄 نوێکردنەوەی کامێرا',
 } as const;
 
 /** Telegram button label limit */
@@ -162,6 +163,7 @@ export function pointBeforeCameraKeyboard(cameraUrl: string) {
           web_app: { url: cameraUrl },
         },
       ],
+      [BTN.refreshCamera],
       [BTN.myTasks, BTN.back],
     ],
     resize_keyboard: true,

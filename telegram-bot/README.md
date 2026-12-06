@@ -32,6 +32,15 @@ CAMERA_PORT=3099
 The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
 The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
 
+If Cloudflare shows **Error 1033** (tunnel down), run:
+
+```bash
+bash scripts/ensure-camera-https.sh
+# or: npm run ensure:telegram-bot
+```
+
+That prefers the named domain when healthy, otherwise starts a temporary quick tunnel and updates `CAMERA_WEBAPP_URL`. Then tap **🔄 نوێکردنەوەی کامێرا** in the point bot (old camera buttons still point at the dead URL). For a stable production URL, set `CLOUDFLARE_TUNNEL_TOKEN` in root `.env` and run `npm run rebuild:tunnel`.
+
 ## Bots
 
 1. **Point bot** — take / complete works with photos

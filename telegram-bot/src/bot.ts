@@ -529,6 +529,17 @@ export class StandaloneTelegramBot {
     const userId = message.from?.id;
     const parsed = extractCommandPayload(text, this.profile.username);
 
+    // Re-send camera Mini App button with the current HTTPS URL (after tunnel recovery).
+    if (text === BTN.refreshCamera && userId && session.kind === 'await_before') {
+      const prompt = this.beforeCameraPrompt(session.branchId, session.workId);
+      await this.api.sendMessage(
+        chatId,
+        ['بەستەری کامێرا نوێکرایەوە.', '', prompt.text].join('\n'),
+        { reply_markup: prompt.reply_markup }
+      );
+      return;
+    }
+
     if (text === BTN.branches || parsed?.command === 'branches') {
       await this.showBranchesPicker(chatId);
       return;

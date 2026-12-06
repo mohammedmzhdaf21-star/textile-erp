@@ -32,6 +32,14 @@ if ! grep -qE '^\s*TELEGRAM_BOT_TOKEN\s*=\s*.+' "$BOT_DIR/.env"; then
 fi
 
 chmod +x "$BOT_DIR/scripts/run-bot.sh"
+chmod +x "$ROOT/scripts/ensure-camera-https.sh" 2>/dev/null || true
+
+# Before-photo Mini App needs public HTTPS (named tunnel or quick-tunnel fallback).
+if bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG_FILE" 2>&1; then
+  log "ensure-telegram-bot: camera HTTPS ready"
+else
+  log "ensure-telegram-bot: WARN camera HTTPS ensure failed (camera button may show Error 1033)"
+fi
 
 if [[ ! -d "$BOT_DIR/node_modules" ]]; then
   log "ensure-telegram-bot: npm install"
