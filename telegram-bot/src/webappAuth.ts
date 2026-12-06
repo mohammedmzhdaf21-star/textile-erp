@@ -1,10 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+export type CameraPhotoKind = 'before' | 'after' | 'attendance';
+
 export type CameraTokenPayload = {
   userId: number;
   branchId: string;
   workId: string;
-  kind: 'before' | 'after';
+  kind: CameraPhotoKind;
   exp: number;
 };
 
@@ -89,7 +91,7 @@ export function validateCameraToken(
   expected?: {
     branchId?: string;
     workId?: string;
-    kind?: 'before' | 'after';
+    kind?: CameraPhotoKind;
   }
 ): AuthOk | AuthFail {
   if (!token || !botToken) {
@@ -119,7 +121,7 @@ export function validateCameraToken(
   if (!payload?.userId || !payload.branchId || !payload.workId) {
     return { ok: false, error: 'تۆکنی کامێرا ناتەواوە' };
   }
-  if (payload.kind !== 'before' && payload.kind !== 'after') {
+  if (payload.kind !== 'before' && payload.kind !== 'after' && payload.kind !== 'attendance') {
     return { ok: false, error: 'جۆری تۆکن نادروستە' };
   }
   if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {

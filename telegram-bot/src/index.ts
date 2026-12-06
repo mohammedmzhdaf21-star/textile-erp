@@ -1,11 +1,13 @@
 import { TelegramApi } from './api.js';
+import { resolveAttendanceChatId } from './attendance.js';
+import { startAttendanceScheduler } from './attendanceScheduler.js';
 import { StandaloneTelegramBot } from './bot.js';
 import { resolveCameraPublicUrl, startCameraServer } from './cameraServer.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
 import { countStats, getErakekanPath } from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
-import { getStorePath, readLinkedGroup } from './store.js';
+import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
 import type { TelegramUpdate } from './types.js';
 
 async function pollBot(
@@ -147,6 +149,24 @@ async function main() {
   } else {
     console.log('No group linked yet. Open the URL above in Telegram to create or pick a group.');
   }
+
+  const attendanceDest = resolveAttendanceChatId();
+  console.log(`Attendance group store: ${getAttendanceGroupStorePath()}`);
+  if (attendanceDest.chatId) {
+    console.log(
+      `Attendance selfie chat: ${attendanceDest.title || attendanceDest.chatId} (${attendanceDest.chatId}) via ${attendanceDest.source}`
+    );
+  } else {
+    console.log(
+      'Attendance selfie chat: not linked — queue until /attendance_link in the attendance group (or ATTENDANCE_CHAT_ID).'
+    );
+  }
+
+  startAttendanceScheduler({
+    api: mainApi,
+    botToken: mainToken,
+    resolvePublicCameraUrl: () => resolveCameraPublicUrl(loadEnvKey),
+  });
 
   const pollers: Array<Promise<void>> = [
     pollBot('main', mainApi, (update) => mainBot.handleUpdate(update)),

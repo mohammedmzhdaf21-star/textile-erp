@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+
+async function withAttendanceStore(run: (mod: typeof import('../src/attendance.js')) => void | Promise<void>) {
+  const mod = await import('../src/attendance.js');
+  const tmpPath = path.join(
+    os.tmpdir(),
+    `attendance-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`
+  );
+  mod.setAttendanceStorePathForTests(tmpPath);
+  try {
+    await run(mod);
+  } finally {
+    mod.setAttendanceStorePathForTests(null);
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+  }
+}
+
+describe('attendance daily titles + reminders', () => {
+  it('swaps Friday 9:30 vs weekday 9:00', async () => {
+    await withAttendanceStore(async (att) => {
+      // 2026-12-04 is Friday UTC; use noon Baghdad = 09:00 UTC
+      const friday = new Date('2026-12-04T06:00:00.000Z'); // 09:00 Asia/Baghdad
+      const thursday = new Date('2026-12-03T06:00:00.000Z');
+      assert.equal(att.isFriday(friday, 'Asia/Baghdad'), true);
+      assert.equal(att.todayAttendanceTitle(friday, 'Asia/Baghdad'), att.ATTENDANCE_TITLE_FRIDAY);
+      assert.equal(att.todayAttendanceTitle(thursday, 'Asia/Baghdad'), att.ATTENDANCE_TITLE_WEEKDAY);
+      assert.equal(att.isAttendanceTitleVisibleToday(att.ATTENDANCE_TITLE_FRIDAY, friday), true);
+      assert.equal(att.isAttendanceTitleVisibleToday(att.ATTENDANCE_TITLE_WEEKDAY, friday), false);
+      assert.equal(att.isAttendanceTitleVisibleToday(att.ATTENDANCE_TITLE_WEEKDAY, thursday), true);
+      assert.equal(att.isAttendanceTitleVisibleToday(att.ATTENDANCE_TITLE_FRIDAY, thursday), false);
+    });
+  });
+
+  it('marks late after deadline and keeps reminder idempotent', async () => {
+    await withAttendanceStore(async (att) => {
+      const lateThu = new Date('2026-12-03T06:05:00.000Z'); // 09:05 Baghdad
+      assert.equal(att.isLateForAttendance(lateThu, 'Asia/Baghdad'), true);
+      const onTime = new Date('2026-12-03T05:59:00.000Z'); // 08:59
+      assert.equal(att.isLateForAttendance(onTime, 'Asia/Baghdad'), false);
+
+      const friLate = new Date('2026-12-04T06:31:00.000Z'); // 09:31 Fri
+      assert.equal(att.isLateForAttendance(friLate, 'Asia/Baghdad'), true);
+
+      const reminderAt = new Date('2026-12-03T05:55:30.000Z'); // 08:55
+      assert.equal(att.isReminderMinute(reminderAt, 'Asia/Baghdad'), true);
+      assert.equal(att.wasReminderSentToday(42, reminderAt), false);
+      att.markReminderSent(42, reminderAt);
+      assert.equal(att.wasReminderSentToday(42, reminderAt), true);
+    });
+  });
+
+  it('records one selfie per day with clientUploadId idempotency', async () => {
+    await withAttendanceStore(async (att) => {
+      const at = new Date('2026-12-03T05:50:00.000Z');
+      const first = att.recordAttendanceSelfie({
+        userId: 7,
+        name: 'Ali',
+        photoPath: '/tmp/a.jpg',
+        clientUploadId: 'u_1',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(first.created, true);
+      assert.equal(first.completion.late, false);
+
+      const retry = att.recordAttendanceSelfie({
+        userId: 7,
+        name: 'Ali',
+        photoPath: '/tmp/a2.jpg',
+        clientUploadId: 'u_1',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(retry.replaced, true);
+      assert.equal(retry.created, false);
+
+      const secondShot = att.recordAttendanceSelfie({
+        userId: 7,
+        name: 'Ali',
+        photoPath: '/tmp/b.jpg',
+        clientUploadId: 'u_2',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(secondShot.created, false);
+      assert.equal(secondShot.replaced, false);
+      assert.equal(att.hasCompletedAttendanceToday(7, at), true);
+    });
+  });
+
+  it('queues posts when no attendance chat is configured', async () => {
+    await withAttendanceStore(async (att) => {
+      delete process.env.ATTENDANCE_CHAT_ID;
+      delete process.env.TELEGRAM_ATTENDANCE_CHAT_ID;
+      // Isolate from live attendance-group.json by not using linked file in resolve —
+      // resolveAttendanceChatId reads data/attendance-group.json from package data dir.
+      // For unit test, enqueue path is enough:
+      const completion = att.recordAttendanceSelfie({
+        userId: 9,
+        name: 'Sara',
+        photoPath: null,
+        clientUploadId: 'u_q',
+        at: new Date('2026-12-03T05:40:00.000Z'),
+        timeZone: 'Asia/Baghdad',
+      }).completion;
+      const post = att.enqueueAttendancePost(completion);
+      assert.ok(post.id);
+      assert.equal(att.listPendingAttendancePosts().length, 1);
+      att.removePendingAttendancePost(post.id);
+      assert.equal(att.listPendingAttendancePosts().length, 0);
+    });
+  });
+});
+
+describe('erakekan attendance visibility in open list', () => {
+  it('hides Friday title on weekdays and vice versa', async () => {
+    const erakekan = await import('../src/erakekan.js');
+    const tmpPath = path.join(
+      os.tmpdir(),
+      `erakekan-att-${process.pid}-${Date.now()}.json`
+    );
+    erakekan.setErakekanStorePathForTests(tmpPath);
+    try {
+      erakekan.addBranch('E');
+      const a = erakekan.addWork('E', 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت', '', 'mandatory');
+      const b = erakekan.addWork('E', 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت', '', 'mandatory');
+      erakekan.assignWorksToPoint('E', [a.work.id, b.work.id]);
+      process.env.ATTENDANCE_TZ = 'Asia/Baghdad';
+      // listOpenWorks uses Date.now — just assert helpers
+      assert.equal(erakekan.isAttendanceWorkTitle(a.work.title), true);
+      assert.equal(erakekan.isAttendanceWorkVisibleToday(a.work.title, new Date('2026-12-03T06:00:00Z')), true);
+      assert.equal(erakekan.isAttendanceWorkVisibleToday(b.work.title, new Date('2026-12-03T06:00:00Z')), false);
+      assert.equal(erakekan.isAttendanceWorkVisibleToday(b.work.title, new Date('2026-12-04T06:00:00Z')), true);
+    } finally {
+      erakekan.setErakekanStorePathForTests(null);
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    }
+  });
+});

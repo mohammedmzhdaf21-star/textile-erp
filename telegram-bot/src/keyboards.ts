@@ -16,6 +16,7 @@ export const BTN = {
   erakekan: 'ئەرکەکان',
   branches: 'لقەکان',
   myTasks: 'ئەرکەکانی من',
+  attendance: '📷 ئامادەبوون (سێڵفی)',
   addBranch: 'زیادکردنی لق',
   listBranches: 'لیستی لقەکان',
   removeBranch: 'سڕینەوەی لق',
@@ -240,6 +241,7 @@ export function controlAssignWorksInlineKeyboard(
 export function pointHomeKeyboard() {
   return {
     keyboard: [
+      [BTN.attendance],
       [BTN.erakekan, BTN.myTasks],
       [BTN.branches, BTN.help],
     ],
@@ -252,7 +254,7 @@ export function pointHomeKeyboard() {
  * Telegram freezes web_app URLs in keyboards; after a tunnel rotate those buttons die.
  * Users tap «کردنەوەی کامێرا» and the bot sends a fresh Mini App link at click time.
  */
-export function pointCameraKeyboard(_kind: 'before' | 'after' = 'before') {
+export function pointCameraKeyboard(_kind: 'before' | 'after' | 'attendance' = 'before') {
   return {
     keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.myTasks, BTN.back]],
     resize_keyboard: true,
@@ -260,11 +262,16 @@ export function pointCameraKeyboard(_kind: 'before' | 'after' = 'before') {
 }
 
 /** Inline Mini App button with a freshly built HTTPS URL (valid for this message only). */
-export function pointCameraWebAppInline(cameraUrl: string, kind: 'before' | 'after' = 'before') {
+export function pointCameraWebAppInline(
+  cameraUrl: string,
+  kind: 'before' | 'after' | 'attendance' = 'before'
+) {
   const label =
-    kind === 'after'
-      ? `📷 وێنەی دوای (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`
-      : `📷 وێنەی پێش (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`;
+    kind === 'attendance'
+      ? '📷 سێڵفی ئامادەبوون'
+      : kind === 'after'
+        ? `📷 وێنەی دوای (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`
+        : `📷 وێنەی پێش (${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX})`;
   return {
     inline_keyboard: [
       [
@@ -273,6 +280,15 @@ export function pointCameraWebAppInline(cameraUrl: string, kind: 'before' | 'aft
           web_app: { url: cameraUrl },
         },
       ],
+    ],
+  };
+}
+
+export function pointAttendanceActionsKeyboard() {
+  return {
+    inline_keyboard: [
+      [{ text: '📷 سێڵفی ئامادەبوون', callback_data: POINT_CB.attendance }],
+      [{ text: BTN.back, callback_data: POINT_CB.home }],
     ],
   };
 }
@@ -294,6 +310,7 @@ export const POINT_CB = {
   done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
   /** Confirm after-photo set (≥3) and complete the task. */
   completeAfter: (branchId: string, workId: string) => `p:ca:${branchId}:${workId}`,
+  attendance: 'p:att',
   mine: 'p:m',
   home: 'p:h',
 } as const;
@@ -302,6 +319,7 @@ export function parsePointCallback(data: string):
   | { kind: 'home' }
   | { kind: 'branches' }
   | { kind: 'mine' }
+  | { kind: 'attendance' }
   | { kind: 'branch'; branchId: string }
   | { kind: 'work'; branchId: string; workId: string }
   | { kind: 'take'; branchId: string; workId: string }
@@ -311,6 +329,7 @@ export function parsePointCallback(data: string):
   if (data === POINT_CB.home) return { kind: 'home' };
   if (data === POINT_CB.branches) return { kind: 'branches' };
   if (data === POINT_CB.mine) return { kind: 'mine' };
+  if (data === POINT_CB.attendance) return { kind: 'attendance' };
   if (data.startsWith('p:br:')) {
     const branchId = data.slice('p:br:'.length);
     return branchId ? { kind: 'branch', branchId } : null;

@@ -21,7 +21,7 @@ export function extractCommandPayload(
     .trim()
     .match(
       new RegExp(
-        `^/(start|link|status|unlink|help|features|erakekan|tasks|branches|my|mine)(?:@${username})?(?:\\s+(.+))?$`,
+        `^/(start|link|status|unlink|help|features|erakekan|tasks|branches|my|mine|attendance_link|link_attendance|attendance_status|attendance_unlink|attendance_test|attendance)(?:@${username})?(?:\\s+(.+))?$`,
         'i'
       )
     );
@@ -51,12 +51,13 @@ export function helpText(botUsername: string, linked: LinkedGroup | null): strin
     `بۆتی پۆینت @${botUsername}`,
     'ئەرکەکان لە بۆتی زانیاری دادەنرێن و لێرە وەردەگیرێن.',
     '',
+    '• ئامادەبوون — سێڵفی ڕۆژانە (جیا لە ئەرکی چالاک)',
     '• ئەرکەکان — ئەرکە کراوەکان وەربگرە',
     '• ئەرکەکانی من — ئەرکەکانی خۆت بەردەوام بکە',
     '• لقەکان — بەپێی لق بگەڕێ',
     '',
     'ڕێگا:',
-    '1) ئەرک وەربگرە (تەنها یەک ئەرکی چالاک لە یەک کاتدا)',
+    '1) ئەرک وەربگرە (تەنها یەک ئەرکی چالاک لە یەک کاتدا؛ ئامادەبوون ئەمە ناگرێتەوە)',
     '2) وێنەی پێش بنێرە (لانیکەم ٣، زۆرترین ٥) — ئەرک قبوڵ دەبێت',
     '3) «تەواوبوونی ئەرک» دابگرە (دوای لانیکەم ٣ وێنەی پێش)',
     '4) وێنەی دوای بنێرە (لانیکەم ٣، زۆرترین ٥) پاشان تەواوکردن',

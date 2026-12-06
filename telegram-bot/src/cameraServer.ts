@@ -4,6 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
 import {
+  attendanceCameraBranchId,
+  getZonedParts,
+  recordAttendanceSelfie,
+} from './attendance.js';
+import { deliverAttendanceSelfie } from './attendanceNotify.js';
+import {
   TASK_PHOTO_MAX,
   TASK_PHOTO_MIN,
   canConfirmAfterPhotos,
@@ -25,12 +31,17 @@ import {
   pointHomeKeyboard,
 } from './keyboards.js';
 import { clearPointSession, setPointSession } from './sessions.js';
-import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
+import {
+  signCameraToken,
+  validateCameraToken,
+  validateWebAppInitData,
+  type CameraPhotoKind,
+} from './webappAuth.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(rootDir, 'public', 'camera');
 
-type PhotoKind = 'before' | 'after';
+type PhotoKind = CameraPhotoKind;
 
 type UploadBody = {
   branchId?: string;
@@ -44,7 +55,7 @@ type UploadBody = {
 };
 
 function normalizePhotoKind(value: unknown): PhotoKind | null {
-  if (value === 'before' || value === 'after') return value;
+  if (value === 'before' || value === 'after' || value === 'attendance') return value;
   return null;
 }
 
@@ -204,7 +215,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
 
         const kind = normalizePhotoKind(body.kind);
         if (!kind) {
-          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after)' });
+          sendJson(res, 400, { ok: false, error: 'جۆری وێنە نادروستە (before/after/attendance)' });
           return;
         }
         if (!body.branchId || !body.workId || !body.imageBase64) {
@@ -254,6 +265,52 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         const slotHint = clientUploadId ? clientUploadId.replace(/[^\w.-]/g, '').slice(0, 24) : String(stamp);
         const localPath = path.join(dir, `${body.workId}-${kind}-${slotHint}.jpg`);
         fs.writeFileSync(localPath, buffer);
+
+        // --- Daily attendance selfie (single photo; not take/active-task; not report group) ---
+        if (kind === 'attendance') {
+          const { localDate } = getZonedParts();
+          if (body.branchId !== attendanceCameraBranchId()) {
+            sendJson(res, 400, { ok: false, error: 'ناسنامەی ئامادەبوون نادروستە' });
+            return;
+          }
+          const recorded = recordAttendanceSelfie({
+            userId: auth.userId,
+            username: auth.username,
+            name: auth.name,
+            photoPath: localPath,
+            clientUploadId,
+          });
+          if (recorded.created || recorded.replaced) {
+            void deliverAttendanceSelfie(options.api, recorded.completion).catch((error) => {
+              console.error('[attendance] deliver after upload failed', error);
+            });
+          }
+          const statusLine = recorded.completion.late
+            ? 'دواکەوتوو تۆمارکرا (late).'
+            : 'لە کاتدا تۆمارکرا (on time).';
+          const msg = recorded.created
+            ? `✅ سێڵفی ئامادەبوون وەرگیرا.\n${statusLine}`
+            : recorded.replaced
+              ? `✅ هەمان سێڵفی نوێکرایەوە.\n${statusLine}`
+              : `ℹ️ پێشتر ئەمڕۆ ئامادەبوونت تۆمار کراوە.\n${statusLine}`;
+          try {
+            await options.api.sendMessage(auth.userId, msg, {
+              reply_markup: pointHomeKeyboard(),
+            });
+          } catch (error) {
+            console.error('[attendance] ack DM failed', error);
+          }
+          sendJson(res, 200, {
+            ok: true,
+            kind: 'attendance',
+            localDate,
+            late: recorded.completion.late,
+            created: recorded.created,
+            replaced: recorded.replaced,
+            message: msg,
+          });
+          return;
+        }
 
         const saved = {
           fileId: `camera:${body.workId}:${kind}:${clientUploadId || stamp}`,

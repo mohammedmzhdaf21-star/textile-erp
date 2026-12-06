@@ -1,5 +1,16 @@
 import { TelegramApi } from './api.js';
 import {
+  attendanceCameraBranchId,
+  attendanceCameraWorkId,
+  getTodayCompletion,
+  getZonedParts,
+  hasCompletedAttendanceToday,
+  registerEmployee,
+  resolveAttendanceChatId,
+  todayAttendanceTitle,
+} from './attendance.js';
+import { sendAttendanceReminderToUser } from './attendanceScheduler.js';
+import {
   TASK_PHOTO_MAX,
   TASK_PHOTO_MIN,
   activeTaskBlockMessage,
@@ -9,6 +20,7 @@ import {
   findBranch,
   findWork,
   getUserActiveWork,
+  isAttendanceWorkTitle,
   listBranches,
   listOpenWorks,
   listUserActiveWorks,
@@ -25,6 +37,7 @@ import {
   parsePointCallback,
   pointAfterCameraKeyboard,
   pointAfterProgressKeyboard,
+  pointAttendanceActionsKeyboard,
   pointAwaitAfterKeyboard,
   pointBeforeCameraKeyboard,
   pointBeforeProgressKeyboard,
@@ -44,12 +57,20 @@ import {
   isGroupChat,
   toLinkedGroup,
 } from './link.js';
+import { isControlOwner } from './owner.js';
 import {
   clearPointSession,
   getPointSession,
   setPointSession,
 } from './sessions.js';
-import { clearLinkedGroup, readLinkedGroup, writeLinkedGroup } from './store.js';
+import {
+  clearAttendanceGroup,
+  clearLinkedGroup,
+  readAttendanceGroup,
+  readLinkedGroup,
+  writeAttendanceGroup,
+  writeLinkedGroup,
+} from './store.js';
 import type { BotProfile, TelegramUpdate, TelegramUser } from './types.js';
 
 function takerFromUser(user: TelegramUser) {
@@ -76,7 +97,7 @@ export class StandaloneTelegramBot {
   private buildLiveCameraUrl(
     branchId: string,
     workId: string,
-    kind: 'before' | 'after',
+    kind: 'before' | 'after' | 'attendance',
     userId: number
   ): string | null {
     const base = this.liveCameraPublicUrl();
@@ -85,6 +106,65 @@ export class StandaloneTelegramBot {
       userId,
       botToken: this.botToken,
     });
+  }
+
+  private registerPointUser(user: TelegramUser | undefined | null) {
+    if (!user?.id) return;
+    registerEmployee({
+      userId: user.id,
+      username: user.username || null,
+      name: user.first_name || 'employee',
+    });
+  }
+
+  private async openAttendanceSelfie(chatId: number, userId: number, note?: string) {
+    const { localDate } = getZonedParts();
+    const title = todayAttendanceTitle();
+    if (hasCompletedAttendanceToday(userId)) {
+      const done = getTodayCompletion(userId);
+      await this.api.sendMessage(
+        chatId,
+        [
+          '✅ ئەمڕۆ ئامادەبوونت تۆمار کراوە.',
+          `ئەرک: ${done?.title || title}`,
+          done ? `کات: ${done.localTime} — ${done.late ? 'دواکەوتوو' : 'لە کاتدا'}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        { reply_markup: pointHomeKeyboard() }
+      );
+      return;
+    }
+    const url = this.buildLiveCameraUrl(
+      attendanceCameraBranchId(),
+      attendanceCameraWorkId(localDate),
+      'attendance',
+      userId
+    );
+    const intro = note || `ئامادەبوونی ئەمڕۆ: ${title}`;
+    if (!url) {
+      await this.api.sendMessage(
+        chatId,
+        [
+          intro,
+          '',
+          'CAMERA_WEBAPP_URL دانەنراوە — ناتوانرێت کامێرا بکرێتەوە.',
+        ].join('\n'),
+        { reply_markup: pointHomeKeyboard() }
+      );
+      return;
+    }
+    await this.api.sendMessage(
+      chatId,
+      [
+        intro,
+        '',
+        'تەنها سێڵفی لە کامێرای پێشەوە (گەلەری قەدەغەیە).',
+        'ئەم ئەرکە «وەرگرتن» و ئەرکی چالاک ناگرێتەوە.',
+        'دوگمەی خوارەوە دابگرە:',
+      ].join('\n'),
+      { reply_markup: pointCameraWebAppInline(url, 'attendance') }
+    );
   }
 
   private cameraPrompt(
@@ -259,6 +339,12 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    if (parsed.kind === 'attendance') {
+      this.registerPointUser(user);
+      await this.openAttendanceSelfie(chatId, user.id);
+      return;
+    }
+
     if (parsed.kind === 'branch') {
       await this.showWorksPicker(chatId, messageId, parsed.branchId, user.id);
       return;
@@ -271,6 +357,16 @@ export class StandaloneTelegramBot {
 
     if (parsed.kind === 'take') {
       try {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          this.registerPointUser(user);
+          await this.openAttendanceSelfie(
+            chatId,
+            user.id,
+            `ئامادەبوون: ${existing.work.title} (بەبێ وەرگرتنی ئەرک)`
+          );
+          return;
+        }
         const result = takeWork(parsed.branchId, parsed.workId, takerFromUser(user));
         setPointSession(user.id, {
           kind: 'await_before',
@@ -415,7 +511,7 @@ export class StandaloneTelegramBot {
       return;
     }
 
-    const openWorks = branch.works.filter((work) => work.status === 'open');
+    const openWorks = listOpenWorks(branch.id).map((row) => row.work);
     if (openWorks.length === 0) {
       const text = `لقی "${branch.name}" ئەرکی کراوەی نییە بۆ وەرگرتن.`;
       const markup = pointBranchesInlineKeyboard(listBranches());
@@ -429,6 +525,7 @@ export class StandaloneTelegramBot {
 
     const lines = [
       `ئەرکە کراوەکانی لقی "${branch.name}" (${openWorks.length}) — دانەیەک هەڵبژێرە:`,
+      'تێبینی: ئامادەبوون (سێڵفی) بەبێ وەرگرتنی ئەرکە — ئەرکی چالاک ناگرێتەوە.',
     ];
     if (userId != null) {
       const active = getUserActiveWork(userId);
@@ -486,6 +583,23 @@ export class StandaloneTelegramBot {
       ? `\nوەرگر: ${work.takenBy.username ? `@${work.takenBy.username}` : work.takenBy.name}`
       : '';
     const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nجۆر: ${taskTypeLabel(work.taskType)}\nدۆخ: ${statusLabel(work.status)}${who}`;
+
+    if (work.status === 'open' && isAttendanceWorkTitle(work.title)) {
+      const done = hasCompletedAttendanceToday(userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          header,
+          '',
+          '📷 ئەمە ئەرکی ئامادەبوونی ڕۆژانەیە (سێڵفی).',
+          'وەرگرتنی ئەرک پێویست نییە و ئەرکی چالاک ناگرێتەوە.',
+          done ? '✅ ئەمڕۆ تۆمارکراوە.' : 'هێشتا ئەمڕۆ تۆمار نەکراوە — سێڵفی بنێرە.',
+        ].join('\n'),
+        { reply_markup: pointAttendanceActionsKeyboard() }
+      );
+      return;
+    }
 
     if (work.status === 'open') {
       const active = getUserActiveWork(userId);
@@ -702,6 +816,10 @@ export class StandaloneTelegramBot {
     const userId = message.from?.id;
     const parsed = extractCommandPayload(text, this.profile.username);
 
+    if (!isGroupChat(message.chat.type) && message.from) {
+      this.registerPointUser(message.from);
+    }
+
     // Open / refresh camera at click time with the current HTTPS URL (survives tunnel rotates).
     if (
       (text === BTN.openCamera || text === BTN.refreshCamera) &&
@@ -734,6 +852,12 @@ export class StandaloneTelegramBot {
     if (text === BTN.myTasks || parsed?.command === 'my' || parsed?.command === 'mine') {
       if (!userId) return;
       await this.showMyTasks(chatId, userId);
+      return;
+    }
+
+    if (text === BTN.attendance) {
+      if (!userId) return;
+      await this.openAttendanceSelfie(chatId, userId);
       return;
     }
 
@@ -815,6 +939,122 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    if (
+      parsed.command === 'attendance_link' ||
+      parsed.command === 'link_attendance'
+    ) {
+      if (!isGroupChat(message.chat.type)) {
+        await this.api.sendMessage(
+          chatId,
+          [
+            'بۆ بەستنی گرووپی ئامادەبوون (سێڵفی — جیا لە گرووپی ڕاپۆرت):',
+            `1) @${this.profile.username} زیاد بکە بۆ گرووپی «هاتن بۆ دەوام» (ئینڤایت بۆت ناکاتە ژوورەوە).`,
+            `2) لەناو هەمان گرووپ بنێرە: /attendance_link@${this.profile.username}`,
+            `3) پشتڕاستکردنەوە: /attendance_status@${this.profile.username}`,
+            '',
+            '⚠️ /link تەنها بۆ گرووپی ڕاپۆرتە — بۆ ئامادەبوون /attendance_link بەکاربهێنە.',
+          ].join('\n'),
+          { reply_markup: pointHomeKeyboard() }
+        );
+        return;
+      }
+      const report = readLinkedGroup();
+      if (report && report.chatId === String(message.chat.id)) {
+        await this.api.sendMessage(
+          chatId,
+          '⚠️ ئەم چاتە هەمان گرووپی ڕاپۆرتە. گرووپێکی جیاواز بۆ سێڵفی ئامادەبوون بەکاربهێنە، یان سەرەتا /unlinkی ڕاپۆرت بکە.'
+        );
+        return;
+      }
+      const linked = writeAttendanceGroup(toLinkedGroup(message.chat));
+      await this.api.sendMessage(
+        chatId,
+        [
+          `✅ ئەم گرووپە وەک گرووپی ئامادەبوون (سێڵفی) بەسترا.`,
+          `ناو: ${linked.title}`,
+          `ناسنامە: ${linked.chatId}`,
+          'سێڵفیەکانی هاتن بۆ دەوام لێرە دەنێردرێن — نەک گرووپی ڕاپۆرت.',
+          `پشتڕاستکردنەوە: /attendance_status@${this.profile.username}`,
+        ].join('\n')
+      );
+      return;
+    }
+
+    if (parsed.command === 'attendance_status') {
+      const att = readAttendanceGroup();
+      const resolved = resolveAttendanceChatId();
+      const inGroup = isGroupChat(message.chat.type);
+      await this.api.sendMessage(
+        chatId,
+        att
+          ? [
+              'گرووپی ئامادەبوون (سێڵفی):',
+              `ناو: ${att.title}`,
+              `جۆر: ${att.type}`,
+              `ناسنامە: ${att.chatId}`,
+              `سەرچاوە: ${resolved.source}`,
+              inGroup && att.chatId === String(chatId)
+                ? '✅ ئەم چاتە هەمان گرووپی ئامادەبوونە.'
+                : '',
+              `گرووپی ڕاپۆرت جیاواز بێت: /status@${this.profile.username}`,
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : [
+              'هێشتا گرووپی ئامادەبوون نەبەستراوە.',
+              `لە گرووپی سێڵفی: /attendance_link@${this.profile.username}`,
+            ].join('\n'),
+        inGroup ? undefined : { reply_markup: pointHomeKeyboard() }
+      );
+      return;
+    }
+
+    if (parsed.command === 'attendance_unlink') {
+      if (!isControlOwner(userId)) {
+        await this.api.sendMessage(chatId, 'تەنها خاوەن دەتوانێت گرووپی ئامادەبوون لابدات.');
+        return;
+      }
+      clearAttendanceGroup();
+      await this.api.sendMessage(
+        chatId,
+        'گرووپی ئامادەبوون پاککرایەوە — سێڵفیەکان دەچنە سەریەک تا دووبارە /attendance_link بکەیت.',
+        isGroupChat(message.chat.type) ? undefined : { reply_markup: pointHomeKeyboard() }
+      );
+      return;
+    }
+
+    if (parsed.command === 'attendance_test') {
+      if (!userId || !isControlOwner(userId)) {
+        await this.api.sendMessage(chatId, 'تەنها خاوەن دەتوانێت تاقیکردنەوەی ئامادەبوون بکات.');
+        return;
+      }
+      this.registerPointUser(message.from);
+      const result = await sendAttendanceReminderToUser(
+        {
+          api: this.api,
+          botToken: this.botToken,
+          resolvePublicCameraUrl: () => this.liveCameraPublicUrl(),
+        },
+        userId,
+        { force: true }
+      );
+      await this.api.sendMessage(
+        chatId,
+        result.sent
+          ? '✅ بیرخستنەوەی تاقیکردنەوە نێردرا (DM).'
+          : `ℹ️ نەنێردرا: ${result.reason || 'نەزانراو'}`,
+        { reply_markup: pointHomeKeyboard() }
+      );
+      return;
+    }
+
+    if (parsed.command === 'attendance') {
+      if (!userId) return;
+      this.registerPointUser(message.from);
+      await this.openAttendanceSelfie(chatId, userId);
+      return;
+    }
+
     if (parsed.command === 'link') {
       if (!isGroupChat(message.chat.type)) {
         await this.api.sendMessage(
@@ -824,8 +1064,22 @@ export class StandaloneTelegramBot {
             `1) @${this.profile.username} زیاد بکە بۆ گرووپەکە (لینکی ئینڤایت بۆت ناکاتە ژوورەوە — بە Add members زیاد بکە).`,
             `2) لەناو هەمان گرووپ /link@${this.profile.username} بنێرە.`,
             `3) /status@${this.profile.username} بۆ پشتڕاستکردنەوە.`,
+            '',
+            `بۆ گرووپی ئامادەبوون (سێڵفی) بەکاریانمەهێنە — /attendance_link@${this.profile.username}`,
           ].join('\n'),
           { reply_markup: pointHomeKeyboard() }
+        );
+        return;
+      }
+      const att = readAttendanceGroup();
+      if (att && att.chatId === String(message.chat.id)) {
+        await this.api.sendMessage(
+          chatId,
+          [
+            '⚠️ ئەم چاتە گرووپی ئامادەبوونە.',
+            `بۆ سێڵفی: /attendance_link@${this.profile.username} (پێشتر بەستراوە ئەگەر پێویست بێت).`,
+            `بۆ ڕاپۆرت گرووپێکی تر بەکاربهێنە و /link@${this.profile.username} لەوێ بنێرە.`,
+          ].join('\n')
         );
         return;
       }

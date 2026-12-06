@@ -112,25 +112,36 @@
       const params = new URLSearchParams(location.search);
       const branchId = params.get('branchId') || '';
       const workId = params.get('workId') || '';
-      const kind = params.get('kind') === 'after' ? 'after' : 'before';
+      const kindParam = params.get('kind') || 'before';
+      const kind =
+        kindParam === 'after' ? 'after' : kindParam === 'attendance' ? 'attendance' : 'before';
       const camToken = params.get('cam') || '';
+      const facingMode = kind === 'attendance' ? 'user' : 'environment';
 
       const labels =
-        kind === 'after'
+        kind === 'attendance'
           ? {
-              title: 'وێنەی دوای (٣–٥ دانە)',
-              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوکردن.',
-              success: '✅ وێنەی دوای نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوکردن دابگرە.',
-              mainCapture: '📷 گرتنی وێنەی دوای',
-              mainSend: '📤 ناردن بۆ چات',
+              title: 'سێڵفی ئامادەبوون',
+              subtitle: 'تەنها کامێرای پێشەوە — یەک وێنە. گەلەری/فایل قەدەغەیە. ١) بگرە  ٢) بنێرە.',
+              success: '✅ سێڵفی نێردرا. دەتوانیت چاتەکە دابخەیت.',
+              mainCapture: '📷 گرتنی سێڵفی',
+              mainSend: '📤 ناردن',
             }
-          : {
-              title: 'وێنەی پێش (٣–٥ دانە)',
-              subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوبوون.',
-              success: '✅ وێنەی پێش نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوبوون دابگرە.',
-              mainCapture: '📷 گرتنی وێنەی پێش',
-              mainSend: '📤 ناردن بۆ چات',
-            };
+          : kind === 'after'
+            ? {
+                title: 'وێنەی دوای (٣–٥ دانە)',
+                subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوکردن.',
+                success: '✅ وێنەی دوای نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوکردن دابگرە.',
+                mainCapture: '📷 گرتنی وێنەی دوای',
+                mainSend: '📤 ناردن بۆ چات',
+              }
+            : {
+                title: 'وێنەی پێش (٣–٥ دانە)',
+                subtitle: 'لانیکەم ٣، زۆرترین ٥. ١) بگرە  ٢) بنێرە بۆ چات — دواتر وێنەی تر یان تەواوبوون.',
+                success: '✅ وێنەی پێش نێردرا. ئەگەر پێویستە وێنەی تر بگرە، یان لە چات تەواوبوون دابگرە.',
+                mainCapture: '📷 گرتنی وێنەی پێش',
+                mainSend: '📤 ناردن بۆ چات',
+              };
 
       document.getElementById('title').textContent = labels.title;
       document.getElementById('subtitle').textContent = labels.subtitle;
@@ -271,7 +282,7 @@
           stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
-              facingMode: { ideal: 'environment' },
+              facingMode: { ideal: facingMode },
               width: { ideal: 1280 },
               height: { ideal: 1280 },
             },

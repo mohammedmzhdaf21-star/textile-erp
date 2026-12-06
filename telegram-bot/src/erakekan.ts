@@ -733,7 +733,35 @@ export function removeWork(
   return { branch, work: work! };
 }
 
-/** Open tasks users can take on the point bot. */
+/**
+ * Attendance titles (9:00 / Friday 9:30) are daily selfie tasks handled outside take/active lock.
+ * Exported for point UI — keep titles in the store but gate visibility by weekday.
+ */
+export function isAttendanceWorkTitle(title: string): boolean {
+  const t = String(title || '').trim();
+  return (
+    t === 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت' ||
+    t === 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت'
+  );
+}
+
+function weekdayInTimeZone(now: Date, timeZone: string): number {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' });
+  const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return map[fmt.format(now)] ?? now.getUTCDay();
+}
+
+/** True when this open attendance title should appear today (Baghdad unless ATTENDANCE_TZ set). */
+export function isAttendanceWorkVisibleToday(title: string, now = new Date()): boolean {
+  if (!isAttendanceWorkTitle(title)) return false;
+  const tz = process.env.ATTENDANCE_TZ?.trim() || 'Asia/Baghdad';
+  const friday = weekdayInTimeZone(now, tz) === 5;
+  const t = title.trim();
+  if (friday) return t === 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت';
+  return t === 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت';
+}
+
+/** Open tasks users can take on the point bot (attendance titles included only for today). */
 export function listOpenWorks(branchFilter?: string): Array<{ branch: Branch; work: WorkItem }> {
   const branches = listBranches();
   const scoped = branchFilter
@@ -747,7 +775,11 @@ export function listOpenWorks(branchFilter?: string): Array<{ branch: Branch; wo
   const rows: Array<{ branch: Branch; work: WorkItem }> = [];
   for (const branch of scoped) {
     for (const work of branch.works) {
-      if (work.status === 'open') rows.push({ branch, work });
+      if (work.status !== 'open') continue;
+      if (isAttendanceWorkTitle(work.title) && !isAttendanceWorkVisibleToday(work.title)) {
+        continue;
+      }
+      rows.push({ branch, work });
     }
   }
   rows.sort((a, b) => compareWorksByTaskType(a.work, b.work));
