@@ -36,6 +36,7 @@ function openWork(
     afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
+    revokedAt: null,
   };
 }
 
@@ -101,6 +102,26 @@ describe('point bot inline keyboards', () => {
     });
   });
 
+  it('parses control revoke callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.revokeBranches), {
+      kind: 'revoke_branches',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.revokeBranch('b1')), {
+      kind: 'revoke_branch',
+      branchId: 'b1',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.revokePick('b1', 'w9')), {
+      kind: 'revoke_pick',
+      branchId: 'b1',
+      workId: 'w9',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.revokeConfirm('b1', 'w9')), {
+      kind: 'revoke_confirm',
+      branchId: 'b1',
+      workId: 'w9',
+    });
+  });
+
   it('builds branch and work inline buttons instead of a text list', () => {
     const works = [
       openWork('w1', 'Work A', 'optional'),
@@ -160,6 +181,7 @@ describe('point bot inline keyboards', () => {
       afterPhotos: [],
       completedAt: null,
       groupAlbumPostedAt: null,
+      revokedAt: null,
     }));
     const branch: Branch = {
       id: 'bC',

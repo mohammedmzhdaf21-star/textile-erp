@@ -3,14 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** listed (info only) → open (point) → taken → before → done_checked → completed */
+/** listed (info only) → open (point) → taken → before → done_checked → completed
+ *  revoked = withdrawn from point after a mistaken send (info master list keeps the row). */
 export type WorkStatus =
   | 'listed'
   | 'open'
   | 'taken'
   | 'before'
   | 'done_checked'
-  | 'completed';
+  | 'completed'
+  | 'revoked';
 
 /**
  * Point-facing requirement:
@@ -64,6 +66,8 @@ export type WorkItem = {
   completedAt: string | null;
   /** When before+after album was posted to the linked group (idempotency). */
   groupAlbumPostedAt: string | null;
+  /** Set when an Info-bot manager withdraws a mistaken point send. */
+  revokedAt: string | null;
 };
 
 export type Branch = {
@@ -103,6 +107,7 @@ const STATUS_LABEL: Record<WorkStatus, string> = {
   before: 'قبوڵکرا — لە کارکردندایە',
   done_checked: 'تەواو — وێنەی دوای بۆ داخستن',
   completed: 'تەواوکرا',
+  revoked: 'هەڵوەشێنراو (لە پۆینت لابرا)',
 };
 
 const TASK_TYPE_LABEL: Record<WorkTaskType, string> = {
@@ -183,12 +188,24 @@ function parseStatus(raw: unknown): WorkStatus {
     value === 'taken' ||
     value === 'before' ||
     value === 'done_checked' ||
-    value === 'completed'
+    value === 'completed' ||
+    value === 'revoked'
   ) {
     return value;
   }
   // Legacy rows without status are selectable in info-bot until assigned.
   return 'listed';
+}
+
+/** Statuses that are (or were) visible on the point bot and can be withdrawn. */
+export function isRevocableWorkStatus(status: WorkStatus): boolean {
+  return (
+    status === 'open' ||
+    status === 'taken' ||
+    status === 'before' ||
+    status === 'done_checked' ||
+    status === 'completed'
+  );
 }
 
 function parsePhoto(raw: unknown): WorkPhoto | null {
@@ -292,6 +309,7 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
       raw.groupAlbumPostedAt == null || raw.groupAlbumPostedAt === ''
         ? null
         : String(raw.groupAlbumPostedAt),
+    revokedAt: raw.revokedAt == null || raw.revokedAt === '' ? null : String(raw.revokedAt),
   };
 }
 
@@ -592,11 +610,105 @@ export function listListedWorks(
 }
 
 /**
- * Every work on the info master list is always (re)sendable to point.
- * Status only labels progress — it never removes a task from the assign picker.
+ * Every non-revoked work on the info master list is (re)sendable to point.
+ * Status only labels progress — it never removes a task from the assign picker
+ * (except withdrawn/revoked rows, which stay off point until re-added or re-sent
+ * after a future restore; revoked rows are excluded here).
  */
 export function isAssignableWork(work: WorkItem): boolean {
-  return Boolean(work?.id);
+  return Boolean(work?.id) && work.status !== 'revoked';
+}
+
+/**
+ * Recently sent / on-point tasks a manager can withdraw (per branch).
+ * Attendance selfie titles are excluded — they are not normal point assignments.
+ */
+export function listRevocableWorks(
+  branchFilter?: string,
+  limit = 25
+): Array<{ branch: Branch; work: WorkItem }> {
+  const branches = listBranches();
+  const scoped = branchFilter
+    ? branches.filter(
+        (branch) =>
+          branch.id === branchFilter ||
+          branch.name.toLowerCase() === normalizeName(branchFilter).toLowerCase()
+      )
+    : branches;
+
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of scoped) {
+    for (const work of branch.works) {
+      if (!isRevocableWorkStatus(work.status)) continue;
+      if (isAttendanceWorkTitle(work.title)) continue;
+      rows.push({ branch, work });
+    }
+  }
+
+  rows.sort((a, b) => {
+    const aAt = a.work.assignedAt || a.work.takenAt || a.work.completedAt || a.work.createdAt;
+    const bAt = b.work.assignedAt || b.work.takenAt || b.work.completedAt || b.work.createdAt;
+    return String(bAt).localeCompare(String(aAt));
+  });
+  return rows.slice(0, Math.max(1, limit));
+}
+
+export type RevokeWorkResult = {
+  branch: Branch;
+  work: WorkItem;
+  /** Previous status before revoke (for UI warnings). */
+  previousStatus: WorkStatus;
+  /** Employee who had the lock, if any — caller should DM and clear their point session. */
+  releasedTaker: WorkTaker | null;
+};
+
+/**
+ * Withdraw a mistaken point send: remove from point queue / active locks,
+ * mark `revoked` so it does not appear on point or in open/active/completed totals.
+ */
+export function revokeWork(
+  branchNameOrId: string,
+  workIdOrTitle: string
+): RevokeWorkResult {
+  const store = readStore();
+  const branchIndex = findBranchIndex(store, branchNameOrId);
+  if (branchIndex < 0) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
+  const branch = store.branches[branchIndex]!;
+  const workIndex = findWorkInBranch(branch, workIdOrTitle);
+  if (workIndex < 0) throw new Error(`ئەرکی "${workIdOrTitle}" نەدۆزرایەوە`);
+
+  const work = branch.works[workIndex]!;
+  if (isAttendanceWorkTitle(work.title)) {
+    throw new Error('ئەرکی ئامادەبوون هەڵناوەشێتەوە لێرە — ڕۆژانەیە و جیاوازە.');
+  }
+  if (!isRevocableWorkStatus(work.status)) {
+    throw new Error(
+      work.status === 'revoked'
+        ? `ئەرکی "${work.title}" پێشتر هەڵوەشێنراوە.`
+        : `ئەرکی "${work.title}" نەنێردراوە بۆ پۆینت (${statusLabel(work.status)}).`
+    );
+  }
+
+  const previousStatus = work.status;
+  const releasedTaker =
+    work.takenBy &&
+    (previousStatus === 'taken' ||
+      previousStatus === 'before' ||
+      previousStatus === 'done_checked')
+      ? { ...work.takenBy }
+      : null;
+
+  const now = new Date().toISOString();
+  const next: WorkItem = {
+    ...work,
+    status: 'revoked',
+    assignedAt: null,
+    ...resetPointCycle(work),
+    revokedAt: now,
+  };
+  branch.works[workIndex] = next;
+  writeStore(store);
+  return { branch, work: next, previousStatus, releasedTaker };
 }
 
 export function listAssignableWorks(
@@ -630,6 +742,7 @@ function resetPointCycle(_work: WorkItem): Pick<
   | 'afterPhotos'
   | 'completedAt'
   | 'groupAlbumPostedAt'
+  | 'revokedAt'
 > {
   return {
     takenBy: null,
@@ -639,6 +752,7 @@ function resetPointCycle(_work: WorkItem): Pick<
     afterPhotos: [],
     completedAt: null,
     groupAlbumPostedAt: null,
+    revokedAt: null,
   };
 }
 
@@ -1091,8 +1205,9 @@ export function formatBranchesSection(branches: Branch[] = listBranches()): stri
     'لقەکان',
     '',
     ...branches.map((branch, index) => {
-      const open = branch.works.filter((work) => work.status === 'open').length;
-      return `${index + 1}) ${branch.name} — ${branch.works.length} ئەرک (${open} کراوە)`;
+      const countable = branch.works.filter((work) => work.status !== 'revoked');
+      const open = countable.filter((work) => work.status === 'open').length;
+      return `${index + 1}) ${branch.name} — ${countable.length} ئەرک (${open} کراوە)`;
     }),
   ].join('\n');
 }
@@ -1136,14 +1251,17 @@ export function formatErakekanSection(
 
 export function countStats(branches: Branch[] = listBranches()) {
   const works = branches.flatMap((branch) => branch.works);
+  const countable = works.filter((work) => work.status !== 'revoked');
   return {
     branches: branches.length,
-    works: works.length,
-    listed: works.filter((work) => work.status === 'listed').length,
-    open: works.filter((work) => work.status === 'open').length,
-    active: works.filter((work) =>
-      work.status === 'taken' || work.status === 'before' || work.status === 'done_checked'
+    works: countable.length,
+    listed: countable.filter((work) => work.status === 'listed').length,
+    open: countable.filter((work) => work.status === 'open').length,
+    active: countable.filter(
+      (work) =>
+        work.status === 'taken' || work.status === 'before' || work.status === 'done_checked'
     ).length,
-    completed: works.filter((work) => work.status === 'completed').length,
+    completed: countable.filter((work) => work.status === 'completed').length,
+    revoked: works.filter((work) => work.status === 'revoked').length,
   };
 }

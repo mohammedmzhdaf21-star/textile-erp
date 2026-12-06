@@ -22,9 +22,12 @@ export const BTN = {
   removeBranch: 'سڕینەوەی لق',
   addWork: 'زیادکردنی ئەرک',
   assign: 'ناردن بۆ پۆینت',
+  revoke: 'هەڵوەشاندنەوەی ناردن',
   list: 'لیستی ئەرکەکان',
   removeWork: 'سڕینەوەی ئەرک',
   changeTaskType: 'گۆڕینی جۆری ئەرک',
+  confirmRevoke: 'بەڵێ — هەڵیبوەشێنە',
+  cancelRevoke: 'نەخێر',
   taskTypeMandatory: TASK_TYPE_MANDATORY_LABEL,
   taskTypeOptional: TASK_TYPE_OPTIONAL_LABEL,
   help: 'یارمەتی',
@@ -64,8 +67,8 @@ export function controlErakekanKeyboard() {
   return {
     keyboard: [
       [BTN.addWork, BTN.assign],
-      [BTN.list, BTN.changeTaskType],
-      [BTN.removeWork],
+      [BTN.revoke, BTN.changeTaskType],
+      [BTN.list, BTN.removeWork],
       [BTN.back],
     ],
     resize_keyboard: true,
@@ -82,7 +85,7 @@ export function controlTaskTypeKeyboard() {
   };
 }
 
-/** Control-bot assign callbacks (multi-select listed works for a branch). */
+/** Control-bot assign / revoke callbacks (multi-select listed works for a branch). */
 export const CONTROL_CB = {
   assignBranches: 'c:ab',
   assignBranch: (branchId: string) => `c:abr:${branchId}`,
@@ -93,7 +96,19 @@ export const CONTROL_CB = {
   setType: (branchId: string, workId: string, taskType: WorkTaskType) =>
     `c:st:${taskType === 'mandatory' ? 'm' : 'o'}:${branchId}:${workId}`,
   pickTypeWork: (branchId: string, workId: string) => `c:tw:${branchId}:${workId}`,
+  revokeBranches: 'c:rb',
+  revokeBranch: (branchId: string) => `c:rbr:${branchId}`,
+  revokePick: (branchId: string, workId: string) => `c:rw:${branchId}:${workId}`,
+  revokeConfirm: (branchId: string, workId: string) => `c:rok:${branchId}:${workId}`,
 } as const;
+
+function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
+  const sep = rest.indexOf(':');
+  if (sep <= 0) return null;
+  const branchId = rest.slice(0, sep);
+  const workId = rest.slice(sep + 1);
+  return branchId && workId ? { branchId, workId } : null;
+}
 
 export function parseControlCallback(data: string):
   | { kind: 'assign_branches' }
@@ -104,12 +119,21 @@ export function parseControlCallback(data: string):
   | { kind: 'assign_all'; branchId: string }
   | { kind: 'set_type'; branchId: string; workId: string; taskType: WorkTaskType }
   | { kind: 'pick_type_work'; branchId: string; workId: string }
+  | { kind: 'revoke_branches' }
+  | { kind: 'revoke_branch'; branchId: string }
+  | { kind: 'revoke_pick'; branchId: string; workId: string }
+  | { kind: 'revoke_confirm'; branchId: string; workId: string }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
+  if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
   if (data.startsWith('c:abr:')) {
     const branchId = data.slice('c:abr:'.length);
     return branchId ? { kind: 'assign_branch', branchId } : null;
+  }
+  if (data.startsWith('c:rbr:')) {
+    const branchId = data.slice('c:rbr:'.length);
+    return branchId ? { kind: 'revoke_branch', branchId } : null;
   }
   if (data.startsWith('c:ac:')) {
     const branchId = data.slice('c:ac:'.length);
@@ -120,12 +144,16 @@ export function parseControlCallback(data: string):
     return branchId ? { kind: 'assign_all', branchId } : null;
   }
   if (data.startsWith('c:at:')) {
-    const rest = data.slice('c:at:'.length);
-    const sep = rest.indexOf(':');
-    if (sep <= 0) return null;
-    const branchId = rest.slice(0, sep);
-    const workId = rest.slice(sep + 1);
-    return branchId && workId ? { kind: 'toggle', branchId, workId } : null;
+    const pair = parseBranchWork(data.slice('c:at:'.length));
+    return pair ? { kind: 'toggle', ...pair } : null;
+  }
+  if (data.startsWith('c:rw:')) {
+    const pair = parseBranchWork(data.slice('c:rw:'.length));
+    return pair ? { kind: 'revoke_pick', ...pair } : null;
+  }
+  if (data.startsWith('c:rok:')) {
+    const pair = parseBranchWork(data.slice('c:rok:'.length));
+    return pair ? { kind: 'revoke_confirm', ...pair } : null;
   }
   if (data.startsWith('c:st:')) {
     // c:st:m|o:branchId:workId
@@ -134,26 +162,18 @@ export function parseControlCallback(data: string):
     if (first <= 0) return null;
     const flag = rest.slice(0, first);
     const rem = rest.slice(first + 1);
-    const sep = rem.indexOf(':');
-    if (sep <= 0) return null;
-    const branchId = rem.slice(0, sep);
-    const workId = rem.slice(sep + 1);
-    if (!branchId || !workId) return null;
+    const pair = parseBranchWork(rem);
+    if (!pair) return null;
     if (flag !== 'm' && flag !== 'o') return null;
     return {
       kind: 'set_type',
-      branchId,
-      workId,
+      ...pair,
       taskType: flag === 'm' ? 'mandatory' : 'optional',
     };
   }
   if (data.startsWith('c:tw:')) {
-    const rest = data.slice('c:tw:'.length);
-    const sep = rest.indexOf(':');
-    if (sep <= 0) return null;
-    const branchId = rest.slice(0, sep);
-    const workId = rest.slice(sep + 1);
-    return branchId && workId ? { kind: 'pick_type_work', branchId, workId } : null;
+    const pair = parseBranchWork(data.slice('c:tw:'.length));
+    return pair ? { kind: 'pick_type_work', ...pair } : null;
   }
   return null;
 }
@@ -190,8 +210,8 @@ export function controlSetTaskTypeInlineKeyboard(branchId: string, workId: strin
 
 export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
   const rows = branches.map((branch) => {
-    // All master-list works are always (re)sendable — count every status.
-    const total = branch.works.length;
+    // Non-revoked master-list works are (re)sendable.
+    const total = branch.works.filter((work) => work.status !== 'revoked').length;
     return [
       {
         text: truncateButtonText(`${branch.name} (${total} ئەرک)`),
@@ -201,6 +221,50 @@ export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
   });
   rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
   return { inline_keyboard: rows };
+}
+
+/** Branch picker for withdrawing mistaken point sends. */
+export function controlRevokeBranchesInlineKeyboard(
+  branches: Array<{ branch: Branch; count: number }>
+) {
+  const rows = branches.map(({ branch, count }) => [
+    {
+      text: truncateButtonText(`${branch.name} (${count} نێردراو)`),
+      callback_data: CONTROL_CB.revokeBranch(branch.id),
+    },
+  ]);
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
+}
+
+/** Recently sent / in-progress / completed tasks that can be withdrawn. */
+export function controlRevokeWorksInlineKeyboard(
+  rows: Array<{ branch: Branch; work: WorkItem }>
+) {
+  const keyboard = rows.map(({ branch, work }, index) => [
+    {
+      text: truncateButtonText(
+        `${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title} [${statusLabel(work.status)}]`
+      ),
+      callback_data: CONTROL_CB.revokePick(branch.id, work.id),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlRevokeConfirmInlineKeyboard(branchId: string, workId: string) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText(BTN.confirmRevoke),
+          callback_data: CONTROL_CB.revokeConfirm(branchId, workId),
+        },
+      ],
+      [{ text: truncateButtonText(BTN.cancelRevoke), callback_data: CONTROL_CB.cancel }],
+    ],
+  };
 }
 
 /** One inline button per task for multi-select assign. */

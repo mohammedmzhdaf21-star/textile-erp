@@ -41,6 +41,7 @@ describe('linked group completion album', () => {
         afterPhotos: [],
         completedAt: null,
         groupAlbumPostedAt: null,
+        revokedAt: null,
       },
       {
         id: 'b1',

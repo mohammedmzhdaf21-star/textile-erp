@@ -247,7 +247,8 @@ async function main() {
         username: controlMe.username,
         firstName: controlMe.first_name,
       },
-      mainMe.username
+      mainMe.username,
+      mainApi
     );
 
     console.log(`Control bot: @${controlMe.username}`);

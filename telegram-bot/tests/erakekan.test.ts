@@ -567,6 +567,67 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('revokes a mistaken point send — drops from open/active totals and releases taker', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('A');
+      const added = erakekan.addWork('A', 'ئەرکی هەڵە', '', 'optional');
+      erakekan.assignWorksToPoint('A', [added.work.id]);
+      assert.equal(erakekan.listOpenWorks('A').length, 1);
+
+      const taken = erakekan.takeWork('A', added.work.id, {
+        userId: 42,
+        username: 'worker',
+        name: 'Nali',
+      });
+      assert.equal(taken.work.status, 'taken');
+      assert.equal(erakekan.getUserActiveWork(42)?.work.id, added.work.id);
+
+      const revocable = erakekan.listRevocableWorks('A');
+      assert.equal(revocable.length, 1);
+      assert.equal(revocable[0]!.work.id, added.work.id);
+
+      const revoked = erakekan.revokeWork('A', added.work.id);
+      assert.equal(revoked.previousStatus, 'taken');
+      assert.equal(revoked.work.status, 'revoked');
+      assert.ok(revoked.work.revokedAt);
+      assert.equal(revoked.work.takenBy, null);
+      assert.equal(revoked.releasedTaker?.userId, 42);
+      assert.equal(erakekan.listOpenWorks('A').length, 0);
+      assert.equal(erakekan.getUserActiveWork(42), null);
+      assert.equal(erakekan.isAssignableWork(revoked.work), false);
+
+      const stats = erakekan.countStats();
+      assert.equal(stats.works, 0);
+      assert.equal(stats.open, 0);
+      assert.equal(stats.active, 0);
+      assert.equal(stats.revoked, 1);
+
+      assert.throws(() => erakekan.revokeWork('A', added.work.id), /پێشتر هەڵوەشێنراوە/);
+    });
+  });
+
+  it('lists recent assigned works for revoke and skips listed/attendance titles', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('B');
+      const listed = erakekan.addWork('B', 'تەنها لە زانیاری', '', 'optional');
+      const open = erakekan.addWork('B', 'نێردراو ١', '', 'mandatory');
+      const attendance = erakekan.addWork(
+        'B',
+        'کاتژمێر 9:00 ی بەیانی لە دەوام بیت',
+        '',
+        'optional'
+      );
+      erakekan.assignWorksToPoint('B', [open.work.id, attendance.work.id]);
+
+      const rows = erakekan.listRevocableWorks('B');
+      assert.equal(rows.some((row) => row.work.id === listed.work.id), false);
+      assert.equal(rows.some((row) => row.work.id === open.work.id), true);
+      assert.equal(rows.some((row) => row.work.id === attendance.work.id), false);
+
+      assert.throws(() => erakekan.revokeWork('B', listed.work.id), /نەنێردراوە/);
+    });
+  });
+
   it('migrates legacy store rows without taskType to optional (never deletes)', async () => {
     await withCleanStore((erakekan) => {
       const storePath = erakekan.getErakekanPath();

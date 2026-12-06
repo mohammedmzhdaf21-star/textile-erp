@@ -717,6 +717,16 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    if (work.status === 'revoked') {
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        `${header}\n\nئەم ئەرکە هەڵوەشێنراوە و لە پۆینت لابراوە.`,
+        { reply_markup: pointCompletedKeyboard(branch.id) }
+      );
+      return;
+    }
+
     await this.api.editMessageText(
       chatId,
       messageId,
