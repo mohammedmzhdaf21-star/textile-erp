@@ -113,6 +113,7 @@
       const branchId = params.get('branchId') || '';
       const workId = params.get('workId') || '';
       const kind = params.get('kind') === 'after' ? 'after' : 'before';
+      const camToken = params.get('cam') || '';
 
       const labels =
         kind === 'after'
@@ -326,8 +327,12 @@
           return;
         }
         const initData = (tg && tg.initData) || '';
-        if (!initData) {
-          alertError('تەنها لەناو تێلێگرام دەکرێت بکرێتەوە.');
+        // Prefer signed cam token from the bot button URL — some Telegram clients
+        // leave initData empty even inside a real Mini App.
+        if (!camToken && !initData) {
+          alertError(
+            'بەستەری کامێرا کۆنە یان نادروستە. لە بۆت «🔄 نوێکردنەوەی کامێرا» دابگرە و دووبارە بکەوە.'
+          );
           return;
         }
 
@@ -346,17 +351,17 @@
           const timer = setTimeout(function () {
             controller.abort();
           }, 60000);
+          const headers = { 'Content-Type': 'application/json' };
+          if (initData) headers['X-Telegram-Init-Data'] = initData;
           const res = await fetch(uploadUrl(), {
             method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Telegram-Init-Data': initData,
-            },
+            headers: headers,
             body: JSON.stringify({
               branchId: branchId,
               workId: workId,
               kind: kind,
               imageBase64: imageBase64,
+              camToken: camToken,
               initData: initData,
             }),
             signal: controller.signal,

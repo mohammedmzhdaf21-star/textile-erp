@@ -51,13 +51,15 @@ export class StandaloneTelegramBot {
   constructor(
     private readonly api: TelegramApi,
     private readonly profile: BotProfile,
-    private readonly cameraPublicUrl: string | null = null
+    private readonly cameraPublicUrl: string | null = null,
+    private readonly botToken: string = ''
   ) {}
 
   private cameraPrompt(
     branchId: string,
     workId: string,
-    kind: 'before' | 'after'
+    kind: 'before' | 'after',
+    userId: number
   ): {
     text: string;
     reply_markup: Record<string, unknown>;
@@ -72,7 +74,10 @@ export class StandaloneTelegramBot {
         reply_markup: pointHomeKeyboard(),
       };
     }
-    const url = buildCameraUrl(this.cameraPublicUrl, branchId, workId, kind);
+    const url = buildCameraUrl(this.cameraPublicUrl, branchId, workId, kind, {
+      userId,
+      botToken: this.botToken,
+    });
     const button =
       kind === 'after' ? '📷 وێنەی دوای — گرتن و ناردن' : '📷 وێنەی پێش — گرتن و ناردن';
     return {
@@ -81,19 +86,20 @@ export class StandaloneTelegramBot {
         'گەلەری، فایل، و وێنەی کۆن قبوڵ نین.',
         '',
         `دوگمەی «${button}» دابگرە،`,
-        'پاشان لەناو ئەپەکە «📷 گرتن و ناردن» — وێنەکە پیشان دەدرێت و دەنێردرێت بۆ چات.',
+        'پاشان: ١) گرتنی وێنە  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.',
+        'ئەگەر بەستەر کۆن بوو: «🔄 نوێکردنەوەی کامێرا».',
       ].join('\n'),
       reply_markup:
         kind === 'after' ? pointAfterCameraKeyboard(url) : pointBeforeCameraKeyboard(url),
     };
   }
 
-  private beforeCameraPrompt(branchId: string, workId: string) {
-    return this.cameraPrompt(branchId, workId, 'before');
+  private beforeCameraPrompt(branchId: string, workId: string, userId: number) {
+    return this.cameraPrompt(branchId, workId, 'before', userId);
   }
 
-  private afterCameraPrompt(branchId: string, workId: string) {
-    return this.cameraPrompt(branchId, workId, 'after');
+  private afterCameraPrompt(branchId: string, workId: string, userId: number) {
+    return this.cameraPrompt(branchId, workId, 'after', userId);
   }
 
   async handleUpdate(update: TelegramUpdate): Promise<void> {
@@ -210,7 +216,7 @@ export class StandaloneTelegramBot {
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
-        const prompt = this.beforeCameraPrompt(result.branch.id, result.work.id);
+        const prompt = this.beforeCameraPrompt(result.branch.id, result.work.id, user.id);
         await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'وەرگرتن سەرنەکەوت', {
@@ -239,7 +245,7 @@ export class StandaloneTelegramBot {
           ].join('\n'),
           { reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id) }
         );
-        const prompt = this.afterCameraPrompt(result.branch.id, result.work.id);
+        const prompt = this.afterCameraPrompt(result.branch.id, result.work.id, user.id);
         await this.api.sendMessage(chatId, prompt.text, {
           reply_markup: prompt.reply_markup,
         });
@@ -369,7 +375,7 @@ export class StandaloneTelegramBot {
         `${header}\n\nوێنەی پێش تەنها لە کامێرا.`,
         { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
       );
-      const prompt = this.beforeCameraPrompt(branch.id, work.id);
+      const prompt = this.beforeCameraPrompt(branch.id, work.id, userId);
       await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       return;
     }
@@ -392,7 +398,7 @@ export class StandaloneTelegramBot {
         `${header}\n\nوێنەی دوای تەنها لە کامێرا.`,
         { reply_markup: pointAwaitAfterKeyboard(branch.id, work.id) }
       );
-      const prompt = this.afterCameraPrompt(branch.id, work.id);
+      const prompt = this.afterCameraPrompt(branch.id, work.id, userId);
       await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
       return;
     }
@@ -441,11 +447,12 @@ export class StandaloneTelegramBot {
 
   private async rejectCameraChatMedia(
     chatId: number,
+    userId: number,
     branchId: string,
     workId: string,
     kind: 'before' | 'after'
   ) {
-    const prompt = this.cameraPrompt(branchId, workId, kind);
+    const prompt = this.cameraPrompt(branchId, workId, kind, userId);
     const label = kind === 'after' ? 'وێنەی دوای' : 'وێنەی پێش';
     await this.api.sendMessage(
       chatId,
@@ -471,6 +478,7 @@ export class StandaloneTelegramBot {
       if (message.photo?.length || (message as { document?: unknown }).document) {
         await this.rejectCameraChatMedia(
           message.chat.id,
+          user.id,
           session.branchId,
           session.workId,
           session.kind === 'await_after' ? 'after' : 'before'
@@ -501,6 +509,7 @@ export class StandaloneTelegramBot {
     ) {
       await this.rejectCameraChatMedia(
         message.chat.id,
+        user.id,
         session.branchId,
         session.workId,
         session.kind === 'await_after' ? 'after' : 'before'
@@ -510,11 +519,15 @@ export class StandaloneTelegramBot {
 
     const text = message.text?.trim() || '';
     if (!text) {
-      if (session.kind === 'await_before' || session.kind === 'await_after') {
+      if (
+        (session.kind === 'await_before' || session.kind === 'await_after') &&
+        user
+      ) {
         const prompt = this.cameraPrompt(
           session.branchId,
           session.workId,
-          session.kind === 'await_after' ? 'after' : 'before'
+          session.kind === 'await_after' ? 'after' : 'before',
+          user.id
         );
         await this.api.sendMessage(message.chat.id, prompt.text, {
           reply_markup: prompt.reply_markup,
@@ -536,7 +549,8 @@ export class StandaloneTelegramBot {
       const prompt = this.cameraPrompt(
         session.branchId,
         session.workId,
-        session.kind === 'await_after' ? 'after' : 'before'
+        session.kind === 'await_after' ? 'after' : 'before',
+        userId
       );
       await this.api.sendMessage(
         chatId,

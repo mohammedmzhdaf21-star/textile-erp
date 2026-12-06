@@ -72,7 +72,8 @@ async function main() {
       username: mainMe.username,
       firstName: mainMe.first_name,
     },
-    cameraPublicUrl
+    cameraPublicUrl,
+    mainToken
   );
 
   const startGroupUrl = buildStartGroupUrl(mainMe.username);

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
 import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
 import { clearPointSession } from './sessions.js';
-import { validateWebAppInitData } from './webappAuth.js';
+import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicDir = path.join(rootDir, 'public', 'camera');
@@ -17,6 +17,8 @@ type UploadBody = {
   workId?: string;
   kind?: string;
   imageBase64?: string;
+  initData?: string;
+  camToken?: string;
 };
 
 function normalizePhotoKind(value: unknown): PhotoKind | null {
@@ -70,7 +72,8 @@ export function buildCameraUrl(
   publicBaseUrl: string,
   branchId: string,
   workId: string,
-  kind: PhotoKind = 'before'
+  kind: PhotoKind = 'before',
+  auth?: { userId: number; botToken: string }
 ): string {
   const base = publicBaseUrl.replace(/\/$/, '');
   const url = new URL(base.includes('://') ? base : `https://${base}`);
@@ -81,6 +84,20 @@ export function buildCameraUrl(
   url.searchParams.set('branchId', branchId);
   url.searchParams.set('workId', workId);
   url.searchParams.set('kind', kind);
+  if (auth?.userId && auth.botToken) {
+    url.searchParams.set(
+      'cam',
+      signCameraToken(
+        {
+          userId: auth.userId,
+          branchId,
+          workId,
+          kind,
+        },
+        auth.botToken
+      )
+    );
+  }
   return url.toString();
 }
 
@@ -88,9 +105,10 @@ export function buildCameraUrl(
 export function buildBeforeCameraUrl(
   publicBaseUrl: string,
   branchId: string,
-  workId: string
+  workId: string,
+  auth?: { userId: number; botToken: string }
 ): string {
-  return buildCameraUrl(publicBaseUrl, branchId, workId, 'before');
+  return buildCameraUrl(publicBaseUrl, branchId, workId, 'before', auth);
 }
 
 export function startCameraServer(options: CameraServerOptions): http.Server {
@@ -139,17 +157,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           sendJson(res, 400, { ok: false, error: 'جەستەی داواکاری بەتاڵە (proxy/body)' });
           return;
         }
-        const body = JSON.parse(raw.toString('utf8')) as UploadBody & { initData?: string };
-
-        // Prefer header; fall back to body for WebViews that strip custom headers.
-        const initData = String(
-          req.headers['x-telegram-init-data'] || body.initData || ''
-        );
-        const auth = validateWebAppInitData(initData, options.botToken);
-        if (!auth.ok) {
-          sendJson(res, 401, { ok: false, error: auth.error });
-          return;
-        }
+        const body = JSON.parse(raw.toString('utf8')) as UploadBody;
 
         const kind = normalizePhotoKind(body.kind);
         if (!kind) {
@@ -158,6 +166,33 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         }
         if (!body.branchId || !body.workId || !body.imageBase64) {
           sendJson(res, 400, { ok: false, error: 'داتای وێنە ناتەواوە' });
+          return;
+        }
+
+        // Prefer signed URL token (works when Telegram leaves initData empty).
+        // Fall back to Mini App initData when present.
+        const camToken = String(body.camToken || '');
+        let auth = camToken
+          ? validateCameraToken(camToken, options.botToken, {
+              branchId: body.branchId,
+              workId: body.workId,
+              kind,
+            })
+          : ({ ok: false, error: 'تۆکنی کامێرا ونە' } as const);
+
+        if (!auth.ok) {
+          const initData = String(
+            req.headers['x-telegram-init-data'] || body.initData || ''
+          );
+          auth = validateWebAppInitData(initData, options.botToken);
+        }
+        if (!auth.ok) {
+          sendJson(res, 401, {
+            ok: false,
+            error:
+              auth.error ||
+              'دڵنیابوونەوە سەرنەکەوت. «🔄 نوێکردنەوەی کامێرا» دابگرە و دووبارە هەوڵبدە.',
+          });
           return;
         }
 

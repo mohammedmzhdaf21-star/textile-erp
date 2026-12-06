@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { validateWebAppInitData } from '../src/webappAuth.js';
+import {
+  signCameraToken,
+  validateCameraToken,
+  validateWebAppInitData,
+} from '../src/webappAuth.js';
 import { buildBeforeCameraUrl, buildCameraUrl } from '../src/cameraServer.js';
 
 function signInitData(botToken: string, fields: Record<string, string>): string {
@@ -42,22 +46,59 @@ describe('camera webapp auth', () => {
     assert.equal(result.ok, false);
   });
 
+  it('validates signed camera URL token without initData', () => {
+    const token = '123456:ABC-DEF';
+    const cam = signCameraToken(
+      { userId: 8122970338, branchId: 'b1', workId: 'w1', kind: 'before' },
+      token
+    );
+    const result = validateCameraToken(cam, token, {
+      branchId: 'b1',
+      workId: 'w1',
+      kind: 'before',
+    });
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.userId, 8122970338);
+  });
+
+  it('rejects camera token for the wrong work', () => {
+    const token = '123456:ABC-DEF';
+    const cam = signCameraToken(
+      { userId: 1, branchId: 'b1', workId: 'w1', kind: 'after' },
+      token
+    );
+    const result = validateCameraToken(cam, token, {
+      branchId: 'b1',
+      workId: 'w2',
+      kind: 'after',
+    });
+    assert.equal(result.ok, false);
+  });
+
   it('builds before-camera URL with branch and work ids', () => {
-    const url = buildBeforeCameraUrl('https://erp.example.com/telegram-camera', 'b1', 'w1');
+    const url = buildBeforeCameraUrl('https://erp.example.com/telegram-camera', 'b1', 'w1', {
+      userId: 9,
+      botToken: '123456:ABC-DEF',
+    });
     const parsed = new URL(url);
     // Trailing slash keeps Mini App relative uploads under /telegram-camera/
     assert.equal(parsed.pathname, '/telegram-camera/');
     assert.equal(parsed.searchParams.get('branchId'), 'b1');
     assert.equal(parsed.searchParams.get('workId'), 'w1');
     assert.equal(parsed.searchParams.get('kind'), 'before');
+    assert.ok(parsed.searchParams.get('cam'));
   });
 
   it('builds after-camera URL with kind=after', () => {
-    const url = buildCameraUrl('https://erp.example.com/telegram-camera', 'b1', 'w1', 'after');
+    const url = buildCameraUrl('https://erp.example.com/telegram-camera', 'b1', 'w1', 'after', {
+      userId: 9,
+      botToken: '123456:ABC-DEF',
+    });
     const parsed = new URL(url);
     assert.equal(parsed.pathname, '/telegram-camera/');
     assert.equal(parsed.searchParams.get('kind'), 'after');
     assert.equal(parsed.searchParams.get('workId'), 'w1');
+    assert.ok(parsed.searchParams.get('cam'));
   });
 });
 
