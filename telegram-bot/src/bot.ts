@@ -136,7 +136,13 @@ export class StandaloneTelegramBot {
       return;
     }
     const intro = note || 'دوگمەی خوارەوە دابگرە بۆ کردنەوەی کامێرا (بەستەری ئێستا):';
-    await this.api.sendMessage(chatId, [intro, '', prompt.text].join('\n'), {
+    const ngrokFreeHint = /ngrok-free\.(dev|app)|\.ngrok\.(io|app|dev)/i.test(url)
+      ? [
+          '',
+          '⚠️ ئەگەر پەڕەی ئاگاداری ngrok («You are about to visit…») دەرکەوت: دوگمەی Visit دابگرە جارێک — پاشان کامێرا دەکرێتەوە. (پلانی خۆڕایی ngrok؛ لە ئایڤۆن/تێلێگرام پێویستە.)',
+        ].join('\n')
+      : '';
+    await this.api.sendMessage(chatId, [intro, '', prompt.text, ngrokFreeHint].filter(Boolean).join('\n'), {
       reply_markup: pointCameraWebAppInline(url, kind),
     });
     await this.api.sendMessage(chatId, 'بۆ کردنەوەی دووبارە یان نوێکردنەوە:', {

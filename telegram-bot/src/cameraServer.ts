@@ -139,12 +139,25 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Telegram-Init-Data');
+    // Allow ngrok-skip-browser-warning so Mini App uploads can bypass free-tier interstitial HTML.
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, X-Telegram-Init-Data, ngrok-skip-browser-warning'
+    );
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     // Telegram WebView friendly CSP (must allow framing by Telegram)
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self' https://telegram.org; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; media-src 'self' blob: mediastream:; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://telegram.org 'self'"
+      [
+        "default-src 'self' https://telegram.org",
+        "script-src 'self' 'unsafe-inline' https://telegram.org",
+        "style-src 'self' 'unsafe-inline'",
+        "media-src 'self' blob: mediastream:",
+        "img-src 'self' blob: data:",
+        "connect-src 'self'",
+        "frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://telegram.org https://*.telegram.org 'self'",
+      ].join('; ')
     );
     res.removeHeader('X-Frame-Options');
 

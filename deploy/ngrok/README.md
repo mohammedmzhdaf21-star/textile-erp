@@ -49,7 +49,19 @@ npx pm2 logs textile-ngrok-camera --lines 40
 npx pm2 logs textile-camera-https-guard --lines 40
 ```
 
+## Free-plan browser warning (Telegram iPhone / iPad)
+
+ngrok’s **free** tier shows an interstitial (`ERR_NGROK_6024` / “You are about to visit…”) for HTML requests that look like a browser. Telegram’s iOS WebView counts as a browser, and it **cannot** send the `ngrok-skip-browser-warning` header on the first page load.
+
+What works:
+
+1. Open the Mini App → if the warning appears, tap **Visit** once (cookie lasts ~7 days in that WebView).
+2. After the camera page loads, uploads send `ngrok-skip-browser-warning: 1` so POST `/upload` is not replaced by warning HTML.
+3. To remove the warning for everyone: upgrade to a **paid** ngrok plan.
+
+`curl` and non-browser clients do not see the interstitial (so `npm run setup:ngrok` can still get HTTP 200).
+
 ## Security
 
 - Never commit `.env` or paste `NGROK_AUTHTOKEN` into Telegram/Slack/chat.
-- Scripts read the token from root `.env` and pass it via the `NGROK_AUTHTOKEN` environment variable to the agent — they do not print it.
+- The agent authtoken is stored in the local ngrok config (`ngrok config add-authtoken`); scripts do not print it or leave it in PM2 env dumps.

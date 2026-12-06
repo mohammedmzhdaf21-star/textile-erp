@@ -362,7 +362,11 @@
           const timer = setTimeout(function () {
             controller.abort();
           }, 60000);
-          const headers = { 'Content-Type': 'application/json' };
+          const headers = {
+            'Content-Type': 'application/json',
+            // Free ngrok: keep uploads from being replaced by the interstitial HTML page.
+            'ngrok-skip-browser-warning': '1',
+          };
           if (initData) headers['X-Telegram-Init-Data'] = initData;
           const res = await fetch(uploadUrl(), {
             method: 'POST',

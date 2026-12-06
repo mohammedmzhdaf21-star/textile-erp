@@ -44,12 +44,22 @@ if [[ -z "$DOMAIN" ]]; then
   exit 1
 fi
 
-# ngrok reads NGROK_AUTHTOKEN from the environment — do not pass on argv or log it.
-export NGROK_AUTHTOKEN="$AUTHTOKEN"
+# Prefer authtoken already stored in the local ngrok config (set by setup:ngrok).
+# Avoid exporting the token into the PM2 process environment when possible.
+NGROK_CONFIG="${NGROK_CONFIG:-$HOME/.config/ngrok/ngrok.yml}"
+if [[ -f "$NGROK_CONFIG" ]] && grep -qE '^[[:space:]]*authtoken:' "$NGROK_CONFIG"; then
+  AUTHTOKEN=""
+  unset AUTHTOKEN
+else
+  # Fallback: ngrok accepts NGROK_AUTHTOKEN from the environment (not logged by us).
+  export NGROK_AUTHTOKEN="$AUTHTOKEN"
+  AUTHTOKEN=""
+  unset AUTHTOKEN
+fi
 URL="https://${DOMAIN}"
 
 log "run-ngrok-camera: starting ngrok http ${CAMERA_PORT} --url=${URL}"
-# Log to file only (not PM2 stdout) so rotation/redaction is simpler; never dump env.
+# Log to file only (not PM2 stdout). Never dump env.
 exec "$BIN" http "$CAMERA_PORT" \
   --url="$URL" \
   --log="$LOG_FILE" \
