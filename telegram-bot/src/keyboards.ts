@@ -99,10 +99,11 @@ export function parseControlCallback(data: string):
 
 export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
   const rows = branches.map((branch) => {
-    const listed = branch.works.filter((work) => work.status === 'listed').length;
+    // All master-list works are always (re)sendable — count every status.
+    const total = branch.works.length;
     return [
       {
-        text: truncateButtonText(`${branch.name} (${listed} نەنێردراو)`),
+        text: truncateButtonText(`${branch.name} (${total} ئەرک)`),
         callback_data: CONTROL_CB.assignBranch(branch.id),
       },
     ];

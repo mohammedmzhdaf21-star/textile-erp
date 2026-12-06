@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
 async function withCleanStore(run: (mod: typeof import('../src/erakekan.js')) => void) {
   const mod = await import('../src/erakekan.js');
-  const storePath = mod.getErakekanPath();
-  const backup = fs.existsSync(storePath) ? fs.readFileSync(storePath, 'utf8') : null;
+  const tmpPath = path.join(
+    os.tmpdir(),
+    `erakekan-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`
+  );
+  // Never unlink or rewrite the live bot store — isolate every test in a temp file.
+  mod.setErakekanStorePathForTests(tmpPath);
   try {
-    if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
     run(mod);
   } finally {
-    if (backup == null) {
-      if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
-    } else {
-      fs.writeFileSync(storePath, backup);
-    }
+    mod.setErakekanStorePathForTests(null);
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
   }
 }
 
@@ -49,7 +51,7 @@ describe('ئەرکەکان + لقەکان store', () => {
   it('demotes legacy open works without assignedAt into listed selectable tasks', async () => {
     await withCleanStore((erakekan) => {
       const storePath = erakekan.getErakekanPath();
-      fs.mkdirSync(storePath.replace(/erakekan\.json$/, ''), { recursive: true });
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
       fs.writeFileSync(
         storePath,
         JSON.stringify({
@@ -105,7 +107,7 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
-  it('keeps master list and allows resending completed tasks without stacking duplicates', async () => {
+  it('keeps master list and allows resending completed and in-progress tasks', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('Resend');
       const titles = Array.from({ length: 5 }, (_, i) => `کار ${i + 1}`);
@@ -157,7 +159,7 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(erakekan.listOpenWorks('Resend').length, 1);
       assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
 
-      // In-progress cannot be resent
+      // In-progress can also be resent (fresh cycle) — master list never shrinks
       const other = created[3]!.work;
       erakekan.assignWorksToPoint('Resend', [other.id]);
       erakekan.takeWork('Resend', other.id, {
@@ -165,12 +167,112 @@ describe('ئەرکەکان + لقەکان store', () => {
         username: null,
         name: 'X',
       });
-      assert.throws(
-        () => erakekan.assignWorksToPoint('Resend', [other.id]),
-        /لە کارکردندایە/
-      );
       assert.equal(erakekan.findWork('Resend', other.id)?.work.status, 'taken');
+      const forced = erakekan.assignWorksToPoint('Resend', [other.id]);
+      assert.equal(forced.assigned.length, 1);
+      assert.equal(erakekan.findWork('Resend', other.id)?.work.status, 'open');
+      assert.equal(erakekan.findWork('Resend', other.id)?.work.takenBy, null);
+      assert.equal(erakekan.findBranch('Resend')?.works.length, 5);
     });
+  });
+
+  it('18 mixed-status tasks all stay assignable and assign/resend never deletes them', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const created = Array.from({ length: 18 }, (_, i) =>
+        erakekan.addWork('C', `ئەرکی تێست ${i + 1}`)
+      );
+      assert.equal(erakekan.findBranch('C')?.works.length, 18);
+      assert.equal(erakekan.listAssignableWorks('C').length, 18);
+
+      // Put works into every status: listed(3) open(3) taken(3) before(3) done_checked(3) completed(3)
+      const ids = created.map((row) => row.work.id);
+      erakekan.assignWorksToPoint('C', ids.slice(3)); // leave 0..2 listed; open the rest
+      assert.equal(erakekan.findBranch('C')?.works.length, 18);
+
+      const taker = (n: number) => ({ userId: 100 + n, username: null, name: `U${n}` });
+      const photo = (tag: string) => ({
+        fileId: tag,
+        localPath: `/tmp/${tag}.jpg`,
+        uploadedAt: new Date().toISOString(),
+      });
+
+      // taken: 3,4,5
+      for (let i = 3; i <= 5; i += 1) {
+        erakekan.takeWork('C', ids[i]!, taker(i));
+      }
+      // before: 6,7,8
+      for (let i = 6; i <= 8; i += 1) {
+        erakekan.takeWork('C', ids[i]!, taker(i));
+        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+      }
+      // done_checked: 9,10,11
+      for (let i = 9; i <= 11; i += 1) {
+        erakekan.takeWork('C', ids[i]!, taker(i));
+        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+        erakekan.checkWorkDone('C', ids[i]!, 100 + i);
+      }
+      // completed: 12,13,14
+      for (let i = 12; i <= 14; i += 1) {
+        erakekan.takeWork('C', ids[i]!, taker(i));
+        erakekan.setBeforePhoto('C', ids[i]!, 100 + i, photo(`b${i}`));
+        erakekan.checkWorkDone('C', ids[i]!, 100 + i);
+        erakekan.setAfterPhoto('C', ids[i]!, 100 + i, photo(`a${i}`));
+      }
+      // 15,16,17 remain open
+
+      const byStatus = Object.fromEntries(
+        ['listed', 'open', 'taken', 'before', 'done_checked', 'completed'].map((status) => [
+          status,
+          erakekan.findBranch('C')!.works.filter((work) => work.status === status).length,
+        ])
+      ) as Record<string, number>;
+      assert.deepEqual(byStatus, {
+        listed: 3,
+        open: 3,
+        taken: 3,
+        before: 3,
+        done_checked: 3,
+        completed: 3,
+      });
+
+      // Every status is assignable — picker must show all 18
+      assert.equal(erakekan.listAssignableWorks('C').length, 18);
+      assert.ok(erakekan.findBranch('C')!.works.every((work) => erakekan.isAssignableWork(work)));
+
+      // Assign all 18 (including completed + in-progress) — none deleted, all open
+      const beforeTitles = erakekan.findBranch('C')!.works.map((work) => work.title).sort();
+      const all = erakekan.assignAllListedInBranch('C');
+      assert.equal(all.assigned.length, 18);
+      assert.equal(erakekan.findBranch('C')?.works.length, 18);
+      assert.equal(erakekan.listOpenWorks('C').length, 18);
+      assert.deepEqual(
+        erakekan.findBranch('C')!.works.map((work) => work.title).sort(),
+        beforeTitles
+      );
+
+      // Second resend still keeps master list size
+      erakekan.assignWorksToPoint('C', ids.slice(0, 8));
+      assert.equal(erakekan.findBranch('C')?.works.length, 18);
+      assert.equal(erakekan.listOpenWorks('C').length, 8);
+      assert.equal(erakekan.listAssignableWorks('C').length, 18);
+    });
+  });
+
+  it('does not touch the live store path while tests run', async () => {
+    const livePath = path.resolve(
+      path.dirname(new URL(import.meta.url).pathname),
+      '../data/erakekan.json'
+    );
+    const before = fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf8') : null;
+    await withCleanStore((erakekan) => {
+      assert.notEqual(erakekan.getErakekanPath(), livePath);
+      erakekan.addBranch('TempOnly');
+      erakekan.addWork('TempOnly', 'نابێت لە لایڤدا دەربکەوێت');
+      assert.equal(erakekan.findBranch('TempOnly')?.works.length, 1);
+    });
+    const after = fs.existsSync(livePath) ? fs.readFileSync(livePath, 'utf8') : null;
+    assert.equal(after, before);
   });
 
   it('blocks taking a second task until the first is completed', async () => {
@@ -240,6 +342,8 @@ describe('ئەرکەکان + لقەکان store', () => {
       );
       assert.equal(erakekan.findWork('Mix', a.work.id)?.work.status, 'listed');
       assert.equal(erakekan.findWork('Mix', b.work.id)?.work.status, 'listed');
+      // Recalled ≠ deleted
+      assert.equal(erakekan.findBranch('Mix')?.works.length, 5);
     });
   });
 
@@ -344,7 +448,7 @@ describe('ئەرکەکان + لقەکان store', () => {
   it('flattens legacy types into branch works', async () => {
     await withCleanStore((erakekan) => {
       const storePath = erakekan.getErakekanPath();
-      fs.mkdirSync(storePath.replace(/erakekan\.json$/, ''), { recursive: true });
+      fs.mkdirSync(path.dirname(storePath), { recursive: true });
       fs.writeFileSync(
         storePath,
         JSON.stringify({

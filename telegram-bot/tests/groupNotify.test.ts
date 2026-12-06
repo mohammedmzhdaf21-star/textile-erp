@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   buildCompletionAlbumCaption,
@@ -8,17 +10,16 @@ import {
 
 async function withCleanStore(run: (mod: typeof import('../src/erakekan.js')) => Promise<void> | void) {
   const mod = await import('../src/erakekan.js');
-  const storePath = mod.getErakekanPath();
-  const backup = fs.existsSync(storePath) ? fs.readFileSync(storePath, 'utf8') : null;
+  const tmpPath = path.join(
+    os.tmpdir(),
+    `erakekan-group-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`
+  );
+  mod.setErakekanStorePathForTests(tmpPath);
   try {
-    if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
     await run(mod);
   } finally {
-    if (backup == null) {
-      if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
-    } else {
-      fs.writeFileSync(storePath, backup);
-    }
+    mod.setErakekanStorePathForTests(null);
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
   }
 }
 

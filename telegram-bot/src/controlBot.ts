@@ -379,17 +379,16 @@ export class ControlTelegramBot {
   }
 
   private async startAssignFlow(chatId: number, userId: number) {
-    // Master list stays; assignable = listed + open + completed (in-progress excluded).
+    // Master list stays; every stored work is always (re)sendable regardless of status.
     const assignable = listAssignableWorks();
     if (assignable.length === 0) {
       clearControlSession(userId);
       await this.api.sendMessage(
         chatId,
         [
-          'هیچ ئەرکێکی ئامادەی ناردن نییە.',
-          'سەرەتا لە «زیادکردنی ئەرک» ئەرک زیاد بکە،',
-          'یان چاوەڕوان بە تا ئەرکە چالاکەکان تەواو دەبن.',
-          'لیستی ئەرکەکان هەموو ئەرکەکان دەهێڵێتەوە — دەتوانیت دووبارە بیاننێریتەوە بۆ پۆینت.',
+          'هیچ ئەرکێک لە لیستدا نییە.',
+          'سەرەتا لە «زیادکردنی ئەرک» ئەرک زیاد بکە.',
+          'دوای زیادکردن هەموو ئەرکەکان هەمیشە دەتوانرێن بنێردرێنەوە بۆ پۆینت.',
         ].join('\n'),
         { reply_markup: controlErakekanKeyboard() }
       );
@@ -428,8 +427,8 @@ export class ControlTelegramBot {
     if (assignable.length === 0) {
       clearControlSession(userId);
       const text = [
-        `لقی "${branch.name}" ئەرکی ئامادەی ناردن نییە.`,
-        'ئەرکەکان لە لیست دەمێننەوە؛ ئەگەر لە کارکردندان چاوەڕوان بە تا تەواو دەبن.',
+        `لقی "${branch.name}" ئەرکی تێدا نییە.`,
+        'سەرەتا ئەرک زیاد بکە، پاشان هەموویان دەتوانرێن بنێردرێنەوە بۆ پۆینت.',
       ].join('\n');
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);

@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 import {
   CONTROL_CB,
   POINT_CB,
+  controlAssignBranchesInlineKeyboard,
+  controlAssignWorksInlineKeyboard,
   parseControlCallback,
   parsePointCallback,
   pointBranchesInlineKeyboard,
@@ -116,5 +118,46 @@ describe('point bot inline keyboards', () => {
     const labels = blockedKb.inline_keyboard.flat().map((button) => button.text);
     assert.equal(labels.some((text) => text.includes('وەرگرتنی ئەرک')), false);
     assert.equal(labels.includes('ئەرکەکانی من'), true);
+  });
+
+  it('assign picker counts every status and lists all 18 tasks', () => {
+    const now = new Date().toISOString();
+    const statuses = [
+      'listed',
+      'open',
+      'taken',
+      'before',
+      'done_checked',
+      'completed',
+    ] as const;
+    const works: WorkItem[] = Array.from({ length: 18 }, (_, i) => ({
+      id: `w${i + 1}`,
+      title: `ئەرک ${i + 1}`,
+      note: '',
+      createdAt: now,
+      status: statuses[i % statuses.length]!,
+      assignedAt: null,
+      takenBy: null,
+      takenAt: null,
+      beforePhoto: null,
+      doneCheckedAt: null,
+      afterPhoto: null,
+      completedAt: null,
+      groupAlbumPostedAt: null,
+    }));
+    const branch: Branch = {
+      id: 'bC',
+      name: 'C',
+      createdAt: now,
+      works,
+    };
+
+    const branchesKb = controlAssignBranchesInlineKeyboard([branch]);
+    assert.match(branchesKb.inline_keyboard[0]![0]!.text, /C \(18 ئەرک\)/);
+
+    const worksKb = controlAssignWorksInlineKeyboard(branch, works, []);
+    // 18 task rows + send selected + send all + back
+    assert.equal(worksKb.inline_keyboard.length, 21);
+    assert.match(worksKb.inline_keyboard[19]![0]!.text, /ناردنی هەموو \(18\)/);
   });
 });

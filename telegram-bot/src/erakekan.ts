@@ -56,8 +56,22 @@ type ErakekanStore = {
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(rootDir, 'data');
-const storePath = path.join(dataDir, 'erakekan.json');
+const defaultStorePath = path.join(dataDir, 'erakekan.json');
 const photosDir = path.join(dataDir, 'photos');
+
+/** Tests must never touch the live bot store — set a temp path, then clear it. */
+let storePathOverride: string | null = null;
+
+export function setErakekanStorePathForTests(next: string | null) {
+  storePathOverride = next;
+}
+
+function resolveStorePath(): string {
+  if (storePathOverride) return storePathOverride;
+  const fromEnv = process.env.ERAKEKAN_STORE_PATH?.trim();
+  if (fromEnv) return path.resolve(fromEnv);
+  return defaultStorePath;
+}
 
 const STATUS_LABEL: Record<WorkStatus, string> = {
   listed: 'لە زانیاری (نەنێردراو)',
@@ -206,6 +220,7 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
 
 function readStore(): ErakekanStore {
   try {
+    const storePath = resolveStorePath();
     if (!fs.existsSync(storePath)) return { branches: [] };
     const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8')) as Record<string, unknown>;
 
@@ -243,8 +258,13 @@ function readStore(): ErakekanStore {
 }
 
 function writeStore(store: ErakekanStore): ErakekanStore {
-  ensureDataDir();
-  fs.writeFileSync(storePath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+  const storePath = resolveStorePath();
+  const dir = path.dirname(storePath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  // Atomic-ish write so a crash mid-write cannot wipe the live master list.
+  const tmpPath = `${storePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmpPath, storePath);
   return store;
 }
 
@@ -280,7 +300,7 @@ function mutateWork(
 }
 
 export function getErakekanPath() {
-  return storePath;
+  return resolveStorePath();
 }
 
 export function getPhotosDir() {
@@ -398,9 +418,12 @@ export function listListedWorks(
   return rows;
 }
 
-/** Works that can be (re)sent to point — never removes from the info master list. */
+/**
+ * Every work on the info master list is always (re)sendable to point.
+ * Status only labels progress — it never removes a task from the assign picker.
+ */
 export function isAssignableWork(work: WorkItem): boolean {
-  return work.status === 'listed' || work.status === 'open' || work.status === 'completed';
+  return Boolean(work?.id);
 }
 
 export function listAssignableWorks(
@@ -424,12 +447,33 @@ export function listAssignableWorks(
   return rows;
 }
 
+/** Clear point-cycle fields so a resent task starts fresh on the point bot. */
+function resetPointCycle(work: WorkItem): Pick<
+  WorkItem,
+  | 'takenBy'
+  | 'takenAt'
+  | 'beforePhoto'
+  | 'doneCheckedAt'
+  | 'afterPhoto'
+  | 'completedAt'
+  | 'groupAlbumPostedAt'
+> {
+  return {
+    takenBy: null,
+    takenAt: null,
+    beforePhoto: null,
+    doneCheckedAt: null,
+    afterPhoto: null,
+    completedAt: null,
+    groupAlbumPostedAt: null,
+  };
+}
+
 /**
  * Send / resend works to the point bot.
  * - Master info list keeps every work (status labels only change).
- * - Selected listed/open/completed become `open` (completed resets for a new cycle).
+ * - Any selected work becomes `open` (completed / in-progress reset for a new cycle).
  * - Other untaken `open` works on the branch return to `listed` so point does not stack leftovers.
- * - In-progress works (taken/before/done_checked) stay intact and cannot be selected.
  */
 export function assignWorksToPoint(
   branchNameOrId: string,
@@ -469,35 +513,16 @@ export function assignWorksToPoint(
       throw new Error(`ئەرکی "${workId}" لەم لقەدا نەدۆزرایەوە`);
     }
     const work = branch.works[workIndex]!;
-    if (
-      work.status === 'taken' ||
-      work.status === 'before' ||
-      work.status === 'done_checked'
-    ) {
-      throw new Error(
-        `ئەرکی "${work.title}" لە کارکردندایە — ناتوانرێت دووبارە بنێردرێت تا تەواو دەبێت.`
-      );
-    }
     if (!isAssignableWork(work)) {
       throw new Error(`ئەرکی "${work.title}" ئامادەی ناردن نییە (${statusLabel(work.status)}).`);
     }
 
+    // Any prior cycle (completed or mid-flight) is cleared when explicitly (re)sent.
     const next: WorkItem = {
       ...work,
       status: 'open',
       assignedAt: now,
-      // Resend of a completed task starts a fresh point cycle.
-      ...(work.status === 'completed'
-        ? {
-            takenBy: null,
-            takenAt: null,
-            beforePhoto: null,
-            doneCheckedAt: null,
-            afterPhoto: null,
-            completedAt: null,
-            groupAlbumPostedAt: null,
-          }
-        : {}),
+      ...resetPointCycle(work),
     };
     branch.works[workIndex] = next;
     assigned.push(next);
@@ -512,9 +537,9 @@ export function assignAllListedInBranch(
 ): { branch: Branch; assigned: WorkItem[]; recalled: WorkItem[] } {
   const branch = findBranch(branchNameOrId);
   if (!branch) throw new Error(`لقی "${branchNameOrId}" نەدۆزرایەوە`);
-  const ids = branch.works.filter((work) => isAssignableWork(work)).map((work) => work.id);
+  const ids = branch.works.map((work) => work.id);
   if (ids.length === 0) {
-    throw new Error(`لقی "${branch.name}" ئەرکی ئامادەی ناردن نییە (یان هەموویان لە کارکردندان).`);
+    throw new Error(`لقی "${branch.name}" ئەرکی تێدا نییە.`);
   }
   return assignWorksToPoint(branch.id, ids);
 }
