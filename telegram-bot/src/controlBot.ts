@@ -348,22 +348,77 @@ export class ControlTelegramBot {
         branchName: session.branchName,
         title,
       });
-      await this.api.sendMessage(
-        chatId,
-        [
-          `ناو: ${title}`,
-          `لق: ${session.branchName}`,
-          '',
-          'جۆری ئەرک هەڵبژێرە:',
-          `• ${BTN.taskTypeMandatory} — لە پۆینت پێش ئارەزوومەندانە دەردەکەوێت`,
-          `• ${BTN.taskTypeOptional} — ئارەزوومەندانە`,
-        ].join('\n'),
-        { reply_markup: controlTaskTypeKeyboard() }
-      );
+      try {
+        await this.api.sendMessage(
+          chatId,
+          [
+            `ناو: ${title}`,
+            `لق: ${session.branchName}`,
+            '',
+            'جۆری ئەرک هەڵبژێرە:',
+            `• ${BTN.taskTypeMandatory} — لە پۆینت پێش ئارەزوومەندانە دەردەکەوێت`,
+            `• ${BTN.taskTypeOptional} — ئارەزوومەندانە`,
+          ].join('\n'),
+          { reply_markup: controlTaskTypeKeyboard() }
+        );
+      } catch (error) {
+        // Don't leave the user stuck in await_work_type without the chooser keyboard.
+        setControlSession(userId, {
+          kind: 'await_work_title',
+          branchName: session.branchName,
+        });
+        console.error('[control] type-chooser send failed; rolled back to await_work_title', error);
+        await this.api.sendMessage(
+          chatId,
+          'نەتوانرا مێنووی جۆر بنێردرێت (هەڵەی تۆڕ). دووبارە ناوی ئەرک بنووسە، یان «گەڕانەوە».',
+          { reply_markup: controlErakekanKeyboard() }
+        );
+      }
       return;
     }
 
     if (session.kind === 'await_work_type') {
+      // If the type chooser never arrived (network blip), accept a new title as re-entry.
+      if (
+        text !== BTN.taskTypeMandatory &&
+        text !== BTN.taskTypeOptional &&
+        text !== BTN.back &&
+        text !== BTN.addWork &&
+        text !== BTN.list &&
+        text !== BTN.assign
+      ) {
+        setControlSession(userId, {
+          kind: 'await_work_type',
+          branchName: session.branchName,
+          title: text.trim(),
+        });
+        try {
+          await this.api.sendMessage(
+            chatId,
+            [
+              `ناو: ${text.trim()}`,
+              `لق: ${session.branchName}`,
+              '',
+              'جۆری ئەرک هەڵبژێرە:',
+              `• ${BTN.taskTypeMandatory}`,
+              `• ${BTN.taskTypeOptional}`,
+            ].join('\n'),
+            { reply_markup: controlTaskTypeKeyboard() }
+          );
+        } catch (error) {
+          setControlSession(userId, {
+            kind: 'await_work_title',
+            branchName: session.branchName,
+          });
+          console.error('[control] type-chooser resend failed', error);
+          await this.api.sendMessage(
+            chatId,
+            'نەتوانرا مێنووی جۆر بنێردرێت. دووبارە ناوی ئەرک بنووسە، یان «گەڕانەوە».',
+            { reply_markup: controlErakekanKeyboard() }
+          );
+        }
+        return;
+      }
       if (text !== BTN.taskTypeMandatory && text !== BTN.taskTypeOptional) {
         await this.api.sendMessage(
           chatId,

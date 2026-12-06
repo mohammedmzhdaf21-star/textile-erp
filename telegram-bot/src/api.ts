@@ -6,39 +6,70 @@ type ApiResponse<T> = {
   result?: T;
 };
 
+function isTransientTelegramNetworkError(error: unknown): boolean {
+  const err = error as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  const detail = `${err?.name || ''} ${err?.message || ''} ${err?.cause?.code || ''} ${err?.cause?.message || ''}`;
+  return /fetch failed|ConnectTimeout|UND_ERR_CONNECT_TIMEOUT|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket|network/i.test(
+    detail
+  );
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class TelegramApi {
   constructor(private readonly token: string) {}
 
   private async call<T>(
     method: string,
     body?: Record<string, unknown>,
-    timeoutMs = 20000
+    timeoutMs = 20000,
+    retries = 3
   ): Promise<T> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
-      });
-
-      let payload: ApiResponse<T>;
+    let lastError: unknown;
+    const attempts = Math.max(1, retries);
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        payload = (await response.json()) as ApiResponse<T>;
-      } catch {
-        throw new Error(`Telegram ${method} returned a non-JSON response`);
-      }
+        const response = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: controller.signal,
+        });
 
-      if (!response.ok || !payload.ok || payload.result === undefined) {
-        throw new Error(payload.description || `Telegram ${method} failed`);
-      }
+        let payload: ApiResponse<T>;
+        try {
+          payload = (await response.json()) as ApiResponse<T>;
+        } catch {
+          throw new Error(`Telegram ${method} returned a non-JSON response`);
+        }
 
-      return payload.result;
-    } finally {
-      clearTimeout(timer);
+        if (!response.ok || !payload.ok || payload.result === undefined) {
+          throw new Error(payload.description || `Telegram ${method} failed`);
+        }
+
+        return payload.result;
+      } catch (error) {
+        lastError = error;
+        const aborted =
+          (error as { name?: string })?.name === 'AbortError' ||
+          /aborted|AbortError/i.test(String((error as Error)?.message || error));
+        // getUpdates long-poll aborts are expected — do not burn retries on them.
+        if (method === 'getUpdates' && aborted) throw error;
+        if (!isTransientTelegramNetworkError(error) || attempt >= attempts) throw error;
+        const waitMs = 500 * attempt;
+        console.error(
+          `[telegram] ${method} transient network error (attempt ${attempt}/${attempts}), retry in ${waitMs}ms`
+        );
+        await sleep(waitMs);
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    throw lastError;
   }
 
   getMe() {
