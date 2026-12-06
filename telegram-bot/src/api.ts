@@ -73,6 +73,51 @@ export class TelegramApi {
     });
   }
 
+  /** Send a local image buffer as a chat photo (multipart). */
+  async sendPhoto(
+    chatId: number | string,
+    photo: Buffer,
+    options?: {
+      caption?: string;
+      filename?: string;
+      reply_markup?: Record<string, unknown>;
+    }
+  ) {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append(
+      'photo',
+      new Blob([new Uint8Array(photo)], { type: 'image/jpeg' }),
+      options?.filename || 'before.jpg'
+    );
+    if (options?.caption) form.append('caption', options.caption);
+    if (options?.reply_markup) {
+      form.append('reply_markup', JSON.stringify(options.reply_markup));
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${this.token}/sendPhoto`, {
+        method: 'POST',
+        body: form,
+        signal: controller.signal,
+      });
+      let payload: ApiResponse<unknown>;
+      try {
+        payload = (await response.json()) as ApiResponse<unknown>;
+      } catch {
+        throw new Error('Telegram sendPhoto returned a non-JSON response');
+      }
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.description || 'Telegram sendPhoto failed');
+      }
+      return payload.result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   answerCallbackQuery(callbackQueryId: string, text?: string) {
     return this.call('answerCallbackQuery', {
       callback_query_id: callbackQueryId,

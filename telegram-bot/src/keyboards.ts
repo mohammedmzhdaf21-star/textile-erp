@@ -159,7 +159,7 @@ export function pointBeforeCameraKeyboard(cameraUrl: string) {
     keyboard: [
       [
         {
-          text: '📷 وێنەی ئێستا (تەنها کامێرا)',
+          text: '📷 وێنەی ئێستا — گرتن و ناردن',
           web_app: { url: cameraUrl },
         },
       ],

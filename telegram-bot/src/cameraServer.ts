@@ -161,31 +161,45 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         const result = setBeforePhoto(body.branchId, body.workId, auth.userId, saved);
         clearPointSession(auth.userId);
 
-        // Notify the user in chat (WebApp may close).
-        try {
-          await options.api.sendMessage(
-            auth.userId,
+        const checkDoneMarkup = {
+          inline_keyboard: [
             [
-              '✅ وێنەی پێش لە کامێرا تۆمارکرا (گەلەری قبوڵ نەکرا).',
+              {
+                text: '✔️ پشکنینی تەواو',
+                callback_data: `p:d:${result.branch.id}:${result.work.id}`,
+              },
+            ],
+          ],
+        };
+
+        // Deliver the actual photo into chat so the user can see it.
+        try {
+          await options.api.sendPhoto(auth.userId, buffer, {
+            filename: `${result.work.id}-before.jpg`,
+            caption: [
+              '✅ وێنەی پێش (کامێرا)',
               `ئەرک: ${result.work.title}`,
               '',
               'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
             ].join('\n'),
-            {
-              reply_markup: {
-                inline_keyboard: [
-                  [
-                    {
-                      text: '✔️ پشکنینی تەواو',
-                      callback_data: `p:d:${result.branch.id}:${result.work.id}`,
-                    },
-                  ],
-                ],
-              },
-            }
-          );
+            reply_markup: checkDoneMarkup,
+          });
         } catch {
-          // User may need to /start first for chat id == user id in private chats.
+          // Fallback text if sendPhoto fails (e.g. user never /start'ed the bot).
+          try {
+            await options.api.sendMessage(
+              auth.userId,
+              [
+                '✅ وێنەی پێش تۆمارکرا.',
+                `ئەرک: ${result.work.title}`,
+                '',
+                'ئێستا «پشکنینی تەواو» دابگرە، پاشان وێنەی دوای بنێرە.',
+              ].join('\n'),
+              { reply_markup: checkDoneMarkup }
+            );
+          } catch {
+            // Private chat may be blocked until the user opens the bot once.
+          }
         }
 
         sendJson(res, 200, { ok: true, workId: result.work.id });

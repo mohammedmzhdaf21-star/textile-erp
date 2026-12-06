@@ -34,14 +34,14 @@
         border-radius: 12px;
         overflow: hidden;
       }
-      video,
-      img.preview {
+      #video,
+      #preview {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
       }
-      img.preview {
+      #preview {
         display: none;
       }
       .actions {
@@ -56,54 +56,50 @@
         font-size: 1rem;
         font-weight: 600;
       }
-      #snap {
+      #captureSend {
         background: var(--tg-theme-button-color, #2aabee);
         color: var(--tg-theme-button-text-color, #fff);
       }
-      #retake,
-      #upload {
+      #retake {
         background: #333;
         color: #fff;
-      }
-      #upload {
-        background: #1f8f4e;
         display: none;
       }
-      #retake {
-        display: none;
-      }
-      .error {
-        color: #ff8a8a;
+      #status {
         margin-top: 10px;
         font-size: 0.9rem;
         white-space: pre-wrap;
       }
-      .ok {
+      #status.error {
+        color: #ff8a8a;
+      }
+      #status.ok {
         color: #8dffb0;
-        margin-top: 10px;
       }
     </style>
   </head>
   <body>
     <h1>وێنەی پێش (تەنها کامێرا)</h1>
-    <p>گەلەری و فایل قەدەغەیە. تەنها وێنەی ئێستا لە کامێرا وەربگرە.</p>
+    <p>گەلەری قەدەغەیە. وێنە بگرە — پیشان دەدرێت و ڕاستەوخۆ دەنێردرێت بۆ چات.</p>
     <div class="stage">
       <video id="video" playsinline muted autoplay></video>
-      <img id="preview" class="preview" alt="preview" />
+      <img id="preview" alt="preview" />
       <canvas id="canvas" hidden></canvas>
     </div>
     <div class="actions">
-      <button id="snap" type="button">📷 گرتنی وێنە</button>
+      <button id="captureSend" type="button">📷 گرتن و ناردن</button>
       <button id="retake" type="button">دووبارە بگرە</button>
-      <button id="upload" type="button">ناردن بۆ بۆت</button>
     </div>
-    <div id="status" class="error" hidden></div>
+    <div id="status" hidden></div>
 
     <script>
-      const tg = window.Telegram?.WebApp;
+      const tg = window.Telegram && window.Telegram.WebApp;
       if (tg) {
         tg.ready();
         tg.expand();
+        try {
+          tg.disableVerticalSwipes && tg.disableVerticalSwipes();
+        } catch (_) {}
       }
 
       const params = new URLSearchParams(location.search);
@@ -113,27 +109,91 @@
       const video = document.getElementById('video');
       const preview = document.getElementById('preview');
       const canvas = document.getElementById('canvas');
-      const snapBtn = document.getElementById('snap');
+      const captureBtn = document.getElementById('captureSend');
       const retakeBtn = document.getElementById('retake');
-      const uploadBtn = document.getElementById('upload');
       const statusEl = document.getElementById('status');
 
       let stream = null;
-      let blob = null;
+      let imageBase64 = null;
+      let busy = false;
 
-      function showStatus(text, ok = false) {
+      function showStatus(text, ok) {
         statusEl.hidden = !text;
         statusEl.textContent = text || '';
         statusEl.className = ok ? 'ok' : 'error';
       }
 
+      function uploadUrl() {
+        const basePath = location.pathname.endsWith('/')
+          ? location.pathname
+          : location.pathname + '/';
+        return basePath + 'upload';
+      }
+
+      function fitCanvasFromVideo() {
+        const maxSide = 1280;
+        let w = video.videoWidth || 0;
+        let h = video.videoHeight || 0;
+        if (!w || !h) return false;
+        const scale = Math.min(1, maxSide / Math.max(w, h));
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        return true;
+      }
+
+      /** Reliable JPEG capture for Telegram WebViews (toBlob often fails). */
+      function captureJpegBase64() {
+        if (!fitCanvasFromVideo()) {
+          throw new Error('کامێرا ئامادە نییە.');
+        }
+        let dataUrl = '';
+        try {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        } catch (err) {
+          throw new Error('گرتنی وێنە سەرنەکەوت: ' + ((err && err.message) || ''));
+        }
+        if (!dataUrl || dataUrl.indexOf('data:image/jpeg') !== 0) {
+          throw new Error('گرتنی وێنە سەرنەکەوت (WebView).');
+        }
+        const parts = dataUrl.split(',');
+        if (parts.length < 2 || !parts[1]) {
+          throw new Error('گرتنی وێنە سەرنەکەوت (base64).');
+        }
+        return { dataUrl: dataUrl, base64: parts[1] };
+      }
+
+      function showPreview(dataUrl) {
+        preview.src = dataUrl;
+        preview.style.display = 'block';
+        video.style.display = 'none';
+        captureBtn.style.display = 'none';
+        retakeBtn.style.display = 'block';
+      }
+
+      function showLive() {
+        imageBase64 = null;
+        preview.removeAttribute('src');
+        preview.style.display = 'none';
+        video.style.display = 'block';
+        captureBtn.style.display = 'block';
+        captureBtn.disabled = false;
+        retakeBtn.style.display = 'none';
+      }
+
       async function startCamera() {
         showStatus('');
-        if (!navigator.mediaDevices?.getUserMedia) {
-          showStatus('ئەم ئامێرە کامێرا پشتگیری ناکات.');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showStatus('ئەم ئامێرە کامێرا پشتگیری ناکات.', false);
           return;
         }
         try {
+          if (stream) {
+            stream.getTracks().forEach(function (t) {
+              t.stop();
+            });
+          }
           stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
@@ -145,114 +205,94 @@
           video.srcObject = stream;
           await video.play();
         } catch (err) {
-          showStatus('نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە و دووبارە هەوڵبدە.\n' + (err?.message || ''));
+          showStatus(
+            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە.\n' + ((err && err.message) || ''),
+            false
+          );
         }
       }
 
       function stopCamera() {
         if (stream) {
-          for (const track of stream.getTracks()) track.stop();
+          stream.getTracks().forEach(function (t) {
+            t.stop();
+          });
           stream = null;
         }
         video.srcObject = null;
       }
 
-      snapBtn.addEventListener('click', () => {
-        if (!video.videoWidth) {
-          showStatus('کامێرا ئامادە نییە.');
-          return;
-        }
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (next) => {
-            if (!next) {
-              showStatus('گرتنی وێنە سەرنەکەوت.');
-              return;
-            }
-            blob = next;
-            preview.src = URL.createObjectURL(next);
-            preview.style.display = 'block';
-            video.style.display = 'none';
-            snapBtn.style.display = 'none';
-            retakeBtn.style.display = 'block';
-            uploadBtn.style.display = 'block';
-            stopCamera();
-            showStatus('');
+      async function uploadCaptured() {
+        if (!imageBase64) throw new Error('وێنە ئامادە نییە.');
+        if (!branchId || !workId) throw new Error('branchId/workId ونە.');
+        const initData = (tg && tg.initData) || '';
+        if (!initData) throw new Error('تەنها لەناو تێلێگرام دەکرێت بکرێتەوە.');
+
+        const res = await fetch(uploadUrl(), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Init-Data': initData,
           },
-          'image/jpeg',
-          0.9
-        );
-      });
+          body: JSON.stringify({
+            branchId: branchId,
+            workId: workId,
+            kind: 'before',
+            imageBase64: imageBase64,
+            initData: initData,
+          }),
+        });
 
-      retakeBtn.addEventListener('click', async () => {
-        blob = null;
-        preview.style.display = 'none';
-        video.style.display = 'block';
-        snapBtn.style.display = 'block';
-        retakeBtn.style.display = 'none';
-        uploadBtn.style.display = 'none';
-        await startCamera();
-      });
-
-      uploadBtn.addEventListener('click', async () => {
-        if (!blob) return;
-        if (!branchId || !workId) {
-          showStatus('branchId/workId ونە.');
-          return;
-        }
-        if (!tg?.initData) {
-          showStatus('تەنها لەناو تێلێگرام دەکرێت بکرێتەوە.');
-          return;
-        }
-
-        uploadBtn.disabled = true;
-        showStatus('ناردن…', true);
+        let data = {};
         try {
-          const buffer = new Uint8Array(await blob.arrayBuffer());
-          let binary = '';
-          for (let i = 0; i < buffer.length; i += 1) binary += String.fromCharCode(buffer[i]);
-          const imageBase64 = btoa(binary);
+          data = await res.json();
+        } catch (_) {
+          throw new Error('وەڵامی سێرڤەر نادروستە (HTTP ' + res.status + ')');
+        }
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || 'ناردن سەرنەکەوت (HTTP ' + res.status + ')');
+        }
+      }
 
-          // Keep upload under this app path even if opened without a trailing slash.
-          const basePath = location.pathname.endsWith('/')
-            ? location.pathname
-            : `${location.pathname}/`;
-          const res = await fetch(`${basePath}upload`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Telegram-Init-Data': tg.initData,
-            },
-            body: JSON.stringify({
-              branchId,
-              workId,
-              kind: 'before',
-              imageBase64,
-              // Also embed initData in body — some WebViews drop custom headers.
-              initData: tg.initData,
-            }),
-          });
-          let data = {};
-          try {
-            data = await res.json();
-          } catch {
-            throw new Error('وەڵامی سێرڤەر نادروستە (HTTP ' + res.status + ')');
-          }
-          if (!res.ok || !data.ok) {
-            throw new Error(data.error || 'ناردن سەرنەکەوت (HTTP ' + res.status + ')');
-          }
-          showStatus('✅ وێنەی پێش تۆمارکرا. دەتوانیت بگەڕێیتەوە بۆ چات.', true);
+      captureBtn.addEventListener('click', async function () {
+        if (busy) return;
+        busy = true;
+        captureBtn.disabled = true;
+        showStatus('گرتن…', true);
+        try {
+          const shot = captureJpegBase64();
+          imageBase64 = shot.base64;
+          showPreview(shot.dataUrl);
+          stopCamera();
+          showStatus('ناردن بۆ چات…', true);
+          await uploadCaptured();
+          showStatus('✅ وێنە نێردرا بۆ چات. دەتوانیت بگەڕێیتەوە.', true);
           if (tg) {
-            tg.HapticFeedback?.notificationOccurred?.('success');
-            setTimeout(() => tg.close(), 700);
+            try {
+              tg.HapticFeedback &&
+                tg.HapticFeedback.notificationOccurred &&
+                tg.HapticFeedback.notificationOccurred('success');
+            } catch (_) {}
+            setTimeout(function () {
+              try {
+                tg.close();
+              } catch (_) {}
+            }, 900);
           }
         } catch (err) {
-          uploadBtn.disabled = false;
-          showStatus(err?.message || 'ناردن سەرنەکەوت');
+          showStatus((err && err.message) || 'سەرنەکەوت', false);
+          retakeBtn.style.display = 'block';
+          captureBtn.style.display = imageBase64 ? 'none' : 'block';
+          captureBtn.disabled = false;
+        } finally {
+          busy = false;
         }
+      });
+
+      retakeBtn.addEventListener('click', async function () {
+        if (busy) return;
+        showLive();
+        await startCamera();
       });
 
       startCamera();
