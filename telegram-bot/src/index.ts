@@ -14,9 +14,15 @@ async function pollBot(
   handleUpdate: (update: TelegramUpdate) => Promise<void>
 ) {
   let offset: number | undefined;
+  let lastHeartbeat = 0;
   for (;;) {
     try {
       const updates = await api.getUpdates(offset);
+      const now = Date.now();
+      if (now - lastHeartbeat > 60_000) {
+        console.log(`[${label}] poll ok (updates=${updates.length}, offset=${offset ?? 'none'})`);
+        lastHeartbeat = now;
+      }
       for (const update of updates) {
         offset = update.update_id + 1;
         const preview =
@@ -36,17 +42,24 @@ async function pollBot(
     } catch (error) {
       const detail = String((error as Error)?.message || error || '');
       const conflict = /Conflict: terminated by other getUpdates/i.test(detail);
-      const waitMs = conflict ? 12000 : 3000;
-      console.error(
-        `[${label}] Polling error, retrying in ${waitMs / 1000}s:`,
-        conflict ? '409 getUpdates conflict (another instance?)' : error
-      );
+      const aborted =
+        /AbortError|aborted|This operation was aborted/i.test(detail) ||
+        (error as { name?: string })?.name === 'AbortError';
+      // Abort on long-poll is usually a soft timeout/network blip — retry quickly.
+      const waitMs = conflict ? 15000 : aborted ? 500 : 3000;
       if (conflict) {
+        console.error(
+          `[${label}] Polling error, retrying in ${waitMs / 1000}s: 409 getUpdates conflict (another instance?)`
+        );
         try {
           await api.deleteWebhook();
         } catch {
           // ignore — polling-only bots may have no webhook
         }
+      } else if (aborted) {
+        console.error(`[${label}] Long-poll aborted, retrying in ${waitMs}ms`);
+      } else {
+        console.error(`[${label}] Polling error, retrying in ${waitMs / 1000}s:`, error);
       }
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }

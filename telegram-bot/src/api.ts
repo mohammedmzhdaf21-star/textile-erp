@@ -52,15 +52,17 @@ export class TelegramApi {
   }
 
   getUpdates(offset?: number) {
-    // Keep Telegram long-poll under our AbortController budget.
+    // Telegram long-poll `timeout` is seconds the server may hold the request.
+    // Client abort must be comfortably above that — a tight 35s budget was
+    // aborting healthy polls on slow paths and leaving Point silent for minutes.
     return this.call<TelegramUpdate[]>(
       'getUpdates',
       {
-        timeout: 25,
+        timeout: 50,
         offset,
         allowed_updates: ['message', 'my_chat_member', 'callback_query'],
       },
-      35000
+      90000
     );
   }
 

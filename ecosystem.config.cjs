@@ -32,7 +32,7 @@ module.exports = {
     },
     {
       name: 'textile-telegram-bot',
-      script: path.join(root, 'telegram-bot/scripts/run-bot.sh'),
+      script: path.join(root, 'telegram-bot/scripts/ensure-single-bot.sh'),
       interpreter: 'bash',
       cwd: path.join(root, 'telegram-bot'),
       autorestart: true,
