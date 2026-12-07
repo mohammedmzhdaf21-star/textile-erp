@@ -21,11 +21,12 @@ log() {
 }
 
 bot_pids() {
-  # Prefer local tsx; also detect npx fallback (npm ci --omit=dev has no local tsx).
+  # Match the node process only — never bash/ssh lines that merely mention the path
+  # (broad `pgrep -f tsx src/index.ts` false-positives skip start_bot after deploys).
   local pids
-  pids="$(pgrep -f "${BOT_DIR}/node_modules/.bin/tsx src/index.ts" 2>/dev/null || true)"
+  pids="$(pgrep -f "node ${BOT_DIR}/node_modules/.bin/tsx src/index.ts" 2>/dev/null || true)"
   if [[ -z "$pids" ]]; then
-    pids="$(pgrep -f "tsx src/index.ts" 2>/dev/null || true)"
+    pids="$(pgrep -f "node .*/tsx.*src/index.ts" 2>/dev/null || true)"
   fi
   echo "$pids"
 }
