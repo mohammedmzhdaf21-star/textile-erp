@@ -541,6 +541,44 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('splits ئەرکەکان listing under Telegram message length limit', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      erakekan.addBranch('E');
+      erakekan.addBranch('F');
+      // Enough long titles to exceed a single 4096-char Telegram message.
+      for (const branch of ['C', 'E', 'F']) {
+        for (let i = 1; i <= 20; i += 1) {
+          erakekan.addWork(
+            branch,
+            `ئەرکی درێژ ${branch} ${i} — ${'گۆڕینی دیواری دەستە ڕاست ناوەڕاستی '.repeat(3)}${i}`,
+            '',
+            i % 2 === 0 ? 'mandatory' : 'optional'
+          );
+        }
+      }
+      const footer = 'ئەرک زیاد بکە، پاشان «ناردن بۆ پۆینت» بۆ ناردن بۆ پۆینت.';
+      const joined = `${erakekan.formatErakekanSection()}\n\n${footer}`;
+      assert.ok(joined.length > erakekan.TELEGRAM_MAX_MESSAGE_LENGTH);
+
+      const messages = erakekan.formatErakekanMessages(undefined, undefined, { footer });
+      assert.ok(messages.length >= 2);
+      for (const msg of messages) {
+        assert.ok(
+          msg.length <= erakekan.TELEGRAM_MAX_MESSAGE_LENGTH,
+          `chunk too long: ${msg.length}`
+        );
+      }
+      assert.match(messages[messages.length - 1]!, /ئەرک زیاد بکە/);
+      assert.equal(messages.slice(0, -1).every((msg) => !msg.includes('ئەرک زیاد بکە')), true);
+      // All branches still represented across chunks.
+      const all = messages.join('\n');
+      assert.match(all, /لق: C/);
+      assert.match(all, /لق: E/);
+      assert.match(all, /لق: F/);
+    });
+  });
+
   it('defaults missing taskType to optional and sorts mandatory first for point', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('C');

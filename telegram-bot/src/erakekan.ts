@@ -1213,10 +1213,76 @@ export function formatBranchesSection(branches: Branch[] = listBranches()): stri
   ].join('\n');
 }
 
+/** Telegram Bot API hard limit for sendMessage text. Keep a small margin for footers. */
+export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
+
+function formatWorkListLine(work: WorkItem, workIndex: number): string {
+  const note = work.note ? ` — ${work.note}` : '';
+  const who = work.takenBy ? ` @${work.takenBy.username || work.takenBy.name}` : '';
+  return `   ${workIndex + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
+}
+
+function formatBranchWorkBlock(branch: Branch): string {
+  const header = `لق: ${branch.name}`;
+  if (branch.works.length === 0) {
+    return `${header}\n   • هێشتا ئەرک نییە`;
+  }
+  const ordered = branch.works.slice().sort(compareWorksByTaskType);
+  const works = ordered.map((work, workIndex) => formatWorkListLine(work, workIndex)).join('\n');
+  return `${header}\n${works}`;
+}
+
+/**
+ * Split long branch blocks so each chunk is under Telegram's message limit.
+ * Very long single titles are truncated as a last resort (should be rare).
+ */
+function chunkBranchBlock(block: string, maxLen: number): string[] {
+  if (block.length <= maxLen) return [block];
+  const lines = block.split('\n');
+  const header = lines[0] || 'لق:';
+  const chunks: string[] = [];
+  let current = header;
+  for (const line of lines.slice(1)) {
+    const candidate = `${current}\n${line}`;
+    if (candidate.length <= maxLen) {
+      current = candidate;
+      continue;
+    }
+    if (current !== header) chunks.push(current);
+    if (`${header}\n${line}`.length <= maxLen) {
+      current = `${header}\n${line}`;
+      continue;
+    }
+    // Last resort: hard-trim an oversized single line under the header.
+    const budget = Math.max(16, maxLen - header.length - 2);
+    current = `${header}\n${line.slice(0, budget - 1)}…`;
+    chunks.push(current);
+    current = header;
+  }
+  if (current !== header) chunks.push(current);
+  return chunks.length > 0 ? chunks : [block.slice(0, maxLen)];
+}
+
 export function formatErakekanSection(
   branches: Branch[] = listBranches(),
   branchFilter?: string
 ): string {
+  return formatErakekanMessages(branches, branchFilter).join('\n\n');
+}
+
+/**
+ * Info-bot ئەرکەکان / list: one or more Telegram-safe messages.
+ * Packs whole branches when possible; splits a branch across messages if needed.
+ */
+export function formatErakekanMessages(
+  branches: Branch[] = listBranches(),
+  branchFilter?: string,
+  opts?: { footer?: string; maxLen?: number }
+): string[] {
+  const maxLen = opts?.maxLen ?? TELEGRAM_MAX_MESSAGE_LENGTH;
+  const footer = opts?.footer?.trim() ? `\n\n${opts.footer.trim()}` : '';
+  const contentBudget = Math.max(256, maxLen - footer.length);
+
   const scoped = branchFilter
     ? branches.filter(
         (branch) =>
@@ -1226,28 +1292,34 @@ export function formatErakekanSection(
     : branches;
 
   if (scoped.length === 0) {
-    return branchFilter
+    const empty = branchFilter
       ? `هیچ ئەرکێک بۆ لقی "${branchFilter}" نییە.`
       : 'بەشی ئەرکەکان بەتاڵە.\nسەرەتا لق زیاد بکە، پاشان ئەرک لەژێر ئەو لقە.';
+    return [`${empty}${footer}`];
   }
 
-  const blocks = scoped.map((branch) => {
-    const header = `لق: ${branch.name}`;
-    if (branch.works.length === 0) {
-      return `${header}\n   • هێشتا ئەرک نییە`;
-    }
-    const ordered = branch.works.slice().sort(compareWorksByTaskType);
-    const works = ordered
-      .map((work, workIndex) => {
-        const note = work.note ? ` — ${work.note}` : '';
-        const who = work.takenBy ? ` @${work.takenBy.username || work.takenBy.name}` : '';
-        return `   ${workIndex + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
-      })
-      .join('\n');
-    return `${header}\n${works}`;
-  });
+  const blocks = scoped.flatMap((branch) =>
+    chunkBranchBlock(formatBranchWorkBlock(branch), contentBudget - 'ئەرکەکان\n\n'.length)
+  );
 
-  return `ئەرکەکان\n\n${blocks.join('\n\n')}`;
+  const messages: string[] = [];
+  let current = 'ئەرکەکان';
+  for (const block of blocks) {
+    const candidate = `${current}\n\n${block}`;
+    if (candidate.length <= contentBudget) {
+      current = candidate;
+      continue;
+    }
+    if (current !== 'ئەرکەکان') messages.push(current);
+    // Block alone may still need its own message (already chunked to contentBudget).
+    current = `ئەرکەکان\n\n${block}`.length <= contentBudget ? `ئەرکەکان\n\n${block}` : block;
+  }
+  if (current) messages.push(current);
+
+  if (!footer) return messages;
+  return messages.map((msg, index) =>
+    index === messages.length - 1 ? `${msg}${footer}` : msg
+  );
 }
 
 export function countStats(branches: Branch[] = listBranches()) {

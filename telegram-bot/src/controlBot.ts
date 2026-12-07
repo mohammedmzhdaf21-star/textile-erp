@@ -7,7 +7,7 @@ import {
   countStats,
   findBranch,
   formatBranchesSection,
-  formatErakekanSection,
+  formatErakekanMessages,
   isAssignableWork,
   listAssignableWorks,
   listBranches,
@@ -211,19 +211,15 @@ export class ControlTelegramBot {
 
     if (text === BTN.erakekan || text === '/erakekan' || text === '/ئەرکەکان') {
       clearControlSession(userId);
-      await this.api.sendMessage(
-        chatId,
-        `${formatErakekanSection()}\n\nئەرک زیاد بکە، پاشان «${BTN.assign}» بۆ ناردن بۆ پۆینت.`,
-        { reply_markup: controlErakekanKeyboard() }
-      );
+      await this.sendErakekanListing(chatId, {
+        footer: `ئەرک زیاد بکە، پاشان «${BTN.assign}» بۆ ناردن بۆ پۆینت.`,
+      });
       return;
     }
 
     if (text === BTN.list || text === '/list') {
       clearControlSession(userId);
-      await this.api.sendMessage(chatId, formatErakekanSection(), {
-        reply_markup: controlErakekanKeyboard(),
-      });
+      await this.sendErakekanListing(chatId);
       return;
     }
 
@@ -638,6 +634,19 @@ export class ControlTelegramBot {
       `نەزانرا.\n${waiting}\n\n/start بنێرە، یان دوگمەی "${BTN.erakekan}" دابگرە.`,
       { reply_markup: controlHomeKeyboard() }
     );
+  }
+
+  /** Send ئەرکەکان listing as one or more Telegram-safe messages (≤4096). */
+  private async sendErakekanListing(chatId: number, opts?: { footer?: string }) {
+    const messages = formatErakekanMessages(undefined, undefined, {
+      footer: opts?.footer,
+    });
+    for (let i = 0; i < messages.length; i += 1) {
+      const isLast = i === messages.length - 1;
+      await this.api.sendMessage(chatId, messages[i]!, {
+        reply_markup: isLast ? controlErakekanKeyboard() : undefined,
+      });
+    }
   }
 
   private async showPointsEmployees(chatId: number, messageId?: number) {
