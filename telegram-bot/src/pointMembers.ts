@@ -5,6 +5,7 @@ import type { TelegramApi } from './api.js';
 import {
   listEmployees,
   registerEmployee,
+  renameEmployeeDisplayEverywhere,
   updateEmployeeProfile,
 } from './attendance.js';
 import {
@@ -557,6 +558,54 @@ export function pointAccessBlockedMessage(member: PointMember | null, now: Date 
     ].join('\n');
   }
   return 'ناتوانیت بۆتی پۆینت بەکاربهێنیت.';
+}
+
+/** Owner-typed display name for Accept / Rename flows. */
+export const OWNER_ASSIGNED_NAME_MAX = 64;
+
+export function parseOwnerAssignedName(
+  raw: string
+): { ok: true; name: string } | { ok: false; error: string } {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (!name) {
+    return { ok: false, error: 'ناو بەتاڵە — تکایە ناوی کارمەند بنووسە.' };
+  }
+  if (name.length > OWNER_ASSIGNED_NAME_MAX) {
+    return {
+      ok: false,
+      error: `ناو زۆر درێژە (زۆرترین ${OWNER_ASSIGNED_NAME_MAX} پیت). کورتتری بنووسە.`,
+    };
+  }
+  // Reject pure punctuation / privacy dots so the owner must type a real label.
+  if (isGenericPlaceholderName(name) || /^[.\s]+$/.test(name)) {
+    return {
+      ok: false,
+      error: 'ئەم ناوە بەکارنایەت — ناوی ڕاستەقینەی کارمەند بنووسە (نەک . یان user).',
+    };
+  }
+  return { ok: true, name };
+}
+
+/**
+ * Save owner-chosen display name on the member + attendance/completions.
+ * Does not change approval status by itself.
+ */
+export function applyOwnerAssignedDisplayName(
+  userId: number,
+  displayName: string
+): PointMember | null {
+  const parsed = parseOwnerAssignedName(displayName);
+  if (!parsed.ok) return null;
+  const prev = getPointMember(userId);
+  if (!prev) return null;
+  const member = updatePointMemberIdentity(userId, {
+    name: parsed.name,
+    username: prev.username,
+    firstName: prev.firstName,
+    lastName: prev.lastName,
+  });
+  renameEmployeeDisplayEverywhere(userId, parsed.name, prev.username);
+  return member;
 }
 
 export { REJECT_COOLDOWN_MS, OWNER_NOTIFY_THROTTLE_MS };

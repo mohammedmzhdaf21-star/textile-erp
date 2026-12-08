@@ -82,9 +82,11 @@ import { loadEnvKey } from './env.js';
 import { getUserActiveWork, releaseUserActiveWorks } from './erakekan.js';
 import {
   acceptPointMember,
+  applyOwnerAssignedDisplayName,
   backfillPointMemberNames,
   getPointMember,
   listPointMembers,
+  parseOwnerAssignedName,
   pointMemberDisplayLabel,
   rejectPointMember,
   removePointMember,
@@ -206,6 +208,17 @@ export class ControlTelegramBot {
     }
 
     if (text === BTN.back) {
+      if (session.kind === 'await_point_member_name') {
+        clearControlSession(userId);
+        await this.api.sendMessage(
+          chatId,
+          session.purpose === 'approve'
+            ? 'قبوڵکردن هەڵوەشایەوە — داواکاری هێشتا چاوەڕوانە.'
+            : 'گۆڕینی ناو هەڵوەشایەوە.',
+          { reply_markup: controlHomeKeyboard() }
+        );
+        return;
+      }
       clearControlSession(userId);
       await this.api.sendMessage(chatId, 'گەڕایتەوە بۆ مێنووی سەرەکی.', {
         reply_markup: controlHomeKeyboard(),
@@ -317,6 +330,47 @@ export class ControlTelegramBot {
     if (text === BTN.pointsEmployees) {
       clearControlSession(userId);
       await this.showPointsEmployees(chatId);
+      return;
+    }
+
+    if (session.kind === 'await_point_member_name') {
+      if (
+        text === BTN.back ||
+        text === BTN.cancelRevoke ||
+        text === '/cancel' ||
+        text === 'cancel'
+      ) {
+        clearControlSession(userId);
+        const pendingNote =
+          session.purpose === 'approve'
+            ? 'قبوڵکردن هەڵوەشایەوە — داواکاری هێشتا چاوەڕوانە.'
+            : 'گۆڕینی ناو هەڵوەشایەوە.';
+        await this.api.sendMessage(chatId, pendingNote, {
+          reply_markup: controlHomeKeyboard(),
+        });
+        if (session.purpose === 'rename') {
+          await this.showPointMembersHome(chatId);
+        }
+        return;
+      }
+      const parsedName = parseOwnerAssignedName(text);
+      if (!parsedName.ok) {
+        await this.api.sendMessage(chatId, parsedName.error);
+        return;
+      }
+      const summary = await this.finishPointMemberNameEntry(
+        chatId,
+        userId,
+        session.userId,
+        parsedName.name,
+        session.purpose
+      );
+      await this.api.sendMessage(chatId, summary, {
+        reply_markup: controlHomeKeyboard(),
+      });
+      if (session.purpose === 'rename' || session.purpose === 'approve') {
+        await this.showPointMembersHome(chatId);
+      }
       return;
     }
 
@@ -880,6 +934,97 @@ export class ControlTelegramBot {
     ]
       .filter(Boolean)
       .join('\n');
+  }
+
+  private async beginPointMemberNamePrompt(
+    chatId: number,
+    ownerUserId: number,
+    targetUserId: number,
+    purpose: 'approve' | 'rename',
+    messageId?: number
+  ) {
+    const member = getPointMember(targetUserId);
+    if (!member) {
+      const msg = 'ئەندام نەدۆزرایەوە.';
+      if (messageId != null) await this.api.editMessageText(chatId, messageId, msg);
+      else await this.api.sendMessage(chatId, msg);
+      return;
+    }
+    setControlSession(ownerUserId, {
+      kind: 'await_point_member_name',
+      userId: targetUserId,
+      purpose,
+    });
+    const current = pointMemberDisplayLabel(member);
+    const lines =
+      purpose === 'approve'
+        ? [
+            'قبوڵکردنی ئەندام — ناوی پیشاندان',
+            `ناسنامە: ${targetUserId}`,
+            member.username ? `یوزەرنەیم: @${member.username}` : 'یوزەرنەیم: نییە',
+            `ئێستا لە تێلێگرام: ${current}`,
+            '',
+            'تکایە ناوی کارمەند بنووسە (بە کوردی یان ئینگلیزی).',
+            'دوای ناردنی ناو، قبوڵ دەکرێت و لە بۆتی پۆینت ئاگادار دەکرێت.',
+            'هەڵوەشاندنەوە: «گەڕانەوە» یان /cancel',
+          ]
+        : [
+            'گۆڕینی ناوی ئەندام',
+            `ناسنامە: ${targetUserId}`,
+            `ئێستا: ${current}`,
+            '',
+            'ناوی نوێ بنووسە.',
+            'هەڵوەشاندنەوە: «گەڕانەوە» یان /cancel',
+          ];
+    const body = lines.join('\n');
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, body);
+      } catch {
+        await this.api.sendMessage(chatId, body, { reply_markup: controlHomeKeyboard() });
+        return;
+      }
+      await this.api.sendMessage(chatId, 'ناو بنووسە:', {
+        reply_markup: controlHomeKeyboard(),
+      });
+    } else {
+      await this.api.sendMessage(chatId, body, { reply_markup: controlHomeKeyboard() });
+    }
+  }
+
+  private async finishPointMemberNameEntry(
+    _chatId: number,
+    ownerUserId: number,
+    targetUserId: number,
+    displayName: string,
+    purpose: 'approve' | 'rename'
+  ): Promise<string> {
+    clearControlSession(ownerUserId);
+    const named = applyOwnerAssignedDisplayName(targetUserId, displayName);
+    if (!named) {
+      return 'نەتوانرا ناو پاشەکەوت بکرێت.';
+    }
+    if (purpose === 'rename') {
+      return [
+        '✅ ناو نوێکرایەوە',
+        `ئەندام: ${named.name}`,
+        `ناسنامە: ${named.userId}`,
+        'لە لیستی ئەندامان، ئامادەبوون، و ڕاپۆرتەکاندا دەردەکەوێت.',
+      ].join('\n');
+    }
+    const member = acceptPointMember(targetUserId, ownerUserId);
+    if (!member) {
+      return `ناو پاشەکەوت کرا (${named.name}) بەڵام قبوڵکردن سەرنەکەوت — داواکاری نەدۆزرایەوە.`;
+    }
+    const again = applyOwnerAssignedDisplayName(targetUserId, displayName) || member;
+    await this.notifyPointUserApproved(again);
+    return [
+      '✅ داواکاری قبوڵ کرا',
+      `ناو: ${again.name}`,
+      again.username ? `یوزەرنەیم: @${again.username}` : 'یوزەرنەیم: نییە',
+      `ناسنامە: ${again.userId}`,
+      'کارمەند لە بۆتی پۆینت ئاگادار کرا.',
+    ].join('\n');
   }
 
   private async showPointMembersHome(chatId: number, messageId?: number) {
@@ -1564,6 +1709,7 @@ export class ControlTelegramBot {
       }
       await this.api.editMessageText(chatId, messageId, this.formatPointMemberCard(parsed.userId), {
         reply_markup: controlPointMemberActionsInlineKeyboard(parsed.userId, {
+          canRename: true,
           canRemove: member.status === 'approved' || member.status === 'pending',
           canReapprove:
             member.status === 'rejected' ||
@@ -1600,43 +1746,36 @@ export class ControlTelegramBot {
       return;
     }
 
-    if (parsed.kind === 'point_member_reapprove') {
-      await answer('قبوڵکرا');
-      const member = reapprovePointMember(parsed.userId, user.id);
+    if (parsed.kind === 'point_member_rename') {
+      await answer();
+      const member = getPointMember(parsed.userId);
       if (!member) {
         await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە.');
         return;
       }
-      await this.notifyPointUserApproved(member);
-      await this.api.editMessageText(
-        chatId,
-        messageId,
-        `✅ قبوڵکرایەوە: ${member.name} (${member.userId})`
-      );
-      await this.showPointMembersHome(chatId);
+      await this.beginPointMemberNamePrompt(chatId, user.id, parsed.userId, 'rename', messageId);
+      return;
+    }
+
+    if (parsed.kind === 'point_member_reapprove') {
+      await answer();
+      const member = getPointMember(parsed.userId);
+      if (!member) {
+        await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە.');
+        return;
+      }
+      await this.beginPointMemberNamePrompt(chatId, user.id, parsed.userId, 'approve', messageId);
       return;
     }
 
     if (parsed.kind === 'point_join_accept') {
-      await answer('قبوڵکرا');
-      const member = acceptPointMember(parsed.userId, user.id);
+      await answer();
+      const member = getPointMember(parsed.userId);
       if (!member) {
         await this.api.editMessageText(chatId, messageId, 'داواکاری نەدۆزرایەوە.');
         return;
       }
-      await this.notifyPointUserApproved(member);
-      await this.api.editMessageText(
-        chatId,
-        messageId,
-        [
-          '✅ داواکاری قبوڵ کرا',
-          `ناو: ${member.name}`,
-          member.username ? `یوزەرنەیم: @${member.username}` : null,
-          `ناسنامە: ${member.userId}`,
-        ]
-          .filter(Boolean)
-          .join('\n')
-      );
+      await this.beginPointMemberNamePrompt(chatId, user.id, parsed.userId, 'approve', messageId);
       return;
     }
 

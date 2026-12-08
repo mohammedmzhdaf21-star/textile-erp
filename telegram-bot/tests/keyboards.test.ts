@@ -198,6 +198,10 @@ describe('point bot inline keyboards', () => {
       kind: 'point_member_reapprove',
       userId: 7,
     });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointMemberRename(31986356)), {
+      kind: 'point_member_rename',
+      userId: 31986356,
+    });
   });
 
   it('parses control points callback payloads', () => {

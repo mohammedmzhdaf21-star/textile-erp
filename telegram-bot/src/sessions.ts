@@ -14,7 +14,12 @@ export type ControlSession =
   | { kind: 'await_change_type_branch' }
   | { kind: 'await_assign_branch' }
   | { kind: 'assign_pick'; branchId: string; selected: string[] }
-  | { kind: 'await_points_value'; branchId: string; workId: string };
+  | { kind: 'await_points_value'; branchId: string; workId: string }
+  | {
+      kind: 'await_point_member_name';
+      userId: number;
+      purpose: 'approve' | 'rename';
+    };
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const storePath = path.join(rootDir, 'data', 'control-sessions.json');

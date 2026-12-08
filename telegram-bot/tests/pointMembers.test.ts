@@ -97,4 +97,34 @@ describe('point members approval', () => {
       assert.equal(members.isApprovedPointMember(99), true);
     });
   });
+
+  it('parses owner-assigned names and applies them over Telegram placeholders', async () => {
+    await withStores(async ({ members, attendance }) => {
+      members.ensurePointMembersGrandfathered(new Date('2026-12-08T12:00:00.000Z'));
+      const pending = members.upsertPendingAccessRequest({
+        userId: 31986356,
+        firstName: '.',
+        lastName: '.',
+        now: new Date('2026-12-08T12:10:00.000Z'),
+      });
+      assert.equal(pending.member.name, 'بێ ناو · 31986356');
+
+      assert.equal(members.parseOwnerAssignedName('').ok, false);
+      assert.equal(members.parseOwnerAssignedName('   ').ok, false);
+      assert.equal(members.parseOwnerAssignedName('.').ok, false);
+      assert.equal(members.parseOwnerAssignedName('a'.repeat(65)).ok, false);
+      const ok = members.parseOwnerAssignedName('  سۆران  عەلی  ');
+      assert.equal(ok.ok, true);
+      if (ok.ok) assert.equal(ok.name, 'سۆران عەلی');
+
+      const named = members.applyOwnerAssignedDisplayName(31986356, 'سۆران عەلی');
+      assert.equal(named?.name, 'سۆران عەلی');
+      assert.equal(members.getPointMember(31986356)?.name, 'سۆران عەلی');
+
+      members.acceptPointMember(31986356, 1);
+      assert.equal(members.isApprovedPointMember(31986356), true);
+      assert.equal(members.getPointMember(31986356)?.name, 'سۆران عەلی');
+      assert.equal(attendance.getEmployee(31986356)?.name, 'سۆران عەلی');
+    });
+  });
 });

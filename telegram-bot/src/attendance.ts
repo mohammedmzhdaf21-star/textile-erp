@@ -389,6 +389,54 @@ export function updateCompletionDisplayName(
   return next;
 }
 
+/**
+ * Owner-assigned display name: update employee registry + every selfie
+ * completion/log row for that user (group captions / reports).
+ */
+export function renameEmployeeDisplayEverywhere(
+  userId: number,
+  displayName: string,
+  username?: string | null
+): { employeeUpdated: boolean; completionsUpdated: number } {
+  const name = String(displayName || '').trim();
+  const store = readAttendanceStore();
+  const key = String(userId);
+  let employeeUpdated = false;
+  const prev = store.employees[key];
+  const nextUsername =
+    username !== undefined ? username : prev?.username ?? null;
+  if (prev) {
+    store.employees[key] = {
+      ...prev,
+      name,
+      username: nextUsername,
+      lastSeenAt: new Date().toISOString(),
+    };
+    employeeUpdated = true;
+  } else {
+    store.employees[key] = {
+      userId,
+      username: nextUsername,
+      name,
+      registeredAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+    };
+    employeeUpdated = true;
+  }
+  let completionsUpdated = 0;
+  for (const [localDate, day] of Object.entries(store.completions || {})) {
+    if (!day?.[key]) continue;
+    day[key] = { ...day[key]!, name, username: nextUsername };
+    completionsUpdated += 1;
+    void localDate;
+  }
+  store.log = (store.log || []).map((entry) =>
+    entry.userId === userId ? { ...entry, name, username: nextUsername } : entry
+  );
+  writeStore(store);
+  return { employeeUpdated, completionsUpdated };
+}
+
 export function listTodayCompletions(
   now: Date = new Date(),
   timeZone = getAttendanceTimezone()

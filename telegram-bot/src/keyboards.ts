@@ -145,6 +145,7 @@ export const CONTROL_CB = {
   pointMemberRemoveAsk: (userId: number) => `c:pmx:${userId}`,
   pointMemberRemoveConfirm: (userId: number) => `c:pmz:${userId}`,
   pointMemberReapprove: (userId: number) => `c:pma:${userId}`,
+  pointMemberRename: (userId: number) => `c:pmn:${userId}`,
   pointJoinAccept: (userId: number) => `c:pja:${userId}`,
   pointJoinReject: (userId: number) => `c:pjr:${userId}`,
 } as const;
@@ -187,6 +188,7 @@ export function parseControlCallback(data: string):
   | { kind: 'point_member_remove_ask'; userId: number }
   | { kind: 'point_member_remove_confirm'; userId: number }
   | { kind: 'point_member_reapprove'; userId: number }
+  | { kind: 'point_member_rename'; userId: number }
   | { kind: 'point_join_accept'; userId: number }
   | { kind: 'point_join_reject'; userId: number }
   | null {
@@ -230,6 +232,10 @@ export function parseControlCallback(data: string):
   if (data.startsWith('c:pma:')) {
     const userId = Number(data.slice('c:pma:'.length));
     return Number.isFinite(userId) ? { kind: 'point_member_reapprove', userId } : null;
+  }
+  if (data.startsWith('c:pmn:')) {
+    const userId = Number(data.slice('c:pmn:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_member_rename', userId } : null;
   }
   if (data.startsWith('c:pja:')) {
     const userId = Number(data.slice('c:pja:'.length));
@@ -602,9 +608,17 @@ export function controlPointMembersListInlineKeyboard(
 
 export function controlPointMemberActionsInlineKeyboard(
   userId: number,
-  opts: { canRemove: boolean; canReapprove: boolean }
+  opts: { canRemove: boolean; canReapprove: boolean; canRename: boolean }
 ) {
   const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (opts.canRename) {
+    keyboard.push([
+      {
+        text: truncateButtonText('✏️ گۆڕینی ناو'),
+        callback_data: CONTROL_CB.pointMemberRename(userId),
+      },
+    ]);
+  }
   if (opts.canRemove) {
     keyboard.push([
       {
