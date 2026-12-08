@@ -48,9 +48,17 @@ import {
   controlSendReminderPickerInlineKeyboard,
   controlSetTaskTypeInlineKeyboard,
   controlTaskTypeKeyboard,
+  controlTasksFeatureInlineKeyboard,
   parseControlCallback,
   pointHomeKeyboard,
 } from './keyboards.js';
+import {
+  ensureTasksFeature,
+  ensureTasksTestersDefaults,
+  formatTasksFeatureStatus,
+  isTasksEnabled,
+  setTasksEnabled,
+} from './features.js';
 import { ensureControlOwner } from './owner.js';
 import {
   clearTaskPointsRule,
@@ -116,6 +124,7 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `7) ${BTN.sendAttendanceReminder} — ناردنی بیرخستنەوەی ئامادەبوون (تاقیکردنەوە / هەموو)`,
     `8) ${BTN.pointMembers} — قبوڵکردن / لابردنی ئەندامانی بۆتی پۆینت`,
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
+    `10) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -299,6 +308,16 @@ export class ControlTelegramBot {
     if (text === BTN.pointMembers || text === '/point_members' || text === '/members') {
       clearControlSession(userId);
       await this.showPointMembersHome(chatId);
+      return;
+    }
+
+    if (text === BTN.features || text === '/features' || text === '/tasks_flag') {
+      clearControlSession(userId);
+      ensureTasksFeature();
+      ensureTasksTestersDefaults();
+      await this.api.sendMessage(chatId, formatTasksFeatureStatus(), {
+        reply_markup: controlTasksFeatureInlineKeyboard(isTasksEnabled()),
+      });
       return;
     }
 
@@ -1086,7 +1105,7 @@ export class ControlTelegramBot {
           'ئێستا دەتوانیت بۆتی پۆینت بەکاربهێنیت.',
           'مێنووی سەرەکی:',
         ].join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: pointHomeKeyboard({ userId: member.userId }) }
       );
     } catch (error) {
       console.error('[control] approve DM failed', error);
@@ -1883,6 +1902,24 @@ export class ControlTelegramBot {
       await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
         reply_markup: controlPointsKeyboard(),
       });
+      return;
+    }
+
+    if (parsed.kind === 'tasks_feature_toggle') {
+      ensureTasksFeature();
+      ensureTasksTestersDefaults();
+      const next = !isTasksEnabled();
+      setTasksEnabled(next);
+      await answer(next ? 'ئەرکەکان ON' : 'ئەرکەکان OFF');
+      try {
+        await this.api.editMessageText(chatId, messageId, formatTasksFeatureStatus(), {
+          reply_markup: controlTasksFeatureInlineKeyboard(next),
+        });
+      } catch {
+        await this.api.sendMessage(chatId, formatTasksFeatureStatus(), {
+          reply_markup: controlTasksFeatureInlineKeyboard(next),
+        });
+      }
       return;
     }
 

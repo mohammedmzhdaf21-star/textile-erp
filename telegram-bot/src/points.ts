@@ -16,6 +16,7 @@ import {
   type WorkItem,
   type WorkTaskType,
 } from './erakekan.js';
+import { isTasksEnabled } from './features.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(rootDir, 'data');
@@ -351,6 +352,18 @@ export function settleMandatoryMisses(options?: {
   skippedAlreadySettled: boolean;
   entries: PointsLedgerEntry[];
 } {
+  // Global tasks flag only (not tester bypass) — settlement would debit real employees.
+  if (!isTasksEnabled()) {
+    const nowEarly = options?.now || new Date();
+    const partsEarly = getZonedParts(nowEarly, getPointsTimezone());
+    return {
+      localDate: options?.forceDate || partsEarly.localDate,
+      deducted: 0,
+      skippedAlreadySettled: false,
+      entries: [],
+    };
+  }
+
   const now = options?.now || new Date();
   const tz = getPointsTimezone();
   const parts = getZonedParts(now, tz);

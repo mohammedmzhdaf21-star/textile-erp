@@ -1,3 +1,4 @@
+import { isTasksEnabled } from './features.js';
 import { settleMandatoryMisses } from './points.js';
 
 export type PointsSchedulerOptions = {
@@ -15,6 +16,8 @@ export function startPointsScheduler(options: PointsSchedulerOptions = {}): Node
     if (running) return;
     running = true;
     try {
+      // Global tasks flag only — never settle while OFF (would deduct real employees).
+      if (!isTasksEnabled()) return;
       const now = options.now?.() || new Date();
       const result = settleMandatoryMisses({ now });
       if (result.deducted > 0) {

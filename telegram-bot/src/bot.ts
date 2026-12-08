@@ -96,6 +96,10 @@ import {
   writeLinkedGroup,
 } from './store.js';
 import { resolvePersonDisplayName } from './displayName.js';
+import {
+  canUseTasks,
+  tasksDisabledEmployeeMessage,
+} from './features.js';
 import type { BotProfile, TelegramUpdate, TelegramUser } from './types.js';
 
 function takerFromUser(user: TelegramUser) {
@@ -258,6 +262,31 @@ export class StandaloneTelegramBot {
     }
   }
 
+
+  private homeKb(userId?: number | null) {
+    return pointHomeKeyboard(userId != null ? { userId } : undefined);
+  }
+
+  /** Returns true when the user must not see/use task flows. */
+  private async refuseTasksIfDisabled(
+    chatId: number | string,
+    userId: number,
+    messageId?: number
+  ): Promise<boolean> {
+    if (canUseTasks(userId)) return false;
+    const text = tasksDisabledEmployeeMessage();
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, text);
+        return true;
+      } catch {
+        // fall through to send
+      }
+    }
+    await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
+    return true;
+  }
+
   private async openAttendanceSelfie(chatId: number, userId: number, note?: string) {
     const { localDate } = getZonedParts();
     const title = todayAttendanceTitle();
@@ -273,7 +302,7 @@ export class StandaloneTelegramBot {
         ]
           .filter(Boolean)
           .join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
       await askAttendanceWorkBranch(this.api, userId, { completion: done });
       return;
@@ -293,7 +322,7 @@ export class StandaloneTelegramBot {
           '',
           'CAMERA_WEBAPP_URL دانەنراوە — ناتوانرێت کامێرا بکرێتەوە.',
         ].join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -314,7 +343,7 @@ export class StandaloneTelegramBot {
     branchId: string,
     workId: string,
     kind: 'before' | 'after',
-    _userId: number
+    userId: number
   ): {
     text: string;
     reply_markup: Record<string, unknown>;
@@ -326,7 +355,7 @@ export class StandaloneTelegramBot {
           `${label} تەنها لە کامێرا قبوڵە (گەلەری/فایل قەدەغەیە).`,
           'CAMERA_WEBAPP_URL دانەنراوە — لە .env دایبنێ و بۆت ڕیستارت بکە.',
         ].join('\n'),
-        reply_markup: pointHomeKeyboard(),
+        reply_markup: this.homeKb(userId),
       };
     }
     return {
@@ -449,6 +478,7 @@ export class StandaloneTelegramBot {
     const chatId = query.message?.chat.id;
     const messageId = query.message?.message_id;
     const user = query.from;
+    const userId = user.id;
 
     // Attendance work-branch answers inside its handler (with feedback text).
     const deferAnswer = parsed?.kind === 'attendance_work_branch';
@@ -485,22 +515,47 @@ export class StandaloneTelegramBot {
       }
     }
 
+    const taskKinds = new Set([
+      'branches',
+      'mine',
+      'branch',
+      'work',
+      'take',
+      'done',
+      'complete_after',
+    ]);
+    if (taskKinds.has(parsed.kind)) {
+      // Attendance titles still route into selfie via take/done/complete_after handlers.
+      if (parsed.kind === 'take' || parsed.kind === 'done' || parsed.kind === 'complete_after') {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          // fall through to attendance selfie path
+        } else if (await this.refuseTasksIfDisabled(chatId, userId, messageId)) {
+          return;
+        }
+      } else if (await this.refuseTasksIfDisabled(chatId, userId, messageId)) {
+        return;
+      }
+    }
+
     if (parsed.kind === 'home') {
       clearPointSession(user.id);
       await this.api.editMessageText(
         chatId,
         messageId,
-        helpText(this.profile.username, readLinkedGroup()),
+        helpText(this.profile.username, readLinkedGroup(), {
+          tasksEnabled: canUseTasks(userId),
+        }),
         { reply_markup: { inline_keyboard: [] } }
       );
       await this.api.sendMessage(chatId, 'مێنووی سەرەکی:', {
-        reply_markup: pointHomeKeyboard(),
+        reply_markup: this.homeKb(userId),
       });
       return;
     }
 
     if (parsed.kind === 'branches') {
-      await this.showBranchesPicker(chatId, messageId);
+      await this.showBranchesPicker(chatId, messageId, userId);
       return;
     }
 
@@ -539,7 +594,7 @@ export class StandaloneTelegramBot {
         await this.api.sendMessage(
           chatId,
           `نەتوانرا ئەرکەکانی لق پیشان بدرێن.\n${error?.message || 'هەڵەی نەزانراو'}`,
-          { reply_markup: pointHomeKeyboard() }
+          { reply_markup: this.homeKb(userId) }
         );
       }
       return;
@@ -600,7 +655,7 @@ export class StandaloneTelegramBot {
         await this.api.sendMessage(chatId, error.message || 'وەرگرتن سەرنەکەوت', {
           reply_markup: active
             ? pointOpenWorkBlockedKeyboard(active.branch.id)
-            : pointHomeKeyboard(),
+            : this.homeKb(userId),
         });
       }
       return;
@@ -640,7 +695,7 @@ export class StandaloneTelegramBot {
         );
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'تەواوبوون سەرنەکەوت', {
-          reply_markup: pointHomeKeyboard(),
+          reply_markup: this.homeKb(userId),
         });
       }
       return;
@@ -657,14 +712,17 @@ export class StandaloneTelegramBot {
         clearPointSession(user.id);
         let pointsLine = '';
         try {
-          const awarded = awardOptionalCompletion({
-            branchId: result.branch.id,
-            workId: result.work.id,
-            userId: user.id,
-            work: result.work,
-          });
-          if (awarded) {
-            pointsLine = `\n+${awarded.delta} خاڵ (کۆ: ${awarded.balanceAfter})`;
+          // Optional awards only for users who may use tasks (testers OK; does not touch others).
+          if (canUseTasks(user.id)) {
+            const awarded = awardOptionalCompletion({
+              branchId: result.branch.id,
+              workId: result.work.id,
+              userId: user.id,
+              work: result.work,
+            });
+            if (awarded) {
+              pointsLine = `\n+${awarded.delta} خاڵ (کۆ: ${awarded.balanceAfter})`;
+            }
           }
         } catch (error) {
           console.error('[points] optional award failed', error);
@@ -690,11 +748,11 @@ export class StandaloneTelegramBot {
         await this.api.sendMessage(
           chatId,
           pointsLine ? `ئەرک تەواوکرا.${pointsLine}` : 'ئەرک تەواوکرا.',
-          { reply_markup: pointHomeKeyboard() }
+          { reply_markup: this.homeKb(userId) }
         );
       } catch (error: any) {
         await this.api.sendMessage(chatId, error.message || 'تەواوکردن سەرنەکەوت', {
-          reply_markup: pointHomeKeyboard(),
+          reply_markup: this.homeKb(userId),
         });
       }
     }
@@ -740,10 +798,10 @@ export class StandaloneTelegramBot {
         try {
           await this.api.editMessageText(chatId, messageId, text);
         } catch {
-          await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+          await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
         }
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
       }
       return;
     }
@@ -775,10 +833,16 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(chatId, confirm, { reply_markup: markup });
     }
 
-    // Always follow with the normal Point task-button list (or a clear empty/why message).
-    await this.showWorksPicker(chatId, undefined, branch.id, userId, {
-      fromAttendanceBranchPick: true,
-    });
+    // Tasks/pickers only when globally on or user is an allowlisted tester.
+    if (canUseTasks(userId)) {
+      await this.showWorksPicker(chatId, undefined, branch.id, userId, {
+        fromAttendanceBranchPick: true,
+      });
+    } else {
+      await this.api.sendMessage(chatId, '✅ ئامادەبوون و لقی کار تۆمارکران.', {
+        reply_markup: this.homeKb(userId),
+      });
+    }
 
     if (result.changed || !result.completion.groupMessageId) {
       void refreshAttendanceGroupBranchCaption(this.api, result.completion).catch((error) => {
@@ -787,14 +851,18 @@ export class StandaloneTelegramBot {
     }
   }
 
-  private async showBranchesPicker(chatId: number | string, messageId?: number) {
+  private async showBranchesPicker(
+    chatId: number | string,
+    messageId?: number,
+    userId?: number
+  ) {
     const branches = listBranches();
     if (branches.length === 0) {
       const text = 'هیچ لقێک نییە.\nلە بۆتی زانیاری لق و ئەرک زیاد بکە.';
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
       }
       return;
     }
@@ -815,6 +883,9 @@ export class StandaloneTelegramBot {
     userId?: number,
     opts?: { fromAttendanceBranchPick?: boolean }
   ) {
+    if (userId != null && (await this.refuseTasksIfDisabled(chatId, userId, messageId))) {
+      return;
+    }
     const branch = findBranch(branchIdOrName);
     if (!branch) {
       const text = 'ئەم لقە نەدۆزرایەوە.';
@@ -823,7 +894,7 @@ export class StandaloneTelegramBot {
           reply_markup: pointBranchesInlineKeyboard(listBranches()),
         });
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
       }
       return;
     }
@@ -894,19 +965,20 @@ export class StandaloneTelegramBot {
         ]
           .filter(Boolean)
           .join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
     }
   }
 
   private async showMyTasks(chatId: number | string, userId: number, messageId?: number) {
+    if (await this.refuseTasksIfDisabled(chatId, userId, messageId)) return;
     const rows = listUserActiveWorks(userId);
     if (rows.length === 0) {
       const text = 'هیچ ئەرکێکی چالاکت نییە.\nلە «ئەرکەکان» ئەرکێکی کراوە وەربگرە.';
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
       }
       return;
     }
@@ -1075,6 +1147,7 @@ export class StandaloneTelegramBot {
     branchFilter?: string,
     userId?: number
   ) {
+    if (userId != null && (await this.refuseTasksIfDisabled(chatId, userId))) return;
     const open = listOpenWorks(branchFilter);
     if (branchFilter) {
       await this.showWorksPicker(chatId, undefined, branchFilter, userId);
@@ -1084,7 +1157,7 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         'هیچ ئەرکێکی کراوە نییە.\nلە بۆتی زانیاری ئەرک زیاد بکە، پاشان «ناردن بۆ پۆینت».',
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1246,6 +1319,7 @@ export class StandaloneTelegramBot {
         );
         return;
       }
+      if (await this.refuseTasksIfDisabled(chatId, userId)) return;
       await this.sendLiveCameraOpen(
         chatId,
         session.branchId,
@@ -1260,27 +1334,30 @@ export class StandaloneTelegramBot {
     }
 
     if (text === BTN.branches || parsed?.command === 'branches') {
-      await this.showBranchesPicker(chatId);
+      if (!userId || (await this.refuseTasksIfDisabled(chatId, userId))) return;
+      await this.showBranchesPicker(chatId, undefined, userId);
       return;
     }
 
     if (text === BTN.erakekan || parsed?.command === 'erakekan' || parsed?.command === 'tasks') {
+      if (!userId || (await this.refuseTasksIfDisabled(chatId, userId))) return;
       await this.openErakekan(chatId, parsed?.payload || undefined, userId);
       return;
     }
 
     if (text === BTN.myPoints || parsed?.command === 'points' || parsed?.command === 'خاڵ') {
+      if (!userId || (await this.refuseTasksIfDisabled(chatId, userId))) return;
       const ledger = listLedgerForUser(user.id, 8);
       await this.api.sendMessage(
         chatId,
         [formatBalanceLine(user.id), '', 'دوایین جووڵەکان:', formatLedgerLines(ledger)].join('\n'),
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
       return;
     }
 
     if (text === BTN.myTasks || parsed?.command === 'my' || parsed?.command === 'mine') {
-      if (!userId) return;
+      if (!userId || (await this.refuseTasksIfDisabled(chatId, userId))) return;
       await this.showMyTasks(chatId, userId);
       return;
     }
@@ -1293,15 +1370,22 @@ export class StandaloneTelegramBot {
 
     if (text === BTN.help || text === BTN.back) {
       if (userId) clearPointSession(userId);
-      await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()), {
-        reply_markup: pointHomeKeyboard(),
-      });
+      await this.api.sendMessage(
+        chatId,
+        helpText(this.profile.username, readLinkedGroup(), {
+          tasksEnabled: userId != null ? canUseTasks(userId) : false,
+        }),
+        {
+          reply_markup: this.homeKb(userId),
+        }
+      );
       return;
     }
 
     if (!parsed) {
       const branch = findBranch(text);
       if (branch) {
+        if (!userId || (await this.refuseTasksIfDisabled(chatId, userId))) return;
         await this.showWorksPicker(chatId, undefined, branch.id, userId);
       }
       return;
@@ -1323,9 +1407,15 @@ export class StandaloneTelegramBot {
       }
 
       if (userId) clearPointSession(userId);
-      await this.api.sendMessage(chatId, helpText(this.profile.username, readLinkedGroup()), {
-        ...(isGroupChat(message.chat.type) ? {} : { reply_markup: pointHomeKeyboard() }),
-      });
+      await this.api.sendMessage(
+        chatId,
+        helpText(this.profile.username, readLinkedGroup(), {
+          tasksEnabled: userId != null ? canUseTasks(userId) : false,
+        }),
+        {
+          ...(isGroupChat(message.chat.type) ? {} : { reply_markup: this.homeKb(userId) }),
+        }
+      );
       return;
     }
 
@@ -1354,7 +1444,7 @@ export class StandaloneTelegramBot {
               'هێشتا گرووپی ڕاپۆرت نەبەستراوە.',
               `سەرەتا @${this.profile.username} زیاد بکە بۆ گرووپەکە، پاشان /link@${this.profile.username} بنێرە.`,
             ].join('\n'),
-        inGroup ? undefined : { reply_markup: pointHomeKeyboard() }
+        inGroup ? undefined : { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1364,7 +1454,7 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         'گرووپی ڕاپۆرت پاککرایەوە — ئەلبومی تەواوبوون ناچێتە هیچ گرووپێک تا دووبارە /link بکەیت.',
-        isGroupChat(message.chat.type) ? undefined : { reply_markup: pointHomeKeyboard() }
+        isGroupChat(message.chat.type) ? undefined : { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1384,7 +1474,7 @@ export class StandaloneTelegramBot {
             '',
             '⚠️ /link تەنها بۆ گرووپی ڕاپۆرتە — بۆ ئامادەبوون /attendance_link بەکاربهێنە.',
           ].join('\n'),
-          { reply_markup: pointHomeKeyboard() }
+          { reply_markup: this.homeKb(userId) }
         );
         return;
       }
@@ -1434,7 +1524,7 @@ export class StandaloneTelegramBot {
               'هێشتا گرووپی ئامادەبوون نەبەستراوە.',
               `لە گرووپی سێڵفی: /attendance_link@${this.profile.username}`,
             ].join('\n'),
-        inGroup ? undefined : { reply_markup: pointHomeKeyboard() }
+        inGroup ? undefined : { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1448,7 +1538,7 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         'گرووپی ئامادەبوون پاککرایەوە — سێڵفیەکان دەچنە سەریەک تا دووبارە /attendance_link بکەیت.',
-        isGroupChat(message.chat.type) ? undefined : { reply_markup: pointHomeKeyboard() }
+        isGroupChat(message.chat.type) ? undefined : { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1473,7 +1563,7 @@ export class StandaloneTelegramBot {
         result.sent
           ? '✅ بیرخستنەوەی تاقیکردنەوە نێردرا (DM).'
           : `ℹ️ نەنێردرا: ${result.reason || 'نەزانراو'}`,
-        { reply_markup: pointHomeKeyboard() }
+        { reply_markup: this.homeKb(userId) }
       );
       return;
     }
@@ -1497,7 +1587,7 @@ export class StandaloneTelegramBot {
             '',
             `بۆ گرووپی ئامادەبوون (سێڵفی) بەکاریانمەهێنە — /attendance_link@${this.profile.username}`,
           ].join('\n'),
-          { reply_markup: pointHomeKeyboard() }
+          { reply_markup: this.homeKb(userId) }
         );
         return;
       }

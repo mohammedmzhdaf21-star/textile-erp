@@ -41,11 +41,31 @@ export function toLinkedGroup(chat: TelegramChat): LinkedGroup {
   };
 }
 
-export function helpText(botUsername: string, linked: LinkedGroup | null): string {
+export function helpText(
+  botUsername: string,
+  linked: LinkedGroup | null,
+  opts?: { tasksEnabled?: boolean }
+): string {
   const url = buildStartGroupUrl(botUsername);
   const linkedLine = linked
     ? `گرووپی ڕاپۆرت (ئەلبومی تەواوبوون): ${linked.title}`
     : 'هێشتا گرووپی ڕاپۆرت نەبەستراوە — بۆتی پۆینت زیاد بکە بۆ گرووپەکە، پاشان /link بنێرە.';
+  const tasksEnabled = opts?.tasksEnabled !== false;
+
+  if (!tasksEnabled) {
+    return [
+      `بۆتی پۆینت @${botUsername}`,
+      'ئێستا تەنها ئامادەبوون کار دەکات.',
+      '',
+      '• ئامادەبوون — سێڵفی ڕۆژانە',
+      '• دوای سێڵفی — لقی کار (C/E/F) هەڵبژێرە',
+      '',
+      'ئەرکەکان و خاڵەکان هێشتا کوژاونەتەوە.',
+      '',
+      `فەرمانەکان: /status@${botUsername} /help`,
+      linkedLine,
+    ].join('\n');
+  }
 
   return [
     `بۆتی پۆینت @${botUsername}`,

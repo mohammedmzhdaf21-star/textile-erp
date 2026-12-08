@@ -24,6 +24,7 @@ import {
 } from './erakekan.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import { loadEnvKey } from './env.js';
+import { canUseTasks, tasksDisabledEmployeeMessage } from './features.js';
 import {
   pointAfterCameraKeyboard,
   pointAfterProgressKeyboard,
@@ -339,12 +340,13 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
               : `ℹ️ پێشتر ئەمڕۆ ئامادەبوونت تۆمار کراوە.\n${statusLine}`;
           try {
             await options.api.sendMessage(auth.userId, msg, {
-              reply_markup: pointHomeKeyboard(),
+              reply_markup: pointHomeKeyboard({ userId: auth.userId }),
             });
           } catch (error) {
             console.error('[attendance] ack DM failed', error);
           }
-          // Always ask (or re-confirm) today's work branch right after a successful selfie path.
+          // Always ask (or re-confirm) today's work branch — independent of tasks gate.
+          // Group selfie delivery above is also ungated.
           void askAttendanceWorkBranch(options.api, auth.userId, {
             completion: recorded.completion,
           }).catch((error) => {
@@ -361,6 +363,21 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             replaced: recorded.replaced,
             message: msg,
           });
+          return;
+        }
+
+        if (!canUseTasks(auth.userId)) {
+          sendJson(res, 403, {
+            ok: false,
+            error: tasksDisabledEmployeeMessage(),
+          });
+          try {
+            await options.api.sendMessage(auth.userId, tasksDisabledEmployeeMessage(), {
+              reply_markup: pointHomeKeyboard({ userId: auth.userId }),
+            });
+          } catch (error) {
+            console.error('[camera] tasks-disabled notice failed', error);
+          }
           return;
         }
 
@@ -420,9 +437,9 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           kind === 'before'
             ? needMore
               ? pointBeforeCameraKeyboard()
-              : pointHomeKeyboard()
+              : pointHomeKeyboard({ userId: auth.userId })
             : completed
-              ? pointHomeKeyboard()
+              ? pointHomeKeyboard({ userId: auth.userId })
               : pointAfterCameraKeyboard();
 
         const caption =

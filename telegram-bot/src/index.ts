@@ -17,6 +17,12 @@ import {
   resetAttendanceWorksToOpen,
 } from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
+import {
+  ensureTasksFeature,
+  ensureTasksTestersDefaults,
+  isTasksEnabled,
+  listTasksTesters,
+} from './features.js';
 import { ensurePointMembersGrandfathered } from './pointMembers.js';
 import { clearAttendancePointSessions } from './sessions.js';
 import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
@@ -218,6 +224,12 @@ async function main() {
       `[attendance] cleared ${clearedSessions} stuck before/after point session(s) on attendance titles`
     );
   }
+
+  ensureTasksFeature();
+  ensureTasksTestersDefaults();
+  console.log(
+    `[features] tasks_enabled=${isTasksEnabled() ? 'ON' : 'OFF'} testers=${listTasksTesters().join(',') || '(none)'}`
+  );
 
   const grandfather = ensurePointMembersGrandfathered();
   console.log(

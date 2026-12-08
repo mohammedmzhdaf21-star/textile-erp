@@ -9,25 +9,33 @@ async function withCleanStores(
     erakekan: typeof import('../src/erakekan.js');
     points: typeof import('../src/points.js');
     attendance: typeof import('../src/attendance.js');
+    features: typeof import('../src/features.js');
   }) => void | Promise<void>
 ) {
   const erakekan = await import('../src/erakekan.js');
   const points = await import('../src/points.js');
   const attendance = await import('../src/attendance.js');
+  const features = await import('../src/features.js');
   const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const erakekanPath = path.join(os.tmpdir(), `points-erakekan-${stamp}.json`);
   const pointsPath = path.join(os.tmpdir(), `points-store-${stamp}.json`);
   const attendancePath = path.join(os.tmpdir(), `points-attendance-${stamp}.json`);
+  const featuresPath = path.join(os.tmpdir(), `points-features-${stamp}.json`);
   erakekan.setErakekanStorePathForTests(erakekanPath);
   points.setPointsStorePathForTests(pointsPath);
   attendance.setAttendanceStorePathForTests(attendancePath);
+  features.setFeaturesStorePathForTests(featuresPath);
+  // Settlement tests need the global tasks flag ON (default production is OFF).
+  features.ensureTasksFeature();
+  features.setTasksEnabled(true);
   try {
-    await run({ erakekan, points, attendance });
+    await run({ erakekan, points, attendance, features });
   } finally {
     erakekan.setErakekanStorePathForTests(null);
     points.setPointsStorePathForTests(null);
     attendance.setAttendanceStorePathForTests(null);
-    for (const p of [erakekanPath, pointsPath, attendancePath]) {
+    features.setFeaturesStorePathForTests(null);
+    for (const p of [erakekanPath, pointsPath, attendancePath, featuresPath]) {
       if (fs.existsSync(p)) fs.unlinkSync(p);
     }
   }
@@ -193,6 +201,25 @@ describe('points account', () => {
       assert.equal(points.parsePointsAmount('abc'), null);
       assert.match(points.formatPointsRuleHint('optional', 16), /\+16/);
       assert.match(points.formatPointsRuleHint('mandatory', 5), /-5/);
+    });
+  });
+
+  it('skips mandatory settlement entirely while tasks_enabled is OFF', async () => {
+    await withCleanStores(async ({ erakekan, points, attendance, features }) => {
+      features.setTasksEnabled(false);
+      erakekan.addBranch('E');
+      const added = erakekan.addWork(
+        'E',
+        'کاتژمێر 9:00 ی بەیانی لە دەوام بیت',
+        '',
+        'mandatory'
+      );
+      points.setTaskPointsRule(added.branch.id, added.work.id, 3);
+      attendance.registerEmployee({ userId: 88, name: 'Skip' });
+      const day = new Date('2026-12-03T20:10:00.000Z');
+      const settled = points.settleMandatoryMisses({ now: day, forceDate: '2026-12-03' });
+      assert.equal(settled.deducted, 0);
+      assert.equal(points.getEmployeeBalance(88), 0);
     });
   });
 

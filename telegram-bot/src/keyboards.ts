@@ -11,6 +11,7 @@ import {
   statusLabel,
   taskTypeListMark,
 } from './erakekan.js';
+import { canUseTasks, isTasksEnabled } from './features.js';
 
 export const BTN = {
   erakekan: 'ئەرکەکان',
@@ -40,6 +41,8 @@ export const BTN = {
   taskTypeOptional: TASK_TYPE_OPTIONAL_LABEL,
   help: 'یارمەتی',
   back: 'گەڕانەوە',
+  /** Info-bot: employee Point tasks feature flag (ON/OFF). */
+  features: 'تایبەتمەندییەکان',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
   openCamera: '📷 کردنەوەی کامێرا',
   refreshCamera: '🔄 نوێکردنەوەی کامێرا',
@@ -59,7 +62,7 @@ export function controlHomeKeyboard() {
     keyboard: [
       [BTN.branches, BTN.erakekan],
       [BTN.points, BTN.pointMembers],
-      [BTN.help],
+      [BTN.features, BTN.help],
     ],
     resize_keyboard: true,
   };
@@ -148,6 +151,8 @@ export const CONTROL_CB = {
   pointMemberRename: (userId: number) => `c:pmn:${userId}`,
   pointJoinAccept: (userId: number) => `c:pja:${userId}`,
   pointJoinReject: (userId: number) => `c:pjr:${userId}`,
+  /** Toggle employee Point tasks (tasks_enabled feature). */
+  tasksFeatureToggle: 'c:ft',
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -191,6 +196,7 @@ export function parseControlCallback(data: string):
   | { kind: 'point_member_rename'; userId: number }
   | { kind: 'point_join_accept'; userId: number }
   | { kind: 'point_join_reject'; userId: number }
+  | { kind: 'tasks_feature_toggle' }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
@@ -199,6 +205,7 @@ export function parseControlCallback(data: string):
   if (data === CONTROL_CB.sendReminderAllAsk) return { kind: 'send_reminder_all_ask' };
   if (data === CONTROL_CB.sendReminderAllConfirm) return { kind: 'send_reminder_all_confirm' };
   if (data === CONTROL_CB.pointMembersHome) return { kind: 'point_members_home' };
+  if (data === CONTROL_CB.tasksFeatureToggle) return { kind: 'tasks_feature_toggle' };
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
   if (data.startsWith('c:rak:')) {
@@ -711,7 +718,23 @@ export function controlAssignWorksInlineKeyboard(
   return { inline_keyboard: rows };
 }
 
-export function pointHomeKeyboard() {
+export function pointHomeKeyboard(opts?: {
+  tasksEnabled?: boolean;
+  /** When set, allowlisted testers still see full task menu while global flag is off. */
+  userId?: number;
+}) {
+  const tasksEnabled =
+    opts && Object.prototype.hasOwnProperty.call(opts, 'tasksEnabled')
+      ? Boolean(opts.tasksEnabled)
+      : opts?.userId != null
+        ? canUseTasks(opts.userId)
+        : isTasksEnabled();
+  if (!tasksEnabled) {
+    return {
+      keyboard: [[BTN.attendance], [BTN.help]],
+      resize_keyboard: true,
+    };
+  }
   return {
     keyboard: [
       [BTN.attendance],
@@ -723,12 +746,44 @@ export function pointHomeKeyboard() {
   };
 }
 
+/** Info-bot inline toggle for employee Point tasks. */
+export function controlTasksFeatureInlineKeyboard(enabled: boolean) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: enabled
+            ? '🔴 کوژاندنەوەی ئەرکەکانی پۆینت'
+            : '🟢 کردنەوەی ئەرکەکانی پۆینت',
+          callback_data: CONTROL_CB.tasksFeatureToggle,
+        },
+      ],
+      [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
 /**
  * Reply keyboard for the camera step — NO embedded web_app URL.
  * Telegram freezes web_app URLs in keyboards; after a tunnel rotate those buttons die.
  * Users tap «کردنەوەی کامێرا» and the bot sends a fresh Mini App link at click time.
  */
-export function pointCameraKeyboard(_kind: 'before' | 'after' | 'attendance' = 'before') {
+export function pointCameraKeyboard(
+  _kind: 'before' | 'after' | 'attendance' = 'before',
+  opts?: { tasksEnabled?: boolean; userId?: number }
+) {
+  const tasksEnabled =
+    opts && Object.prototype.hasOwnProperty.call(opts, 'tasksEnabled')
+      ? Boolean(opts.tasksEnabled)
+      : opts?.userId != null
+        ? canUseTasks(opts.userId)
+        : isTasksEnabled();
+  if (_kind === 'attendance' && !tasksEnabled) {
+    return {
+      keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.back]],
+      resize_keyboard: true,
+    };
+  }
   return {
     keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.myTasks, BTN.back]],
     resize_keyboard: true,
