@@ -43,6 +43,34 @@ http_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$url" 2>/dev/null || echo 000
 }
 
+# Telegram iOS Mini App uses a Safari-like UA. ngrok-free serves an interstitial to those
+# UAs (Visit Site page) while curl/default UA gets the real Mini App — health must match WebView.
+IPHONE_SAFARI_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1'
+
+camera_url_usable_for_webview() {
+  local url="$1"
+  local tmp code body
+  tmp="$(mktemp)"
+  code="$(curl -s -A "$IPHONE_SAFARI_UA" -o "$tmp" -w '%{http_code}' --max-time 15 "${url%/}/" 2>/dev/null || echo 000)"
+  body="$(head -c 800 "$tmp" 2>/dev/null || true)"
+  rm -f "$tmp"
+  if [[ "$code" != "200" ]]; then
+    return 1
+  fi
+  # ngrok free browser warning / interstitial
+  if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|ngrok-free|Visit Site|browser-warning|ERR_NGROK'; then
+    # Our real page also may mention ngrok in comments rarely — require strong markers.
+    if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit|ngrok-free\.dev interstitial|browser warning'; then
+      return 1
+    fi
+  fi
+  # Real Mini App always has our Kurdish camera title / getUserMedia bootstrapping.
+  if printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|سێڵفی ئامادەبوون|telegram-web-app\.js'; then
+    return 0
+  fi
+  return 1
+}
+
 read_camera_url() {
   if [[ -f "$BOT_ENV" ]] && grep -qE '^\s*CAMERA_WEBAPP_URL\s*=' "$BOT_ENV"; then
     sed -n 's/^\s*CAMERA_WEBAPP_URL\s*=\s*//p' "$BOT_ENV" | head -1 | tr -d '"' | tr -d "'"
@@ -195,19 +223,23 @@ if [[ "$NGROK_AUTH_SET" -eq 1 && -n "$NGROK_DOMAIN" ]]; then
       sleep 1
     done
   fi
-  if [[ "$CODE" == "200" ]]; then
+  if [[ "$CODE" == "200" ]] && camera_url_usable_for_webview "$TARGET"; then
     CURRENT="$(read_camera_url || true)"
     if [[ "$CURRENT" != "$TARGET" ]]; then
       log "ensure-camera-https: setting CAMERA_WEBAPP_URL=$TARGET (was ${CURRENT:-empty})"
       write_camera_url "$TARGET"
       pm2_restart_bot
     else
-      log "ensure-camera-https: ngrok OK (already configured)"
+      log "ensure-camera-https: ngrok OK for WebView (already configured)"
       printf '%s\n' "$TARGET" >"$STATE_FILE"
     fi
     exit 0
   fi
-  log "ensure-camera-https: WARN ngrok still unhealthy after restart (HTTP ${CODE:-000}) — falling back"
+  if [[ "$CODE" == "200" ]]; then
+    log "ensure-camera-https: WARN ngrok returns 200 to curl but serves browser interstitial to iPhone/Telegram WebView — falling back to Cloudflare quick tunnel"
+  else
+    log "ensure-camera-https: WARN ngrok still unhealthy after restart (HTTP ${CODE:-000}) — falling back"
+  fi
 fi
 
 # 2) Named Cloudflare ERP domain when healthy.
@@ -240,12 +272,12 @@ fi
 CURRENT="$(read_camera_url || true)"
 if [[ -n "$CURRENT" ]]; then
   CUR_CODE="$(http_code "${CURRENT%/}/")"
-  if [[ "$CUR_CODE" == "200" ]]; then
-    log "ensure-camera-https: current CAMERA_WEBAPP_URL still healthy ($CURRENT)"
+  if [[ "$CUR_CODE" == "200" ]] && camera_url_usable_for_webview "$CURRENT"; then
+    log "ensure-camera-https: current CAMERA_WEBAPP_URL still WebView-healthy ($CURRENT)"
     printf '%s\n' "$CURRENT" >"$STATE_FILE"
     exit 0
   fi
-  log "ensure-camera-https: current CAMERA_WEBAPP_URL unhealthy (HTTP $CUR_CODE) — recreating quick tunnel"
+  log "ensure-camera-https: current CAMERA_WEBAPP_URL not usable in Telegram WebView (HTTP $CUR_CODE) — recreating quick tunnel"
 fi
 
 PUBLIC="$(start_quick_tunnel)" || {

@@ -6,13 +6,16 @@ import {
   getTodayWorkBranch,
   getZonedParts,
   hasCompletedAttendanceToday,
+  recordAttendanceSelfie,
   registerEmployee,
   resolveAttendanceChatId,
+  resolveEmployeeDisplayName,
   setAttendanceWorkBranch,
   todayAttendanceTitle,
 } from './attendance.js';
 import {
   askAttendanceWorkBranch,
+  deliverAttendanceSelfie,
   refreshAttendanceGroupBranchCaption,
 } from './attendanceNotify.js';
 import { sendAttendanceReminderToUser } from './attendanceScheduler.js';
@@ -50,6 +53,7 @@ import {
   pointBeforeCameraKeyboard,
   pointBeforeProgressKeyboard,
   pointBranchesInlineKeyboard,
+  pointCameraKeyboard,
   pointCameraWebAppInline,
   pointCompletedKeyboard,
   pointHomeKeyboard,
@@ -58,6 +62,7 @@ import {
   pointOpenWorkBlockedKeyboard,
   pointWorksInlineKeyboard,
 } from './keyboards.js';
+import { downloadWorkPhoto, pickLargestPhoto } from './photos.js';
 import {
   LINK_PAYLOAD,
   extractCommandPayload,
@@ -307,6 +312,7 @@ export class StandaloneTelegramBot {
       await askAttendanceWorkBranch(this.api, userId, { completion: done });
       return;
     }
+    setPointSession(userId, { kind: 'await_attendance', localDate });
     const url = this.buildLiveCameraUrl(
       attendanceCameraBranchId(),
       attendanceCameraWorkId(localDate),
@@ -314,15 +320,15 @@ export class StandaloneTelegramBot {
       userId
     );
     const intro = note || `ئامادەبوونی ئەمڕۆ: ${title}`;
+    const fallbackLines = [
+      'ئەگەر کامێرای ناو تێلێگرام نەکرایەوە (ئایفۆنی کۆن / ئاگاداری ngrok):',
+      '→ لەم چاتە سێڵفی وەک وێنە بنێرە (📷 Photo).',
+    ];
     if (!url) {
       await this.api.sendMessage(
         chatId,
-        [
-          intro,
-          '',
-          'CAMERA_WEBAPP_URL دانەنراوە — ناتوانرێت کامێرا بکرێتەوە.',
-        ].join('\n'),
-        { reply_markup: this.homeKb(userId) }
+        [intro, '', 'بەستەری کامێرا ئامادە نییە.', ...fallbackLines].join('\n'),
+        { reply_markup: pointCameraKeyboard('attendance', { userId }) }
       );
       return;
     }
@@ -331,12 +337,62 @@ export class StandaloneTelegramBot {
       [
         intro,
         '',
-        'تەنها سێڵفی لە کامێرای پێشەوە (گەلەری قەدەغەیە).',
+        '١) دوگمەی کامێرا دابگرە (سێڵفی پێشەوە).',
+        '٢) ئەگەر پەڕەکە نەکرانەوە یان «Visit Site» دەرکەوت — داخستی بکە و سێڵفی لەم چاتە بنێرە.',
         'ئەم ئەرکە «وەرگرتن» و ئەرکی چالاک ناگرێتەوە.',
-        'دوگمەی خوارەوە دابگرە:',
       ].join('\n'),
       { reply_markup: pointCameraWebAppInline(url, 'attendance') }
     );
+    await this.api.sendMessage(chatId, fallbackLines.join('\n'), {
+      reply_markup: pointCameraKeyboard('attendance', { userId }),
+    });
+  }
+
+  private async acceptAttendanceChatPhoto(
+    chatId: number,
+    user: TelegramUser,
+    fileId: string
+  ): Promise<void> {
+    const identity = resolveEmployeeDisplayName(user.id, {
+      username: user.username || null,
+      name: resolvePersonDisplayName({
+        firstName: user.first_name,
+        lastName: user.last_name,
+        username: user.username,
+        fallbackId: user.id,
+      }),
+    });
+    const saved = await downloadWorkPhoto(
+      this.api,
+      fileId,
+      `att-${user.id}-${Date.now()}`,
+      'before'
+    );
+    const recorded = recordAttendanceSelfie({
+      userId: user.id,
+      username: identity.username,
+      name: identity.name,
+      photoPath: saved.localPath,
+      clientUploadId: `chat:${saved.fileId}`,
+    });
+    clearPointSession(user.id);
+    if (recorded.created || recorded.replaced) {
+      try {
+        await deliverAttendanceSelfie(this.api, recorded.completion);
+      } catch (error) {
+        console.error('[attendance] chat-photo group deliver failed', error);
+      }
+    }
+    const statusLine = recorded.completion.late
+      ? 'دواکەوتوو تۆمارکرا (late).'
+      : 'لە کاتدا تۆمارکرا (on time).';
+    const msg = recorded.created
+      ? `✅ سێڵفی ئامادەبوون وەرگیرا (لە چات).\n${statusLine}`
+      : recorded.replaced
+        ? `✅ هەمان سێڵفی نوێکرایەوە (لە چات).\n${statusLine}`
+        : `ℹ️ پێشتر ئەمڕۆ ئامادەبوونت تۆمار کراوە.\n${statusLine}`;
+    await this.api.sendMessage(chatId, msg, { reply_markup: this.homeKb(user.id) });
+    await askAttendanceWorkBranch(this.api, user.id, { completion: recorded.completion });
   }
 
   private cameraPrompt(
@@ -1207,6 +1263,30 @@ export class StandaloneTelegramBot {
     if (!user) return false;
 
     const session = getPointSession(user.id);
+
+    // Attendance chat-photo fallback (old iOS / ngrok interstitial blocking Mini App).
+    if (session.kind === 'await_attendance' && message.photo?.length) {
+      const largest = pickLargestPhoto(message.photo);
+      if (!largest?.file_id) {
+        await this.api.sendMessage(
+          message.chat.id,
+          'نەتوانرا وێنەکە بخوێنرێتەوە — دووبارە سێڵفی بنێرە.',
+          { reply_markup: this.homeKb(user.id) }
+        );
+        return true;
+      }
+      try {
+        await this.acceptAttendanceChatPhoto(message.chat.id, user, largest.file_id);
+      } catch (error: any) {
+        console.error('[attendance] chat photo fallback failed', error);
+        await this.api.sendMessage(
+          message.chat.id,
+          `نەتوانرا سێڵفی لە چات وەربگیرێت.\n${error?.message || ''}\nدووبارە بنێرە یان دوگمەی کامێرا تاقی بکەرەوە.`,
+          { reply_markup: this.homeKb(user.id) }
+        );
+      }
+      return true;
+    }
 
     // Before/after photos: block gallery/chat/file uploads — camera Mini App only.
     if (session.kind === 'await_before' || session.kind === 'await_after') {

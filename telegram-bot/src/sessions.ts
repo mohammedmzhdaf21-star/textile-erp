@@ -69,7 +69,9 @@ export function clearControlSession(userId: number | string): void {
 export type PointSession =
   | { kind: 'idle' }
   | { kind: 'await_before'; branchId: string; workId: string }
-  | { kind: 'await_after'; branchId: string; workId: string };
+  | { kind: 'await_after'; branchId: string; workId: string }
+  /** Attendance selfie via Mini App OR chat photo fallback (old iOS / ngrok interstitial). */
+  | { kind: 'await_attendance'; localDate: string };
 
 const pointStorePath = path.join(rootDir, 'data', 'point-sessions.json');
 

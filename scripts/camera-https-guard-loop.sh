@@ -35,6 +35,23 @@ http_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$1" 2>/dev/null || echo 000
 }
 
+IPHONE_SAFARI_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1'
+
+# True only if Telegram iOS WebView would receive the real Mini App (not ngrok interstitial).
+camera_url_usable_for_webview() {
+  local url="$1"
+  local tmp code body
+  tmp="$(mktemp)"
+  code="$(curl -s -A "$IPHONE_SAFARI_UA" -o "$tmp" -w '%{http_code}' --max-time 15 "${url%/}/" 2>/dev/null || echo 000)"
+  body="$(head -c 800 "$tmp" 2>/dev/null || true)"
+  rm -f "$tmp"
+  [[ "$code" == "200" ]] || return 1
+  if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit'; then
+    return 1
+  fi
+  printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js'
+}
+
 write_state() {
   printf '%s\n' "$1" >"$STATE_FILE"
 }
@@ -60,18 +77,19 @@ while true; do
       fi
     else
       CODE="$(http_code "${NEW%/}/")"
-      if [[ "$CODE" != "200" ]]; then
+      if [[ "$CODE" != "200" ]] || ! camera_url_usable_for_webview "$NEW"; then
         FAILS=$((FAILS + 1))
-        log "camera-https-guard: WARN public URL unhealthy HTTP $CODE ($NEW) fails=$FAILS"
+        log "camera-https-guard: WARN public URL not WebView-usable HTTP $CODE ($NEW) fails=$FAILS"
         if ngrok_vars_configured "$ROOT"; then
-          log "camera-https-guard: restarting textile-ngrok-camera"
-          pm2_cmd restart textile-ngrok-camera --update-env >>"$LOG_FILE" 2>&1 || true
+          log "camera-https-guard: ngrok interstitial or down — ensure-camera-https will prefer quick tunnel"
         fi
         if [[ "$FAILS" -eq 1 || $((FAILS % 5)) -eq 0 ]]; then
           bash "$ROOT/scripts/alert-camera-tunnel.sh" \
-            "⚠️ Camera Mini App URL unhealthy (HTTP $CODE): $NEW — repairing (ngrok/quick-tunnel)." \
+            "⚠️ Camera Mini App URL not usable in Telegram iPhone WebView (HTTP $CODE / ngrok interstitial?): $NEW — repairing (Cloudflare quick-tunnel)." \
             >>"$LOG_FILE" 2>&1 || true
         fi
+        # Force repair path even when bare curl HTTP is 200 (ngrok interstitial case).
+        CAMERA_HTTPS_SKIP_BOT_RESTART=0 bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG_FILE" 2>&1 || true
       else
         if [[ "$NEW" != "$PREV" ]]; then
           log "camera-https-guard: URL changed ${PREV:-<none>} → $NEW — restarting bot + alerting"

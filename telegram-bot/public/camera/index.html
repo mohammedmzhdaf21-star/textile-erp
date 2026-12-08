@@ -29,11 +29,40 @@
       .stage {
         position: relative;
         width: 100%;
-        aspect-ratio: 3 / 4;
         max-height: 62vh;
         background: #000;
         border-radius: 12px;
         overflow: hidden;
+        /* Old iOS Safari (pre-15) has no aspect-ratio — padding-box fallback. */
+        height: 0;
+        padding-bottom: 133.333%;
+      }
+      @supports (aspect-ratio: 3 / 4) {
+        .stage {
+          height: auto;
+          padding-bottom: 0;
+          aspect-ratio: 3 / 4;
+        }
+      }
+      .stage > #video,
+      .stage > #preview,
+      .stage > #startCam,
+      .stage > #flip,
+      .stage > #canvas {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .stage > #flip {
+        width: auto;
+        height: auto;
+        right: auto;
+        bottom: auto;
+      }
+      .stage > #canvas {
+        display: none;
       }
       #video,
       #preview {
@@ -112,6 +141,20 @@
       #status.ok {
         color: #8dffb0;
       }
+      #fatal {
+        display: none;
+        margin-top: 12px;
+        padding: 14px;
+        border-radius: 10px;
+        background: #3a1515;
+        color: #ffd7d7;
+        font-size: 0.95rem;
+        white-space: pre-wrap;
+        line-height: 1.45;
+      }
+      #fatal.show {
+        display: block;
+      }
     </style>
   </head>
   <body>
@@ -131,9 +174,33 @@
       <button id="retake" class="action" type="button">دووبارە بگرە</button>
     </div>
     <div id="status" hidden></div>
+    <div id="fatal" role="alert"></div>
 
     <script>
-      const tg = window.Telegram && window.Telegram.WebApp;
+      /* Old-iOS friendly: avoid optional chaining / nullish coalescing / replaceAll in this file. */
+      function showFatalError(reason) {
+        var el = document.getElementById('fatal');
+        if (!el) return;
+        el.className = 'show';
+        el.textContent =
+          '⚠️ نەتوانرا کامێرا بکرێتەوە.\n\n' +
+          String(reason || 'هۆکاری نەزانراو') +
+          '\n\nچی بکەیت:\n' +
+          '1) ئەم پەڕەیە دابخە و بگەڕێوە بۆ چاتی بۆتی پۆینت.\n' +
+          '2) سێڵفی وەک وێنە (📷 Photo) لە چات بنێرە.\n' +
+          '3) مۆڵەتی کامێرا بۆ تێلێگرام چالاک بکە (Settings → Telegram → Camera).\n' +
+          '4) ئەگەر دەتوانیت iOS نوێ بکەرەوە (ئایفۆن ٨ پڵەس: تا iOS 16).';
+        try {
+          var st = document.getElementById('status');
+          if (st) {
+            st.hidden = false;
+            st.className = 'error';
+            st.textContent = 'کامێرا سەرنەکەوت — سێڵفی لە چات بنێرە.';
+          }
+        } catch (_) {}
+      }
+
+      var tg = window.Telegram && window.Telegram.WebApp;
       if (tg) {
         tg.ready();
         tg.expand();
@@ -457,8 +524,24 @@
         showStatus('');
         startCamBtn.style.display = 'none';
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          alertError('ئەم ئامێرە کامێرای ڕاستەوخۆ پشتگیری ناکات (تەنها getUserMedia).');
-          return false;
+          var legacy =
+            navigator.getUserMedia ||
+            navigator.webkitGetUserMedia ||
+            navigator.mozGetUserMedia ||
+            null;
+          if (!legacy) {
+            showFatalError(
+              'ئەم ئامێرە/وێبڤیوە getUserMedia پشتگیری ناکات (iOS کۆن یان مۆڵەتی کامێرا کوژاوەتەوە).'
+            );
+            return false;
+          }
+          // Very old webkit path — wrap into a Promise-like helper.
+          navigator.mediaDevices = navigator.mediaDevices || {};
+          navigator.mediaDevices.getUserMedia = function (constraints) {
+            return new Promise(function (resolve, reject) {
+              legacy.call(navigator, constraints, resolve, reject);
+            });
+          };
         }
         try {
           stopCamera();
@@ -503,9 +586,9 @@
           return true;
         } catch (err) {
           startCamBtn.style.display = 'block';
-          alertError(
-            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە و دوگمەکە دابگرە.\n' +
-              ((err && err.message) || '')
+          var detail = (err && (err.name || '') + ' ' + (err.message || '')) || '';
+          showFatalError(
+            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە یان سێڵفی لە چات بنێرە.\n' + detail
           );
           return false;
         }
@@ -871,7 +954,15 @@
 
       applyMirrorClass();
       // Try auto-start; if iOS blocks, startCam overlay appears.
-      startCamera({ facing: preferredFacing, forceDevicePick: isAttendance });
+      try {
+        Promise.resolve(startCamera({ facing: preferredFacing, forceDevicePick: isAttendance })).catch(
+          function (err) {
+            showFatalError((err && err.message) || 'boot failed');
+          }
+        );
+      } catch (bootErr) {
+        showFatalError((bootErr && bootErr.message) || 'script boot failed');
+      }
     </script>
   </body>
 </html>

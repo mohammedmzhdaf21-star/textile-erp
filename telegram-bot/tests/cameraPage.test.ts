@@ -39,4 +39,16 @@ describe('camera Mini App page (attendance front camera)', () => {
     assert.match(html, /readCurrentFacingFromStream/);
     assert.match(html, /facingMode:\s*\{\s*exact:\s*facing/);
   });
+
+  it('shows graceful fatal error with chat-photo fallback for old iOS', () => {
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    assert.match(html, /function showFatalError/);
+    assert.match(html, /id="fatal"/);
+    assert.match(html, /سێڵفی وەک وێنە/);
+    assert.match(html, /webkitGetUserMedia/);
+    assert.match(html, /padding-bottom:\s*133\.333%/);
+    assert.match(html, /Old-iOS friendly/);
+    assert.doesNotMatch(html, /\?\./); // no optional chaining in page script
+    assert.doesNotMatch(html, /\?\?/); // no nullish coalescing in page script
+  });
 });
