@@ -957,6 +957,41 @@ export function getUserActiveWork(
   return listUserActiveWorks(userId)[0] ?? null;
 }
 
+/**
+ * Release all in-progress locks for a user back to `open` (still assigned to point).
+ * Used when a Point member is removed/revoked.
+ */
+export function releaseUserActiveWorks(
+  userId: number
+): Array<{ branch: Branch; work: WorkItem }> {
+  const store = readStore();
+  const released: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of store.branches) {
+    for (let i = 0; i < branch.works.length; i += 1) {
+      const work = branch.works[i]!;
+      if (isAttendanceWorkTitle(work.title)) continue;
+      if (work.takenBy?.userId !== userId) continue;
+      if (
+        work.status !== 'taken' &&
+        work.status !== 'before' &&
+        work.status !== 'done_checked'
+      ) {
+        continue;
+      }
+      const next: WorkItem = {
+        ...work,
+        status: 'open',
+        ...resetPointCycle(work),
+        assignedAt: work.assignedAt,
+      };
+      branch.works[i] = next;
+      released.push({ branch, work: next });
+    }
+  }
+  if (released.length > 0) writeStore(store);
+  return released;
+}
+
 /** Kurdish block explaining why another take is refused. */
 export function activeTaskBlockMessage(active: {
   branch: Branch;

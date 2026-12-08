@@ -24,6 +24,8 @@ export const BTN = {
   assign: 'ناردن بۆ پۆینت',
   revoke: 'هەڵوەشاندنەوەی ناردن',
   renewAttendance: 'نوێکردنەوەی ئامادەبوون',
+  sendAttendanceReminder: 'ناردنی بیرخستنەوە',
+  pointMembers: 'ئەندامانی پۆینت',
   points: 'حسابی خاڵەکان',
   pointsSet: 'دانانی خاڵی ئەرک',
   pointsEmployees: 'خاڵی کارمەندان',
@@ -56,7 +58,7 @@ export function controlHomeKeyboard() {
   return {
     keyboard: [
       [BTN.branches, BTN.erakekan],
-      [BTN.points],
+      [BTN.points, BTN.pointMembers],
       [BTN.help],
     ],
     resize_keyboard: true,
@@ -83,7 +85,17 @@ export function controlErakekanKeyboard() {
       [BTN.addWork, BTN.assign],
       [BTN.revoke, BTN.changeTaskType],
       [BTN.list, BTN.removeWork],
-      [BTN.renewAttendance],
+      [BTN.renewAttendance, BTN.sendAttendanceReminder],
+      [BTN.back],
+    ],
+    resize_keyboard: true,
+  };
+}
+
+export function controlPointMembersKeyboard() {
+  return {
+    keyboard: [
+      [BTN.pointMembers],
       [BTN.back],
     ],
     resize_keyboard: true,
@@ -123,6 +135,18 @@ export const CONTROL_CB = {
   pointsEmployee: (userId: number) => `c:pe:${userId}`,
   renewAttendancePick: (userId: number) => `c:rap:${userId}`,
   renewAttendanceConfirm: (userId: number) => `c:rak:${userId}`,
+  sendReminderSelf: 'c:srs',
+  sendReminderPick: (userId: number) => `c:srp:${userId}`,
+  sendReminderConfirm: (userId: number) => `c:srk:${userId}`,
+  sendReminderAllAsk: 'c:sra',
+  sendReminderAllConfirm: 'c:srall',
+  pointMembersHome: 'c:pmh',
+  pointMemberView: (userId: number) => `c:pmv:${userId}`,
+  pointMemberRemoveAsk: (userId: number) => `c:pmx:${userId}`,
+  pointMemberRemoveConfirm: (userId: number) => `c:pmz:${userId}`,
+  pointMemberReapprove: (userId: number) => `c:pma:${userId}`,
+  pointJoinAccept: (userId: number) => `c:pja:${userId}`,
+  pointJoinReject: (userId: number) => `c:pjr:${userId}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -153,10 +177,26 @@ export function parseControlCallback(data: string):
   | { kind: 'points_employee'; userId: number }
   | { kind: 'renew_attendance_pick'; userId: number }
   | { kind: 'renew_attendance_confirm'; userId: number }
+  | { kind: 'send_reminder_self' }
+  | { kind: 'send_reminder_pick'; userId: number }
+  | { kind: 'send_reminder_confirm'; userId: number }
+  | { kind: 'send_reminder_all_ask' }
+  | { kind: 'send_reminder_all_confirm' }
+  | { kind: 'point_members_home' }
+  | { kind: 'point_member_view'; userId: number }
+  | { kind: 'point_member_remove_ask'; userId: number }
+  | { kind: 'point_member_remove_confirm'; userId: number }
+  | { kind: 'point_member_reapprove'; userId: number }
+  | { kind: 'point_join_accept'; userId: number }
+  | { kind: 'point_join_reject'; userId: number }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
+  if (data === CONTROL_CB.sendReminderSelf) return { kind: 'send_reminder_self' };
+  if (data === CONTROL_CB.sendReminderAllAsk) return { kind: 'send_reminder_all_ask' };
+  if (data === CONTROL_CB.sendReminderAllConfirm) return { kind: 'send_reminder_all_confirm' };
+  if (data === CONTROL_CB.pointMembersHome) return { kind: 'point_members_home' };
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
   if (data.startsWith('c:rak:')) {
@@ -166,6 +206,38 @@ export function parseControlCallback(data: string):
   if (data.startsWith('c:rap:')) {
     const userId = Number(data.slice('c:rap:'.length));
     return Number.isFinite(userId) ? { kind: 'renew_attendance_pick', userId } : null;
+  }
+  if (data.startsWith('c:srk:')) {
+    const userId = Number(data.slice('c:srk:'.length));
+    return Number.isFinite(userId) ? { kind: 'send_reminder_confirm', userId } : null;
+  }
+  if (data.startsWith('c:srp:')) {
+    const userId = Number(data.slice('c:srp:'.length));
+    return Number.isFinite(userId) ? { kind: 'send_reminder_pick', userId } : null;
+  }
+  if (data.startsWith('c:pmv:')) {
+    const userId = Number(data.slice('c:pmv:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_member_view', userId } : null;
+  }
+  if (data.startsWith('c:pmx:')) {
+    const userId = Number(data.slice('c:pmx:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_member_remove_ask', userId } : null;
+  }
+  if (data.startsWith('c:pmz:')) {
+    const userId = Number(data.slice('c:pmz:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_member_remove_confirm', userId } : null;
+  }
+  if (data.startsWith('c:pma:')) {
+    const userId = Number(data.slice('c:pma:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_member_reapprove', userId } : null;
+  }
+  if (data.startsWith('c:pja:')) {
+    const userId = Number(data.slice('c:pja:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_join_accept', userId } : null;
+  }
+  if (data.startsWith('c:pjr:')) {
+    const userId = Number(data.slice('c:pjr:'.length));
+    return Number.isFinite(userId) ? { kind: 'point_join_reject', userId } : null;
   }
   if (data.startsWith('c:pb:')) {
     // c:pb:m|o:branchId
@@ -433,6 +505,144 @@ export function controlRenewAttendanceConfirmInlineKeyboard(userId: number) {
         },
       ],
       [{ text: truncateButtonText(BTN.cancelRevoke), callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlSendReminderPickerInlineKeyboard(
+  rows: Array<{ userId: number; name: string; doneToday: boolean }>,
+  ownerUserId: number
+) {
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [
+    [
+      {
+        text: truncateButtonText('👤 تەنها خۆم (تاقیکردنەوە)'),
+        callback_data: CONTROL_CB.sendReminderSelf,
+      },
+    ],
+  ];
+  for (const row of rows.slice(0, 35)) {
+    if (row.userId === ownerUserId) continue;
+    keyboard.push([
+      {
+        text: truncateButtonText(
+          `${row.doneToday ? '✅' : '○'} ${row.name}${row.doneToday ? ' — تەواوە' : ''}`
+        ),
+        callback_data: CONTROL_CB.sendReminderPick(row.userId),
+      },
+    ]);
+  }
+  keyboard.push([
+    {
+      text: truncateButtonText('📢 هەموو کارمەندان (پێویستی بە دڵنیایی)'),
+      callback_data: CONTROL_CB.sendReminderAllAsk,
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlSendReminderConfirmInlineKeyboard(userId: number) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('بەڵێ — بیرخستنەوە بنێرە'),
+          callback_data: CONTROL_CB.sendReminderConfirm(userId),
+        },
+      ],
+      [{ text: truncateButtonText(BTN.cancelRevoke), callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlSendReminderAllConfirmInlineKeyboard() {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('بەڵێ — بنێرە بۆ هەموو'),
+          callback_data: CONTROL_CB.sendReminderAllConfirm,
+        },
+      ],
+      [{ text: truncateButtonText(BTN.cancelRevoke), callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlPointJoinRequestInlineKeyboard(userId: number) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('✅ قبوڵکردن'),
+          callback_data: CONTROL_CB.pointJoinAccept(userId),
+        },
+        {
+          text: truncateButtonText('❌ ڕەتکردنەوە'),
+          callback_data: CONTROL_CB.pointJoinReject(userId),
+        },
+      ],
+    ],
+  };
+}
+
+export function controlPointMembersListInlineKeyboard(
+  rows: Array<{ userId: number; label: string }>
+) {
+  const keyboard = rows.slice(0, 40).map((row) => [
+    {
+      text: truncateButtonText(row.label),
+      callback_data: CONTROL_CB.pointMemberView(row.userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlPointMemberActionsInlineKeyboard(
+  userId: number,
+  opts: { canRemove: boolean; canReapprove: boolean }
+) {
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (opts.canRemove) {
+    keyboard.push([
+      {
+        text: truncateButtonText('🚫 لابردنی دەستگەیشتن'),
+        callback_data: CONTROL_CB.pointMemberRemoveAsk(userId),
+      },
+    ]);
+  }
+  if (opts.canReapprove) {
+    keyboard.push([
+      {
+        text: truncateButtonText('✅ قبوڵکردنەوە'),
+        callback_data: CONTROL_CB.pointMemberReapprove(userId),
+      },
+    ]);
+  }
+  keyboard.push([
+    { text: truncateButtonText('گەڕانەوە بۆ لیست'), callback_data: CONTROL_CB.pointMembersHome },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlPointMemberRemoveConfirmInlineKeyboard(userId: number) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('بەڵێ — لابردن'),
+          callback_data: CONTROL_CB.pointMemberRemoveConfirm(userId),
+        },
+      ],
+      [
+        {
+          text: truncateButtonText(BTN.cancelRevoke),
+          callback_data: CONTROL_CB.pointMemberView(userId),
+        },
+      ],
     ],
   };
 }

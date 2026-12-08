@@ -40,6 +40,7 @@ import { loadEnvKey } from './env.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import {
   BTN,
+  controlPointJoinRequestInlineKeyboard,
   parsePointCallback,
   pointAfterCameraKeyboard,
   pointAfterProgressKeyboard,
@@ -64,13 +65,23 @@ import {
   isGroupChat,
   toLinkedGroup,
 } from './link.js';
-import { isControlOwner } from './owner.js';
+import { isControlOwner, readControlOwner } from './owner.js';
 import {
   awardOptionalCompletion,
   formatBalanceLine,
   formatLedgerLines,
   listLedgerForUser,
 } from './points.js';
+import {
+  canReRequestAccess,
+  getPointMember,
+  isApprovedPointMember,
+  markOwnerNotified,
+  markUserWaitingNotified,
+  pointAccessBlockedMessage,
+  shouldTellUserWaiting,
+  upsertPendingAccessRequest,
+} from './pointMembers.js';
 import {
   clearPointSession,
   getPointSession,
@@ -101,12 +112,19 @@ function takerFromUser(user: TelegramUser) {
 }
 
 export class StandaloneTelegramBot {
+  private controlApi: TelegramApi | null = null;
+
   constructor(
     private readonly api: TelegramApi,
     private readonly profile: BotProfile,
     private readonly cameraPublicUrl: string | null = null,
     private readonly botToken: string = ''
   ) {}
+
+  /** Wire Info bot API after startup so join requests notify the owner. */
+  setControlApi(api: TelegramApi | null) {
+    this.controlApi = api;
+  }
 
   /** Always re-read .env so tunnel rotations from the HTTPS guard apply without a restart race. */
   private liveCameraPublicUrl(): string | null {
@@ -129,6 +147,7 @@ export class StandaloneTelegramBot {
 
   private registerPointUser(user: TelegramUser | undefined | null) {
     if (!user?.id) return;
+    if (!isApprovedPointMember(user.id)) return;
     registerEmployee({
       userId: user.id,
       username: user.username || null,
@@ -141,6 +160,85 @@ export class StandaloneTelegramBot {
         fallbackId: user.id,
       }),
     });
+  }
+
+  /**
+   * Gate private Point-bot usage behind owner approval.
+   * Group link/status commands stay available without membership.
+   */
+  private async ensurePointAccess(
+    chatId: number,
+    user: TelegramUser
+  ): Promise<{ allowed: boolean }> {
+    if (isApprovedPointMember(user.id)) {
+      this.registerPointUser(user);
+      return { allowed: true };
+    }
+
+    const name = resolvePersonDisplayName({
+      firstName: user.first_name,
+      lastName: user.last_name,
+      username: user.username,
+      fallbackId: user.id,
+    });
+    if (!canReRequestAccess(user.id)) {
+      if (shouldTellUserWaiting(user.id)) {
+        await this.api.sendMessage(chatId, pointAccessBlockedMessage(getPointMember(user.id)));
+        markUserWaitingNotified(user.id);
+      }
+      return { allowed: false };
+    }
+
+    const { member, shouldNotifyOwner } = upsertPendingAccessRequest({
+      userId: user.id,
+      username: user.username || null,
+      name,
+    });
+
+    if (shouldNotifyOwner) {
+      await this.notifyOwnerJoinRequest(member);
+      markOwnerNotified(member.userId);
+    }
+
+    if (shouldTellUserWaiting(user.id)) {
+      await this.api.sendMessage(chatId, pointAccessBlockedMessage(member));
+      markUserWaitingNotified(user.id);
+    }
+    return { allowed: false };
+  }
+
+  private async notifyOwnerJoinRequest(member: {
+    userId: number;
+    name: string;
+    username: string | null;
+  }) {
+    const ownerId =
+      process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
+      readControlOwner()?.telegramUserId ||
+      null;
+    if (!ownerId || !this.controlApi) {
+      console.error(
+        '[point] join request pending but control API/owner missing',
+        member.userId
+      );
+      return;
+    }
+    try {
+      await this.controlApi.sendMessage(
+        ownerId,
+        [
+          '🆕 داواکاریی نوێ بۆ بۆتی پۆینت',
+          `ناو: ${member.name}`,
+          member.username ? `یوزەرنەیم: @${member.username}` : 'یوزەرنەیم: نییە',
+          `ناسنامە: ${member.userId}`,
+          '',
+          'قبوڵ بکە یان ڕەتی بکەرەوە:',
+        ].join('\n'),
+        { reply_markup: controlPointJoinRequestInlineKeyboard(member.userId) }
+      );
+    } catch (error) {
+      console.error('[point] owner join-notify failed', error);
+    }
   }
 
   private async openAttendanceSelfie(chatId: number, userId: number, note?: string) {
@@ -354,6 +452,20 @@ export class StandaloneTelegramBot {
         }
       }
       return;
+    }
+
+    if (query.message?.chat.type === 'private') {
+      const access = await this.ensurePointAccess(chatId, user);
+      if (!access.allowed) {
+        if (deferAnswer) {
+          try {
+            await this.api.answerCallbackQuery(query.id, 'چاوەڕێی قبوڵکردن');
+          } catch {
+            // ignore
+          }
+        }
+        return;
+      }
     }
 
     if (parsed.kind === 'home') {
@@ -1025,6 +1137,16 @@ export class StandaloneTelegramBot {
   }
 
   private async handleMessage(update: TelegramUpdate): Promise<void> {
+    const earlyMessage = update.message!;
+    if (
+      earlyMessage.from &&
+      !isGroupChat(earlyMessage.chat.type) &&
+      (earlyMessage as { photo?: unknown }).photo
+    ) {
+      const access = await this.ensurePointAccess(earlyMessage.chat.id, earlyMessage.from);
+      if (!access.allowed) return;
+    }
+
     if (await this.handlePhotoMessage(update)) return;
 
     const message = update.message!;
@@ -1071,9 +1193,22 @@ export class StandaloneTelegramBot {
     const chatId = message.chat.id;
     const userId = message.from?.id;
     const parsed = extractCommandPayload(text, this.profile.username);
+    const isPrivate = !isGroupChat(message.chat.type);
 
-    if (!isGroupChat(message.chat.type) && message.from) {
-      this.registerPointUser(message.from);
+    // Group admin/link commands stay open; private Point features need approval.
+    const privateCommand = parsed?.command || '';
+    const groupOnlyOk =
+      privateCommand === 'link' ||
+      privateCommand === 'unlink' ||
+      privateCommand === 'status' ||
+      privateCommand === 'attendance_link' ||
+      privateCommand === 'link_attendance' ||
+      privateCommand === 'attendance_unlink' ||
+      privateCommand === 'unlink_attendance';
+
+    if (isPrivate && message.from && !groupOnlyOk) {
+      const access = await this.ensurePointAccess(chatId, message.from);
+      if (!access.allowed) return;
     }
 
     // Open / refresh camera at click time with the current HTTPS URL (survives tunnel rotates).

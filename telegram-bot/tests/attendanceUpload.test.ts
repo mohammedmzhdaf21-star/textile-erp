@@ -24,6 +24,7 @@ function freePort(): Promise<number> {
 describe('attendance camera upload bypasses before-photo ownership', () => {
   let erakekanPath = '';
   let attendancePath = '';
+  let membersPath = '';
   let server: http.Server | null = null;
   let port = 0;
   let branchId = '';
@@ -33,11 +34,14 @@ describe('attendance camera upload bypasses before-photo ownership', () => {
     const stamp = `${process.pid}-${Date.now()}`;
     erakekanPath = path.join(os.tmpdir(), `erakekan-att-up-${stamp}.json`);
     attendancePath = path.join(os.tmpdir(), `attendance-up-${stamp}.json`);
+    membersPath = path.join(os.tmpdir(), `point-members-up-${stamp}.json`);
 
     const erakekan = await import('../src/erakekan.js');
     const attendance = await import('../src/attendance.js');
+    const members = await import('../src/pointMembers.js');
     erakekan.setErakekanStorePathForTests(erakekanPath);
     attendance.setAttendanceStorePathForTests(attendancePath);
+    members.setPointMembersStorePathForTests(membersPath);
 
     erakekan.addBranch('E');
     const created = erakekan.addWork(
@@ -51,6 +55,7 @@ describe('attendance camera upload bypasses before-photo ownership', () => {
     workId = created.work.id;
 
     attendance.registerEmployee({ userId: 42, name: 'Employee' });
+    members.ensurePointMembersGrandfathered(new Date('2026-12-08T00:00:00.000Z'));
 
     const { startCameraServer, shouldHandleAsAttendanceUpload } = await import(
       '../src/cameraServer.js'
@@ -79,9 +84,11 @@ describe('attendance camera upload bypasses before-photo ownership', () => {
     }
     const erakekan = await import('../src/erakekan.js');
     const attendance = await import('../src/attendance.js');
+    const members = await import('../src/pointMembers.js');
     erakekan.setErakekanStorePathForTests(null);
     attendance.setAttendanceStorePathForTests(null);
-    for (const p of [erakekanPath, attendancePath]) {
+    members.setPointMembersStorePathForTests(null);
+    for (const p of [erakekanPath, attendancePath, membersPath]) {
       if (p && fs.existsSync(p)) fs.unlinkSync(p);
     }
   });
@@ -128,7 +135,7 @@ describe('attendance camera upload bypasses before-photo ownership', () => {
     assert.equal(found!.work.takenBy, null);
   });
 
-  it('rejects non-registered user with a distinct registration message', async () => {
+  it('rejects non-approved user before attendance registration check', async () => {
     const camToken = signCameraToken(
       { userId: 777, branchId: 'att', workId: '2026-12-06', kind: 'attendance' },
       BOT_TOKEN
@@ -141,15 +148,22 @@ describe('attendance camera upload bypasses before-photo ownership', () => {
       camToken,
       clientUploadId: 'u_stranger',
     });
-    assert.equal(status, 400);
+    assert.equal(status, 403);
     assert.equal(data.ok, false);
-    assert.match(String(data.error || ''), /تۆمارکراو/);
+    assert.match(String(data.error || ''), /دەستگەیشتن|قبوڵ/);
     assert.doesNotMatch(String(data.error || ''), /تەنها کەسی وەرگر/);
   });
 
-  it('accepts explicit kind=attendance for registered employee', async () => {
+  it('accepts explicit kind=attendance for registered approved employee', async () => {
     const attendance = await import('../src/attendance.js');
+    const members = await import('../src/pointMembers.js');
     attendance.registerEmployee({ userId: 55, name: 'NewEmp' });
+    members.upsertPendingAccessRequest({
+      userId: 55,
+      name: 'NewEmp',
+      now: new Date('2026-12-08T01:00:00.000Z'),
+    });
+    members.acceptPointMember(55, 1, new Date('2026-12-08T01:01:00.000Z'));
     const camToken = signCameraToken(
       { userId: 55, branchId: 'att', workId: '2026-12-06', kind: 'attendance' },
       BOT_TOKEN

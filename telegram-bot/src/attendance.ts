@@ -230,6 +230,23 @@ export function isReminderMinute(
   return parts.hour === slot.hour && parts.minute === slot.minute;
 }
 
+/**
+ * Reminder window: from the slot (8:55 / Fri 9:25) through the attendance deadline
+ * (9:00 / Fri 9:30). Used for catch-up when a tick misses the exact minute.
+ */
+export function isReminderDue(
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): boolean {
+  const parts = getZonedParts(now, timeZone);
+  const slot = reminderSlotParts(now, timeZone);
+  const deadline = attendanceDeadlineParts(now, timeZone);
+  const nowMinutes = parts.hour * 60 + parts.minute;
+  const slotMinutes = slot.hour * 60 + slot.minute;
+  const deadlineMinutes = deadline.hour * 60 + deadline.minute;
+  return nowMinutes >= slotMinutes && nowMinutes <= deadlineMinutes;
+}
+
 export function registerEmployee(input: {
   userId: number;
   username?: string | null;

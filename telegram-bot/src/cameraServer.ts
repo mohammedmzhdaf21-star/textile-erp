@@ -33,6 +33,7 @@ import {
   pointCompletedKeyboard,
   pointHomeKeyboard,
 } from './keyboards.js';
+import { isApprovedPointMember } from './pointMembers.js';
 import { clearPointSession, setPointSession } from './sessions.js';
 import {
   signCameraToken,
@@ -265,6 +266,15 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             error:
               auth.error ||
               'دڵنیابوونەوە سەرنەکەوت. «🔄 نوێکردنەوەی کامێرا» دابگرە و دووبارە هەوڵبدە.',
+          });
+          return;
+        }
+
+        if (!isApprovedPointMember(auth.userId)) {
+          sendJson(res, 403, {
+            ok: false,
+            error:
+              'دەستگەیشتنت بۆ بۆتی پۆینت نییە — چاوەڕێی قبوڵکردنی خاوەن بکە یان /start بنێرە.',
           });
           return;
         }

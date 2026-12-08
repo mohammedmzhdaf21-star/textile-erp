@@ -17,6 +17,7 @@ import {
   resetAttendanceWorksToOpen,
 } from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
+import { ensurePointMembersGrandfathered } from './pointMembers.js';
 import { clearAttendancePointSessions } from './sessions.js';
 import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
 import type { TelegramUpdate } from './types.js';
@@ -218,6 +219,11 @@ async function main() {
     );
   }
 
+  const grandfather = ensurePointMembersGrandfathered();
+  console.log(
+    `[point-members] grandfathered approved=${grandfather.totalApproved} newlyAdded=${grandfather.added}`
+  );
+
   startAttendanceScheduler({
     api: mainApi,
     botToken: mainToken,
@@ -241,6 +247,8 @@ async function main() {
     if (!controlMe.is_bot || !controlMe.username) {
       throw new Error('Control bot token is valid but did not return a bot username');
     }
+
+    mainBot.setControlApi(controlApi);
 
     const controlBot = new ControlTelegramBot(
       controlApi,

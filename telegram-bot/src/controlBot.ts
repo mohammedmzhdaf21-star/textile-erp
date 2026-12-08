@@ -35,14 +35,21 @@ import {
   controlPointsTasksInlineKeyboard,
   controlPointsTypeInlineKeyboard,
   controlPointsValueInlineKeyboard,
+  controlPointMemberActionsInlineKeyboard,
+  controlPointMemberRemoveConfirmInlineKeyboard,
+  controlPointMembersListInlineKeyboard,
   controlRenewAttendanceConfirmInlineKeyboard,
   controlRenewAttendanceEmployeesInlineKeyboard,
   controlRevokeBranchesInlineKeyboard,
   controlRevokeConfirmInlineKeyboard,
   controlRevokeWorksInlineKeyboard,
+  controlSendReminderAllConfirmInlineKeyboard,
+  controlSendReminderConfirmInlineKeyboard,
+  controlSendReminderPickerInlineKeyboard,
   controlSetTaskTypeInlineKeyboard,
   controlTaskTypeKeyboard,
   parseControlCallback,
+  pointHomeKeyboard,
 } from './keyboards.js';
 import { ensureControlOwner } from './owner.js';
 import {
@@ -61,10 +68,26 @@ import {
 import {
   clearTodayAttendanceForUser,
   getEmployee,
+  getTodayWorkBranch,
   getZonedParts,
   hasCompletedAttendanceToday,
   listEmployees,
 } from './attendance.js';
+import {
+  resolveCameraPublicUrlForAttendance,
+  runAttendanceReminderPass,
+  sendAttendanceReminderToUser,
+} from './attendanceScheduler.js';
+import { loadEnvKey } from './env.js';
+import { getUserActiveWork, releaseUserActiveWorks } from './erakekan.js';
+import {
+  acceptPointMember,
+  getPointMember,
+  listPointMembers,
+  rejectPointMember,
+  removePointMember,
+  reapprovePointMember,
+} from './pointMembers.js';
 import {
   clearControlSession,
   clearPointSession,
@@ -86,7 +109,9 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `4) ${BTN.assign} — ناردنی چەند ئەرک بۆ پۆینت (بەپێی لق)`,
     `5) ${BTN.revoke} — هەڵوەشاندنەوەی ئەرکی بەهەڵە نێردراو (لە پۆینت لادەچێت)`,
     `6) ${BTN.renewAttendance} — نوێکردنەوەی سێڵفی ئامادەبوونی ئەمڕۆ بۆ کارمەندێک`,
-    `7) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
+    `7) ${BTN.sendAttendanceReminder} — ناردنی بیرخستنەوەی ئامادەبوون (تاقیکردنەوە / هەموو)`,
+    `8) ${BTN.pointMembers} — قبوڵکردن / لابردنی ئەندامانی بۆتی پۆینت`,
+    `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -247,6 +272,18 @@ export class ControlTelegramBot {
     if (text === BTN.renewAttendance || text === '/renew_attendance') {
       clearControlSession(userId);
       await this.startRenewAttendanceFlow(chatId);
+      return;
+    }
+
+    if (text === BTN.sendAttendanceReminder || text === '/send_attendance_reminder') {
+      clearControlSession(userId);
+      await this.startSendReminderFlow(chatId, userId);
+      return;
+    }
+
+    if (text === BTN.pointMembers || text === '/point_members' || text === '/members') {
+      clearControlSession(userId);
+      await this.showPointMembersHome(chatId);
       return;
     }
 
@@ -684,6 +721,7 @@ export class ControlTelegramBot {
     const employee = getEmployee(targetUserId);
     const cleared = clearTodayAttendanceForUser(targetUserId);
     const points = reverseAttendancePointsForDay(targetUserId, cleared.localDate);
+    let dmOk = false;
     if (this.mainApi) {
       try {
         await this.mainApi.sendMessage(
@@ -693,6 +731,7 @@ export class ControlTelegramBot {
             'دەتوانیت دووبارە سێڵفی بنێریت (دوگمەی ئامادەبوون / کامێرا).',
           ].join('\n')
         );
+        dmOk = true;
       } catch (error) {
         console.error('[control] renew-attendance employee DM failed', error);
       }
@@ -708,10 +747,233 @@ export class ControlTelegramBot {
       points.removed > 0
         ? `· ${points.removed} خاڵی ئامادەبوون گەڕێنرایەوە (Δ ${points.balanceDelta}).`
         : '· هیچ خاڵی ئامادەبوون بۆ ئەمڕۆ نەبوو.',
-      this.mainApi ? '· کارمەند ئاگادار کرا.' : '· بۆتی پۆینت بەردەست نییە بۆ ئاگادارکردنەوە.',
+      this.mainApi
+        ? dmOk
+          ? '· کارمەند ئاگادار کرا.'
+          : '· ئاگادارکردنەوەی کارمەند سەرنەکەوت (چات نەدۆزرایەوە / بلۆک).'
+        : '· بۆتی پۆینت بەردەست نییە بۆ ئاگادارکردنەوە.',
     ]
       .filter(Boolean)
       .join('\n');
+  }
+
+  private reminderSchedulerOptions() {
+    const botToken = loadEnvKey('TELEGRAM_BOT_TOKEN');
+    if (!this.mainApi || !botToken) return null;
+    return {
+      api: this.mainApi,
+      botToken,
+      resolvePublicCameraUrl: () => resolveCameraPublicUrlForAttendance(),
+    };
+  }
+
+  private async startSendReminderFlow(chatId: number, ownerUserId: number) {
+    if (!this.reminderSchedulerOptions()) {
+      await this.api.sendMessage(
+        chatId,
+        'بۆتی پۆینت بەردەست نییە — TELEGRAM_BOT_TOKEN دابنێ.',
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+    const { localDate } = getZonedParts();
+    const employees = listEmployees().slice().sort((a, b) => a.name.localeCompare(b.name, 'ckb'));
+    const rows = employees.slice(0, 40).map((employee) => ({
+      userId: employee.userId,
+      name: employee.name,
+      doneToday: hasCompletedAttendanceToday(employee.userId),
+    }));
+    await this.api.sendMessage(
+      chatId,
+      [
+        'ناردنی بیرخستنەوەی ئامادەبوون',
+        `ڕۆژ (کاتی بەغدا): ${localDate}`,
+        '',
+        'پێشگر: تەنها خۆت (تاقیکردنەوە) — هەموو کارمەندان تەنها دوای دڵنیایی.',
+        'هەمان دەق و دوگمەی ٨:٥٥ (هەینی ٩:٢٥).',
+      ].join('\n'),
+      {
+        reply_markup: controlSendReminderPickerInlineKeyboard(rows, ownerUserId),
+      }
+    );
+  }
+
+  private async sendReminderToOne(
+    targetUserId: number,
+    opts?: { markSent?: boolean; force?: boolean }
+  ): Promise<string> {
+    const options = this.reminderSchedulerOptions();
+    if (!options) return 'بۆتی پۆینت بەردەست نییە.';
+    const employee = getEmployee(targetUserId) || getPointMember(targetUserId);
+    const result = await sendAttendanceReminderToUser(options, targetUserId, {
+      force: opts?.force !== false,
+      markSent: opts?.markSent === true,
+      requireApproved: false,
+    });
+    const who = employee?.name || String(targetUserId);
+    if (result.sent) return `✅ بیرخستنەوە نێردرا بۆ: ${who}`;
+    if (result.reason === 'already_completed') return `ℹ️ ${who} ئەمڕۆ سێڵفی تۆمار کردووە — نەنێردرا.`;
+    if (result.reason === 'already_sent') return `ℹ️ پێشتر بیرخستنەوە بۆ ${who} نێردراوە.`;
+    if (result.reason === 'chat_unavailable') {
+      return `❌ ${who}: چات نەدۆزرایەوە / بۆت بلۆک کراوە (هێشتا /start نەکردووە؟).\n${result.error || ''}`;
+    }
+    return `❌ نەنێردرا بۆ ${who}: ${result.reason || 'هەڵە'}${result.error ? `\n${result.error}` : ''}`;
+  }
+
+  private async sendReminderToAll(): Promise<string> {
+    const options = this.reminderSchedulerOptions();
+    if (!options) return 'بۆتی پۆینت بەردەست نییە.';
+    const pass = await runAttendanceReminderPass(options, { force: true, markSent: true });
+    const lines = [
+      `ناردنی بیرخستنەوە بۆ هەموو`,
+      `هەوڵ: ${pass.attempted} · نێردرا: ${pass.sent}`,
+      '',
+    ];
+    for (const row of pass.results) {
+      if (row.result.sent) {
+        lines.push(`✅ ${row.name}`);
+        continue;
+      }
+      lines.push(
+        `· ${row.name}: ${row.result.reason || 'failed'}${
+          row.result.error ? ` (${row.result.error})` : ''
+        }`
+      );
+    }
+    return lines.join('\n');
+  }
+
+  private formatPointMemberCard(userId: number): string {
+    const member = getPointMember(userId);
+    if (!member) return 'ئەندام نەدۆزرایەوە.';
+    const { localDate } = getZonedParts();
+    const done = hasCompletedAttendanceToday(userId);
+    const branch = getTodayWorkBranch(userId);
+    const active = getUserActiveWork(userId);
+    const statusLabel =
+      member.status === 'approved'
+        ? 'قبوڵکراو'
+        : member.status === 'pending'
+          ? 'چاوەڕوان'
+          : member.status === 'rejected'
+            ? 'ڕەتکراو'
+            : 'لابراو';
+    return [
+      `ئەندام: ${member.name}`,
+      member.username ? `یوزەرنەیم: @${member.username}` : 'یوزەرنەیم: نییە',
+      `ناسنامە: ${member.userId}`,
+      `دۆخ: ${statusLabel}`,
+      `ڕۆژ: ${localDate}`,
+      done ? 'ئامادەبوونی ئەمڕۆ: ✅ تۆمارکراوە' : 'ئامادەبوونی ئەمڕۆ: ○ نەکراوە',
+      branch ? `لقی ئەمڕۆ: ${branch.branchName}` : 'لقی ئەمڕۆ: هەڵنەبژێردراوە',
+      active
+        ? `ئەرکی چالاک: ${active.work.title} (لق ${active.branch.name})`
+        : 'ئەرکی چالاک: نییە',
+    ].join('\n');
+  }
+
+  private async showPointMembersHome(chatId: number, messageId?: number) {
+    const approved = listPointMembers('approved');
+    const pending = listPointMembers('pending');
+    const other = [
+      ...listPointMembers('rejected'),
+      ...listPointMembers('removed'),
+    ];
+    const rows = [
+      ...pending.map((m) => ({
+        userId: m.userId,
+        label: `⏳ ${m.name}${m.username ? ` @${m.username}` : ''}`,
+      })),
+      ...approved.map((m) => ({
+        userId: m.userId,
+        label: `✅ ${m.name}${m.username ? ` @${m.username}` : ''}${
+          hasCompletedAttendanceToday(m.userId) ? ' · ئامادە' : ''
+        }`,
+      })),
+      ...other.map((m) => ({
+        userId: m.userId,
+        label: `${m.status === 'rejected' ? '❌' : '🚫'} ${m.name}`,
+      })),
+    ];
+    const text = [
+      'ئەندامانی بۆتی پۆینت',
+      `قبوڵکراو: ${approved.length} · چاوەڕوان: ${pending.length} · تر: ${other.length}`,
+      '',
+      'کارمەندێک هەڵبژێرە بۆ بینین / لابردن / قبوڵکردنەوە.',
+    ].join('\n');
+    const markup = controlPointMembersListInlineKeyboard(rows);
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } catch {
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    } else {
+      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async notifyPointUserApproved(member: { userId: number; name: string }) {
+    if (!this.mainApi) return;
+    try {
+      await this.mainApi.sendMessage(
+        member.userId,
+        [
+          '✅ داواکارییەکەت قبوڵ کرا.',
+          'ئێستا دەتوانیت بۆتی پۆینت بەکاربهێنیت.',
+          'مێنووی سەرەکی:',
+        ].join('\n'),
+        { reply_markup: pointHomeKeyboard() }
+      );
+    } catch (error) {
+      console.error('[control] approve DM failed', error);
+    }
+  }
+
+  private async notifyPointUserRejected(userId: number) {
+    if (!this.mainApi) return;
+    try {
+      await this.mainApi.sendMessage(
+        userId,
+        [
+          '❌ داواکارییەکەت ڕەتکرایەوە.',
+          'دوای ٢٤ کاتژمێر دەتوانیت دووبارە /start بنێریت، یان خاوەن قبوڵت بکاتەوە.',
+        ].join('\n')
+      );
+    } catch (error) {
+      console.error('[control] reject DM failed', error);
+    }
+  }
+
+  private async removePointMemberAccess(targetUserId: number, decidedBy: number): Promise<string> {
+    const member = removePointMember(targetUserId, decidedBy);
+    if (!member) return 'ئەندام نەدۆزرایەوە.';
+    const released = releaseUserActiveWorks(targetUserId);
+    clearPointSession(targetUserId);
+    if (this.mainApi) {
+      try {
+        await this.mainApi.sendMessage(
+          targetUserId,
+          [
+            '🚫 دەستگەیشتنت بۆ بۆتی پۆینت لابرا لەلایەن بەڕێوەبەرەوە.',
+            released.length
+              ? `قفڵی ${released.length} ئەرکی چالاک کرایەوە.`
+              : null,
+            'بۆ داواکاریی دووبارە /start بنێرە.',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        );
+      } catch (error) {
+        console.error('[control] remove-member DM failed', error);
+      }
+    }
+    return [
+      `🚫 دەستگەیشتن لابرا: ${member.name}`,
+      `ناسنامە: ${member.userId}`,
+      released.length ? `· ${released.length} قفڵی ئەرک کرایەوە.` : '· هیچ ئەرکی چالاک نەبوو.',
+      '· کارمەند ئاگادار کرا (ئەگەر چات هەبوو).',
+    ].join('\n');
   }
 
   /** Send ئەرکەکان listing as one or more Telegram-safe messages (≤4096). */
@@ -1191,6 +1453,193 @@ export class ControlTelegramBot {
       await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
         reply_markup: controlErakekanKeyboard(),
       });
+      return;
+    }
+
+    if (parsed.kind === 'send_reminder_self') {
+      await answer();
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'ناردنی بیرخستنەوە (تاقیکردنەوە)',
+          `بۆ: خۆت (${user.id})`,
+          'هەمان دەق/دوگمەی بیرخستنەوەی ڕۆژانە — بەبێ تۆمارکردنی «نێردرا» بۆ ڕۆژەکە.',
+          '',
+          'دڵنیایت؟',
+        ].join('\n'),
+        { reply_markup: controlSendReminderConfirmInlineKeyboard(user.id) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'send_reminder_pick') {
+      await answer();
+      const employee = getEmployee(parsed.userId) || getPointMember(parsed.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'ناردنی بیرخستنەوە (تاقیکردنەوە)',
+          `بۆ: ${employee?.name || parsed.userId}`,
+          'بەبێ تۆمارکردنی «نێردرا» بۆ ڕۆژەکە (تاقیکردنەوە).',
+          '',
+          'دڵنیایت؟',
+        ].join('\n'),
+        { reply_markup: controlSendReminderConfirmInlineKeyboard(parsed.userId) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'send_reminder_confirm') {
+      await answer('نێردرا');
+      const summary = await this.sendReminderToOne(parsed.userId, {
+        force: true,
+        markSent: false,
+      });
+      await this.api.editMessageText(chatId, messageId, summary);
+      await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
+        reply_markup: controlErakekanKeyboard(),
+      });
+      return;
+    }
+
+    if (parsed.kind === 'send_reminder_all_ask') {
+      await answer();
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          '⚠️ ناردنی بیرخستنەوە بۆ هەموو کارمەندانی قبوڵکراو',
+          'هەمان نامەی ٨:٥٥ — تۆمار دەکرێت تا دووبارە نەنێردرێتەوە.',
+          'تەنها کەسانی تەواونەکراو دەگرێتەوە.',
+          '',
+          'دڵنیایت؟',
+        ].join('\n'),
+        { reply_markup: controlSendReminderAllConfirmInlineKeyboard() }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'send_reminder_all_confirm') {
+      await answer('نێردرا');
+      const summary = await this.sendReminderToAll();
+      await this.api.editMessageText(chatId, messageId, summary);
+      await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
+        reply_markup: controlErakekanKeyboard(),
+      });
+      return;
+    }
+
+    if (parsed.kind === 'point_members_home') {
+      await answer();
+      await this.showPointMembersHome(chatId, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'point_member_view') {
+      await answer();
+      const member = getPointMember(parsed.userId);
+      if (!member) {
+        await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە.');
+        return;
+      }
+      await this.api.editMessageText(chatId, messageId, this.formatPointMemberCard(parsed.userId), {
+        reply_markup: controlPointMemberActionsInlineKeyboard(parsed.userId, {
+          canRemove: member.status === 'approved' || member.status === 'pending',
+          canReapprove:
+            member.status === 'rejected' ||
+            member.status === 'removed' ||
+            member.status === 'pending',
+        }),
+      });
+      return;
+    }
+
+    if (parsed.kind === 'point_member_remove_ask') {
+      await answer();
+      const member = getPointMember(parsed.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'لابردنی دەستگەیشتن',
+          `ئەندام: ${member?.name || parsed.userId}`,
+          'دەستبەجێ بۆتی پۆینت لێ دەبەسترێت و قفڵی ئەرکی چالاک دەکرێتەوە.',
+          '',
+          'دڵنیایت؟',
+        ].join('\n'),
+        { reply_markup: controlPointMemberRemoveConfirmInlineKeyboard(parsed.userId) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'point_member_remove_confirm') {
+      await answer('لابرا');
+      const summary = await this.removePointMemberAccess(parsed.userId, user.id);
+      await this.api.editMessageText(chatId, messageId, summary);
+      await this.showPointMembersHome(chatId);
+      return;
+    }
+
+    if (parsed.kind === 'point_member_reapprove') {
+      await answer('قبوڵکرا');
+      const member = reapprovePointMember(parsed.userId, user.id);
+      if (!member) {
+        await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە.');
+        return;
+      }
+      await this.notifyPointUserApproved(member);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        `✅ قبوڵکرایەوە: ${member.name} (${member.userId})`
+      );
+      await this.showPointMembersHome(chatId);
+      return;
+    }
+
+    if (parsed.kind === 'point_join_accept') {
+      await answer('قبوڵکرا');
+      const member = acceptPointMember(parsed.userId, user.id);
+      if (!member) {
+        await this.api.editMessageText(chatId, messageId, 'داواکاری نەدۆزرایەوە.');
+        return;
+      }
+      await this.notifyPointUserApproved(member);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          '✅ داواکاری قبوڵ کرا',
+          `ناو: ${member.name}`,
+          member.username ? `یوزەرنەیم: @${member.username}` : null,
+          `ناسنامە: ${member.userId}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      );
+      return;
+    }
+
+    if (parsed.kind === 'point_join_reject') {
+      await answer('ڕەتکرایەوە');
+      const member = rejectPointMember(parsed.userId, user.id);
+      if (!member) {
+        await this.api.editMessageText(chatId, messageId, 'داواکاری نەدۆزرایەوە.');
+        return;
+      }
+      await this.notifyPointUserRejected(member.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          '❌ داواکاری ڕەتکرایەوە',
+          `ناو: ${member.name}`,
+          `ناسنامە: ${member.userId}`,
+          'دوای ٢٤ کاتژمێر دەتوانن دووبارە داوا بکەن.',
+        ].join('\n')
+      );
       return;
     }
 

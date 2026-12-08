@@ -50,6 +50,15 @@ describe('attendance daily titles + reminders', () => {
       assert.equal(att.wasReminderSentToday(42, reminderAt), false);
       att.markReminderSent(42, reminderAt);
       assert.equal(att.wasReminderSentToday(42, reminderAt), true);
+
+      // Catch-up window: after slot through deadline (not after).
+      const catchUp = new Date('2026-12-03T05:58:00.000Z'); // 08:58 Baghdad
+      assert.equal(att.isReminderDue(catchUp, 'Asia/Baghdad'), true);
+      assert.equal(att.isReminderMinute(catchUp, 'Asia/Baghdad'), false);
+      const afterDeadline = new Date('2026-12-03T06:01:00.000Z'); // 09:01
+      assert.equal(att.isReminderDue(afterDeadline, 'Asia/Baghdad'), false);
+      const beforeSlot = new Date('2026-12-03T05:54:00.000Z'); // 08:54
+      assert.equal(att.isReminderDue(beforeSlot, 'Asia/Baghdad'), false);
     });
   });
 

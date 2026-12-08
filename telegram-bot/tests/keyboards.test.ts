@@ -164,6 +164,42 @@ describe('point bot inline keyboards', () => {
     });
   });
 
+  it('parses send-reminder and point-member callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.sendReminderSelf), {
+      kind: 'send_reminder_self',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.sendReminderPick(42)), {
+      kind: 'send_reminder_pick',
+      userId: 42,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.sendReminderConfirm(42)), {
+      kind: 'send_reminder_confirm',
+      userId: 42,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.sendReminderAllAsk), {
+      kind: 'send_reminder_all_ask',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.sendReminderAllConfirm), {
+      kind: 'send_reminder_all_confirm',
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointJoinAccept(99)), {
+      kind: 'point_join_accept',
+      userId: 99,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointJoinReject(99)), {
+      kind: 'point_join_reject',
+      userId: 99,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointMemberRemoveConfirm(7)), {
+      kind: 'point_member_remove_confirm',
+      userId: 7,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.pointMemberReapprove(7)), {
+      kind: 'point_member_reapprove',
+      userId: 7,
+    });
+  });
+
   it('parses control points callback payloads', () => {
     assert.deepEqual(parseControlCallback(CONTROL_CB.pointsType('mandatory')), {
       kind: 'points_type',

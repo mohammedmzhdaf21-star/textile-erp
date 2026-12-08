@@ -4,6 +4,7 @@ import {
   getAttendanceTimezone,
   getZonedParts,
   hasCompletedAttendanceToday,
+  isReminderDue,
   isReminderMinute,
   listEmployees,
   markReminderSent,
@@ -15,6 +16,7 @@ import { flushPendingAttendancePosts } from './attendanceNotify.js';
 import { TelegramApi } from './api.js';
 import { buildCameraUrl } from './cameraServer.js';
 import { loadEnvKey } from './env.js';
+import { isApprovedPointMember } from './pointMembers.js';
 import { pointCameraWebAppInline } from './keyboards.js';
 
 export type AttendanceSchedulerOptions = {
@@ -27,6 +29,17 @@ export type AttendanceSchedulerOptions = {
   now?: () => Date;
 };
 
+export type ReminderSendResult = {
+  sent: boolean;
+  reason?:
+    | 'already_sent'
+    | 'already_completed'
+    | 'not_approved'
+    | 'send_failed'
+    | 'chat_unavailable';
+  error?: string;
+};
+
 function reminderText(title: string): string {
   return [
     '⏰ بیرخستنەوەی ئامادەبوون',
@@ -37,17 +50,37 @@ function reminderText(title: string): string {
   ].join('\n');
 }
 
+function isUnavailableChatError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error || '');
+  return /chat not found|bot was blocked|user is deactivated|forbidden|PEER_ID_INVALID/i.test(
+    msg
+  );
+}
+
 export async function sendAttendanceReminderToUser(
   options: AttendanceSchedulerOptions,
   userId: number,
-  opts?: { force?: boolean; now?: Date }
-): Promise<{ sent: boolean; reason?: string }> {
+  opts?: {
+    force?: boolean;
+    /** Default true. Set false for Info-bot test pings that must not dedupe the day. */
+    markSent?: boolean;
+    now?: Date;
+    /** Default true — skip users who are not approved Point members. */
+    requireApproved?: boolean;
+  }
+): Promise<ReminderSendResult> {
   const now = opts?.now || options.now?.() || new Date();
+  const markSent = opts?.markSent !== false;
+  const requireApproved = opts?.requireApproved !== false;
+
+  if (requireApproved && !isApprovedPointMember(userId)) {
+    return { sent: false, reason: 'not_approved' };
+  }
   if (!opts?.force && wasReminderSentToday(userId, now)) {
     return { sent: false, reason: 'already_sent' };
   }
   if (hasCompletedAttendanceToday(userId, now)) {
-    markReminderSent(userId, now);
+    if (markSent) markReminderSent(userId, now);
     return { sent: false, reason: 'already_completed' };
   }
 
@@ -78,32 +111,48 @@ export async function sendAttendanceReminderToUser(
         ].join('\n')
       );
     }
-    markReminderSent(userId, now);
+    if (markSent) markReminderSent(userId, now);
     return { sent: true };
   } catch (error) {
     console.error('[attendance] reminder send failed for', userId, error);
-    return { sent: false, reason: 'send_failed' };
+    const unavailable = isUnavailableChatError(error);
+    // Permanent delivery failures: mark sent so catch-up does not hammer Telegram.
+    if (unavailable && markSent) {
+      markReminderSent(userId, now);
+    }
+    return {
+      sent: false,
+      reason: unavailable ? 'chat_unavailable' : 'send_failed',
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
 export async function runAttendanceReminderPass(
   options: AttendanceSchedulerOptions,
-  opts?: { force?: boolean; now?: Date }
-): Promise<{ attempted: number; sent: number }> {
+  opts?: { force?: boolean; now?: Date; markSent?: boolean }
+): Promise<{
+  attempted: number;
+  sent: number;
+  results: Array<{ userId: number; name: string; result: ReminderSendResult }>;
+}> {
   const now = opts?.now || options.now?.() || new Date();
-  if (!opts?.force && !isReminderMinute(now)) {
-    return { attempted: 0, sent: 0 };
+  if (!opts?.force && !isReminderDue(now)) {
+    return { attempted: 0, sent: 0, results: [] };
   }
-  const employees = listEmployees();
+  const employees = listEmployees().filter((employee) => isApprovedPointMember(employee.userId));
   let sent = 0;
+  const results: Array<{ userId: number; name: string; result: ReminderSendResult }> = [];
   for (const employee of employees) {
     const result = await sendAttendanceReminderToUser(options, employee.userId, {
       force: opts?.force,
+      markSent: opts?.markSent,
       now,
     });
     if (result.sent) sent += 1;
+    results.push({ userId: employee.userId, name: employee.name, result });
   }
-  return { attempted: employees.length, sent };
+  return { attempted: employees.length, sent, results };
 }
 
 /** Start background ticker. Safe to call once from index. */
@@ -128,9 +177,9 @@ export function startAttendanceScheduler(options: AttendanceSchedulerOptions): N
     try {
       await flushPendingAttendancePosts(options.api);
       const now = options.now?.() || new Date();
-      if (isReminderMinute(now)) {
+      if (isReminderDue(now)) {
         const result = await runAttendanceReminderPass(options, { now });
-        if (result.attempted > 0) {
+        if (result.attempted > 0 && (isReminderMinute(now) || result.sent > 0)) {
           console.log(
             `[attendance] reminder pass attempted=${result.attempted} sent=${result.sent} tz=${getAttendanceTimezone()}`
           );
