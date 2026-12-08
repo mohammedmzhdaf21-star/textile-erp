@@ -518,6 +518,9 @@ export const POINT_CB = {
   /** Confirm after-photo set (≥3) and complete the task. */
   completeAfter: (branchId: string, workId: string) => `p:ca:${branchId}:${workId}`,
   attendance: 'p:att',
+  /** After selfie: pick today's work branch (`p:awb:YYYY-MM-DD:branchId`). */
+  attendanceWorkBranch: (localDate: string, branchId: string) =>
+    `p:awb:${localDate}:${branchId}`,
   mine: 'p:m',
   home: 'p:h',
 } as const;
@@ -527,6 +530,7 @@ export function parsePointCallback(data: string):
   | { kind: 'branches' }
   | { kind: 'mine' }
   | { kind: 'attendance' }
+  | { kind: 'attendance_work_branch'; localDate: string; branchId: string }
   | { kind: 'branch'; branchId: string }
   | { kind: 'work'; branchId: string; workId: string }
   | { kind: 'take'; branchId: string; workId: string }
@@ -537,6 +541,17 @@ export function parsePointCallback(data: string):
   if (data === POINT_CB.branches) return { kind: 'branches' };
   if (data === POINT_CB.mine) return { kind: 'mine' };
   if (data === POINT_CB.attendance) return { kind: 'attendance' };
+  if (data.startsWith('p:awb:')) {
+    // p:awb:YYYY-MM-DD:branchId
+    const rest = data.slice('p:awb:'.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const localDate = rest.slice(0, sep);
+    const branchId = rest.slice(sep + 1);
+    return localDate && branchId
+      ? { kind: 'attendance_work_branch', localDate, branchId }
+      : null;
+  }
   if (data.startsWith('p:br:')) {
     const branchId = data.slice('p:br:'.length);
     return branchId ? { kind: 'branch', branchId } : null;
@@ -573,6 +588,24 @@ export function pointBranchesInlineKeyboard(branches: Branch[]) {
     ];
   });
   rows.push([{ text: BTN.back, callback_data: POINT_CB.home }]);
+  return { inline_keyboard: rows };
+}
+
+/** After attendance selfie — pick today's work branch (C / E / F labels). */
+export function pointAttendanceWorkBranchInlineKeyboard(
+  branches: Branch[],
+  localDate: string,
+  selectedBranchId?: string | null
+) {
+  const rows = branches.map((branch) => {
+    const mark = selectedBranchId && selectedBranchId === branch.id ? '✓ ' : '';
+    return [
+      {
+        text: truncateButtonText(`${mark}${branch.name}`),
+        callback_data: POINT_CB.attendanceWorkBranch(localDate, branch.id),
+      },
+    ];
+  });
   return { inline_keyboard: rows };
 }
 

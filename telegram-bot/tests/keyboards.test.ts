@@ -7,6 +7,7 @@ import {
   controlAssignWorksInlineKeyboard,
   parseControlCallback,
   parsePointCallback,
+  pointAttendanceWorkBranchInlineKeyboard,
   pointBranchesInlineKeyboard,
   pointOpenWorkActionsKeyboard,
   pointOpenWorkBlockedKeyboard,
@@ -76,7 +77,37 @@ describe('point bot inline keyboards', () => {
       branchId: 'abc123',
       workId: 'def456',
     });
+    assert.deepEqual(
+      parsePointCallback(POINT_CB.attendanceWorkBranch('2026-12-03', 'b1')),
+      {
+        kind: 'attendance_work_branch',
+        localDate: '2026-12-03',
+        branchId: 'b1',
+      }
+    );
     assert.equal(parsePointCallback('nope'), null);
+  });
+
+  it('builds attendance work-branch buttons with selected mark', () => {
+    const branches: Branch[] = [
+      {
+        id: 'c1',
+        name: 'C',
+        createdAt: new Date().toISOString(),
+        works: [],
+      },
+      {
+        id: 'e1',
+        name: 'E',
+        createdAt: new Date().toISOString(),
+        works: [],
+      },
+    ];
+    const markup = pointAttendanceWorkBranchInlineKeyboard(branches, '2026-12-03', 'e1');
+    assert.equal(markup.inline_keyboard.length, 2);
+    assert.equal(markup.inline_keyboard[0]![0]!.callback_data, 'p:awb:2026-12-03:c1');
+    assert.match(markup.inline_keyboard[1]![0]!.text, /✓/);
+    assert.equal(markup.inline_keyboard[1]![0]!.callback_data, 'p:awb:2026-12-03:e1');
   });
 
   it('parses control assign callback payloads', () => {

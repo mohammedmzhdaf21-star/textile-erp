@@ -9,7 +9,7 @@ import {
   recordAttendanceSelfie,
   resolveEmployeeDisplayName,
 } from './attendance.js';
-import { deliverAttendanceSelfie } from './attendanceNotify.js';
+import { askAttendanceWorkBranch, deliverAttendanceSelfie } from './attendanceNotify.js';
 import {
   TASK_PHOTO_MAX,
   TASK_PHOTO_MIN,
@@ -334,6 +334,12 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           } catch (error) {
             console.error('[attendance] ack DM failed', error);
           }
+          // Always ask (or re-confirm) today's work branch right after a successful selfie path.
+          void askAttendanceWorkBranch(options.api, auth.userId, {
+            completion: recorded.completion,
+          }).catch((error) => {
+            console.error('[attendance] work-branch prompt after selfie failed', error);
+          });
           sendJson(res, 200, {
             ok: true,
             kind: 'attendance',

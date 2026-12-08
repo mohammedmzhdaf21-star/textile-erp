@@ -3,6 +3,8 @@ import { TelegramApi } from './api.js';
 import {
   enqueueAttendancePost,
   formatAttendanceCaption,
+  getTodayCompletion,
+  getZonedParts,
   listPendingAttendancePosts,
   listTodayCompletions,
   markAttendanceGroupPosted,
@@ -16,6 +18,8 @@ import {
   type AttendancePendingPost,
 } from './attendance.js';
 import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
+import { listBranches } from './erakekan.js';
+import { pointAttendanceWorkBranchInlineKeyboard } from './keyboards.js';
 import { readControlOwner } from './owner.js';
 
 const MAX_ATTEMPTS = 8;
@@ -79,6 +83,73 @@ async function sendSelfieToGroup(
   }
   const result = (await api.sendMessage(chatId, caption)) as { message_id?: number } | undefined;
   return { messageId: result?.message_id ?? null };
+}
+
+/** Prompt the employee to pick today's work branch (C/E/F). */
+export async function askAttendanceWorkBranch(
+  api: TelegramApi,
+  userId: number,
+  opts?: { completion?: AttendanceCompletion | null }
+): Promise<boolean> {
+  const branches = listBranches();
+  if (branches.length === 0) {
+    try {
+      await api.sendMessage(
+        userId,
+        'هیچ لقێک نییە بۆ هەڵبژاردن — لە بۆتی زانیاری لق زیاد بکە.'
+      );
+    } catch (error) {
+      console.error('[attendance] work-branch empty DM failed', error);
+    }
+    return false;
+  }
+  const completion = opts?.completion ?? getTodayCompletion(userId);
+  const { localDate } = getZonedParts();
+  const date = completion?.localDate || localDate;
+  const selected = completion?.workBranchId || null;
+  const lines = selected
+    ? [
+        'ئەمڕۆ کام لق کار دەکەیت؟',
+        `ئێستا: ${completion?.workBranchName || selected}`,
+        'دەتوانیت بگۆڕیت — لقێک هەڵبژێرە:',
+      ]
+    : ['ئەمڕۆ کام لق کار دەکەیت؟', 'لقێک هەڵبژێرە:'];
+  try {
+    await api.sendMessage(userId, lines.join('\n'), {
+      reply_markup: pointAttendanceWorkBranchInlineKeyboard(branches, date, selected),
+    });
+    return true;
+  } catch (error) {
+    console.error('[attendance] work-branch prompt failed', error);
+    return false;
+  }
+}
+
+/** Update attendance-group caption (or send a follow-up) after branch choice. */
+export async function refreshAttendanceGroupBranchCaption(
+  api: TelegramApi,
+  completion: AttendanceCompletion
+): Promise<void> {
+  const { chatId } = resolveAttendanceChatId();
+  if (!chatId) return;
+  const caption = formatAttendanceCaption(completion);
+  if (completion.groupMessageId != null) {
+    try {
+      await api.editMessageCaption(chatId, completion.groupMessageId, caption);
+      return;
+    } catch (error) {
+      console.error('[attendance] edit group caption failed, sending follow-up', error);
+    }
+  }
+  if (!completion.workBranchName && !completion.workBranchId) return;
+  try {
+    await api.sendMessage(
+      chatId,
+      `🏪 ${completion.name}: ئەمڕۆ لە لقی ${completion.workBranchName || completion.workBranchId}`
+    );
+  } catch (error) {
+    console.error('[attendance] branch follow-up to group failed', error);
+  }
 }
 
 export async function deliverAttendanceSelfie(

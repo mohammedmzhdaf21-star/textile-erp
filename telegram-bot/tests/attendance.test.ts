@@ -134,6 +134,79 @@ describe('attendance daily titles + reminders', () => {
       assert.equal(att.listPendingAttendancePosts().length, 0);
     });
   });
+
+  it('saves today work-branch after selfie, allows change, rejects stale day', async () => {
+    await withAttendanceStore(async (att) => {
+      att.registerEmployee({ userId: 11, name: 'Rebin' });
+      const at = new Date('2026-12-03T05:50:00.000Z'); // Thu 08:50 Baghdad
+      att.recordAttendanceSelfie({
+        userId: 11,
+        name: 'Rebin',
+        photoPath: '/tmp/r.jpg',
+        clientUploadId: 'u_r1',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(att.getTodayWorkBranch(11, at), null);
+
+      const first = att.setAttendanceWorkBranch({
+        userId: 11,
+        branchId: 'b-c',
+        branchName: 'C',
+        expectedLocalDate: '2026-12-03',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(first.changed, true);
+      assert.equal(first.stale, false);
+      assert.equal(first.missingSelfie, false);
+      assert.equal(first.completion.workBranchId, 'b-c');
+      assert.equal(att.getTodayWorkBranch(11, at)?.branchName, 'C');
+      assert.match(att.formatAttendanceCaption(first.completion), /لق: C/);
+
+      const same = att.setAttendanceWorkBranch({
+        userId: 11,
+        branchId: 'b-c',
+        branchName: 'C',
+        expectedLocalDate: '2026-12-03',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(same.changed, false);
+
+      const changed = att.setAttendanceWorkBranch({
+        userId: 11,
+        branchId: 'b-e',
+        branchName: 'E',
+        expectedLocalDate: '2026-12-03',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(changed.changed, true);
+      assert.equal(att.getTodayWorkBranch(11, at)?.branchId, 'b-e');
+
+      const stale = att.setAttendanceWorkBranch({
+        userId: 11,
+        branchId: 'b-f',
+        branchName: 'F',
+        expectedLocalDate: '2026-12-02',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(stale.stale, true);
+      assert.equal(att.getTodayWorkBranch(11, at)?.branchId, 'b-e');
+
+      const noSelfie = att.setAttendanceWorkBranch({
+        userId: 99,
+        branchId: 'b-c',
+        branchName: 'C',
+        expectedLocalDate: '2026-12-03',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(noSelfie.missingSelfie, true);
+    });
+  });
 });
 
 describe('erakekan attendance visibility in open list', () => {

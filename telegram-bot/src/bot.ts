@@ -3,12 +3,18 @@ import {
   attendanceCameraBranchId,
   attendanceCameraWorkId,
   getTodayCompletion,
+  getTodayWorkBranch,
   getZonedParts,
   hasCompletedAttendanceToday,
   registerEmployee,
   resolveAttendanceChatId,
+  setAttendanceWorkBranch,
   todayAttendanceTitle,
 } from './attendance.js';
+import {
+  askAttendanceWorkBranch,
+  refreshAttendanceGroupBranchCaption,
+} from './attendanceNotify.js';
 import { sendAttendanceReminderToUser } from './attendanceScheduler.js';
 import {
   TASK_PHOTO_MAX,
@@ -38,6 +44,7 @@ import {
   pointAfterCameraKeyboard,
   pointAfterProgressKeyboard,
   pointAttendanceActionsKeyboard,
+  pointAttendanceWorkBranchInlineKeyboard,
   pointAwaitAfterKeyboard,
   pointBeforeCameraKeyboard,
   pointBeforeProgressKeyboard,
@@ -147,11 +154,13 @@ export class StandaloneTelegramBot {
           '✅ ئەمڕۆ ئامادەبوونت تۆمار کراوە.',
           `ئەرک: ${done?.title || title}`,
           done ? `کات: ${done.localTime} — ${done.late ? 'دواکەوتوو' : 'لە کاتدا'}` : '',
+          done?.workBranchName ? `لقی ئەمڕۆ: ${done.workBranchName}` : '',
         ]
           .filter(Boolean)
           .join('\n'),
         { reply_markup: pointHomeKeyboard() }
       );
+      await askAttendanceWorkBranch(this.api, userId, { completion: done });
       return;
     }
     const url = this.buildLiveCameraUrl(
@@ -364,6 +373,19 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    if (parsed.kind === 'attendance_work_branch') {
+      this.registerPointUser(user);
+      await this.handleAttendanceWorkBranch(
+        chatId,
+        messageId,
+        user.id,
+        parsed.localDate,
+        parsed.branchId,
+        answer
+      );
+      return;
+    }
+
     if (parsed.kind === 'branch') {
       await this.showWorksPicker(chatId, messageId, parsed.branchId, user.id);
       return;
@@ -516,6 +538,91 @@ export class StandaloneTelegramBot {
           reply_markup: pointHomeKeyboard(),
         });
       }
+    }
+  }
+
+  private async handleAttendanceWorkBranch(
+    chatId: number | string,
+    messageId: number | undefined,
+    userId: number,
+    localDate: string,
+    branchIdOrName: string,
+    answer: (text?: string) => Promise<void>
+  ) {
+    const branch = findBranch(branchIdOrName);
+    if (!branch) {
+      await answer('لق نەدۆزرایەوە');
+      if (messageId != null) {
+        try {
+          await this.api.editMessageText(
+            chatId,
+            messageId,
+            'ئەم لقە نەدۆزرایەوە — دوگمەیەکی نوێ هەڵبژێرە.'
+          );
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    const result = setAttendanceWorkBranch({
+      userId,
+      branchId: branch.id,
+      branchName: branch.name,
+      expectedLocalDate: localDate,
+    });
+
+    if (result.stale) {
+      await answer('بەسەرچوو');
+      const text =
+        'ئەم هەڵبژاردنە بۆ ڕۆژی پێشووە.\nدووبارە سێڵفی بنێرە یان دوگمەی نوێ بەکاربهێنە.';
+      if (messageId != null) {
+        try {
+          await this.api.editMessageText(chatId, messageId, text);
+        } catch {
+          await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+        }
+      } else {
+        await this.api.sendMessage(chatId, text, { reply_markup: pointHomeKeyboard() });
+      }
+      return;
+    }
+
+    if (result.missingSelfie) {
+      await answer('سەرەتا سێڵفی');
+      await this.openAttendanceSelfie(Number(chatId), userId);
+      return;
+    }
+
+    await answer(result.changed ? `لق: ${branch.name}` : 'هەمان لق');
+    const { localDate: today } = getZonedParts();
+    const confirm = result.changed
+      ? `✅ لقی ئەمڕۆ: ${branch.name}\nئەرکە کراوەکانی ئەم لقە دەردەکەون:`
+      : `ℹ️ هەمان لق: ${branch.name}\nئەرکە کراوەکانی ئەم لقە:`;
+    // Keep change-branch buttons on the confirm message; task list follows as the normal picker.
+    const markup = pointAttendanceWorkBranchInlineKeyboard(
+      listBranches(),
+      today,
+      branch.id
+    );
+    if (messageId != null) {
+      try {
+        await this.api.editMessageText(chatId, messageId, confirm, { reply_markup: markup });
+      } catch {
+        await this.api.sendMessage(chatId, confirm, { reply_markup: markup });
+      }
+    } else {
+      await this.api.sendMessage(chatId, confirm, { reply_markup: markup });
+    }
+
+    // Immediately open that branch's Point task list (open/assigned only; lock respected).
+    await this.showWorksPicker(chatId, undefined, branch.id, userId);
+
+    if (result.changed || !result.completion.groupMessageId) {
+      void refreshAttendanceGroupBranchCaption(this.api, result.completion).catch((error) => {
+        console.error('[attendance] group branch caption refresh failed', error);
+      });
     }
   }
 
@@ -777,6 +884,18 @@ export class StandaloneTelegramBot {
         { reply_markup: pointHomeKeyboard() }
       );
       return;
+    }
+    // Prefer today's attendance work-branch when the employee already chose one.
+    if (userId != null) {
+      const todayBranch = getTodayWorkBranch(userId);
+      if (todayBranch && findBranch(todayBranch.branchId)) {
+        await this.api.sendMessage(
+          chatId,
+          `لقی ئەمڕۆت: ${todayBranch.branchName}\nئەرکە کراوەکانی ئەم لقە:`
+        );
+        await this.showWorksPicker(chatId, undefined, todayBranch.branchId, userId);
+        return;
+      }
     }
     const branches = listBranches().filter((branch) =>
       branch.works.some((work) => work.status === 'open')

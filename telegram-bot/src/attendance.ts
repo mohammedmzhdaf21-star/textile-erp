@@ -36,6 +36,10 @@ export type AttendanceCompletion = {
   /** ISO when the selfie was successfully posted to the attendance group. */
   groupPostedAt?: string | null;
   groupMessageId?: number | null;
+  /** Branch the employee will work in today (chosen after selfie). */
+  workBranchId?: string | null;
+  workBranchName?: string | null;
+  workBranchAt?: string | null;
 };
 
 export type AttendancePendingPost = {
@@ -609,12 +613,123 @@ export function formatAttendanceCaption(completion: AttendanceCompletion): strin
     identity.username && !identity.name.includes(`@${identity.username}`)
       ? ` (@${identity.username})`
       : '';
-  return [
+  const lines = [
     `👤 ${identity.name}${handle}`,
     `📅 ${completion.localDate}  🕒 ${completion.localTime}`,
     `📌 ${completion.title}`,
     `⏱ ${status}`,
-  ].join('\n');
+  ];
+  if (completion.workBranchName || completion.workBranchId) {
+    lines.push(`🏪 لق: ${completion.workBranchName || completion.workBranchId}`);
+  }
+  return lines.join('\n');
+}
+
+/** Today's attendance work-branch choice, if any. */
+export function getTodayWorkBranch(
+  userId: number,
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): { branchId: string; branchName: string } | null {
+  const done = getTodayCompletion(userId, now, timeZone);
+  if (!done?.workBranchId) return null;
+  return {
+    branchId: done.workBranchId,
+    branchName: done.workBranchName || done.workBranchId,
+  };
+}
+
+/**
+ * Save which branch the employee will work in today (requires today's selfie).
+ * Idempotent when the same branch is chosen again.
+ */
+export function setAttendanceWorkBranch(input: {
+  userId: number;
+  branchId: string;
+  branchName: string;
+  /** Local date stamped on the inline button — rejects stale day callbacks. */
+  expectedLocalDate?: string;
+  at?: Date;
+  timeZone?: string;
+}): {
+  completion: AttendanceCompletion;
+  changed: boolean;
+  stale: boolean;
+  missingSelfie: boolean;
+} {
+  const at = input.at || new Date();
+  const timeZone = input.timeZone || getAttendanceTimezone();
+  const { localDate } = getZonedParts(at, timeZone);
+  if (input.expectedLocalDate && input.expectedLocalDate !== localDate) {
+    const existing = getTodayCompletion(input.userId, at, timeZone);
+    return {
+      completion: existing || ({
+        userId: input.userId,
+        name: '',
+        username: null,
+        title: '',
+        at: at.toISOString(),
+        localDate,
+        localTime: '',
+        late: false,
+        photoPath: null,
+        clientUploadId: null,
+      } as AttendanceCompletion),
+      changed: false,
+      stale: true,
+      missingSelfie: !existing,
+    };
+  }
+
+  const store = readAttendanceStore();
+  const key = String(input.userId);
+  const existing = store.completions[localDate]?.[key];
+  if (!existing) {
+    return {
+      completion: {
+        userId: input.userId,
+        name: '',
+        username: null,
+        title: '',
+        at: at.toISOString(),
+        localDate,
+        localTime: '',
+        late: false,
+        photoPath: null,
+        clientUploadId: null,
+      },
+      changed: false,
+      stale: false,
+      missingSelfie: true,
+    };
+  }
+
+  const same =
+    existing.workBranchId === input.branchId &&
+    (existing.workBranchName || '') === (input.branchName || '');
+  const next: AttendanceCompletion = {
+    ...existing,
+    workBranchId: input.branchId,
+    workBranchName: input.branchName,
+    workBranchAt: same ? existing.workBranchAt || at.toISOString() : at.toISOString(),
+  };
+  store.completions[localDate]![key] = next;
+  // Keep pending queue caption in sync if group post not delivered yet.
+  for (const post of store.pendingPosts) {
+    if (
+      post.completion.userId === input.userId &&
+      post.completion.localDate === localDate
+    ) {
+      post.completion = { ...post.completion, ...next };
+    }
+  }
+  writeStore(store);
+  return {
+    completion: next,
+    changed: !same,
+    stale: false,
+    missingSelfie: false,
+  };
 }
 
 export function attendanceCameraBranchId(): string {
