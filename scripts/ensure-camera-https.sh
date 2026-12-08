@@ -80,16 +80,24 @@ read_camera_url() {
 write_camera_url() {
   local url="$1"
   touch "$BOT_ENV"
-  if grep -qE '^\s*CAMERA_WEBAPP_URL\s*=' "$BOT_ENV"; then
-    sed -i "s|^\s*CAMERA_WEBAPP_URL\s*=.*|CAMERA_WEBAPP_URL=\"${url}\"|" "$BOT_ENV"
-  else
-    printf '\nCAMERA_WEBAPP_URL="%s"\n' "$url" >>"$BOT_ENV"
-  fi
-  if grep -qE '^\s*CAMERA_PORT\s*=' "$BOT_ENV"; then
-    sed -i "s|^\s*CAMERA_PORT\s*=.*|CAMERA_PORT=${CAMERA_PORT}|" "$BOT_ENV"
-  else
-    printf 'CAMERA_PORT=%s\n' "$CAMERA_PORT" >>"$BOT_ENV"
-  fi
+  # Prefer Python over sed — URLs can contain characters that break sed delimiters.
+  CAMERA_PORT_VALUE="$CAMERA_PORT" CAMERA_URL_VALUE="$url" BOT_ENV_PATH="$BOT_ENV" python3 - <<'PY'
+import os, re
+from pathlib import Path
+path = Path(os.environ["BOT_ENV_PATH"])
+url = os.environ["CAMERA_URL_VALUE"]
+port = os.environ["CAMERA_PORT_VALUE"]
+text = path.read_text() if path.exists() else ""
+if re.search(r"^\s*CAMERA_WEBAPP_URL\s*=", text, re.M):
+    text = re.sub(r"^\s*CAMERA_WEBAPP_URL\s*=.*$", f'CAMERA_WEBAPP_URL="{url}"', text, count=1, flags=re.M)
+else:
+    text = text.rstrip() + f'\nCAMERA_WEBAPP_URL="{url}"\n'
+if re.search(r"^\s*CAMERA_PORT\s*=", text, re.M):
+    text = re.sub(r"^\s*CAMERA_PORT\s*=.*$", f"CAMERA_PORT={port}", text, count=1, flags=re.M)
+else:
+    text = text.rstrip() + f"\nCAMERA_PORT={port}\n"
+path.write_text(text)
+PY
   printf '%s\n' "$url" >"$STATE_FILE"
 }
 
