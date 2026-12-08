@@ -335,13 +335,26 @@ export class StandaloneTelegramBot {
     const messageId = query.message?.message_id;
     const user = query.from;
 
-    try {
-      await this.api.answerCallbackQuery(query.id);
-    } catch {
-      // Ignore stale callback answers.
+    // Attendance work-branch answers inside its handler (with feedback text).
+    const deferAnswer = parsed?.kind === 'attendance_work_branch';
+    if (!deferAnswer) {
+      try {
+        await this.api.answerCallbackQuery(query.id);
+      } catch {
+        // Ignore stale callback answers.
+      }
     }
 
-    if (!parsed || chatId == null || messageId == null) return;
+    if (!parsed || chatId == null || messageId == null) {
+      if (deferAnswer) {
+        try {
+          await this.api.answerCallbackQuery(query.id);
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
 
     if (parsed.kind === 'home') {
       clearPointSession(user.id);
@@ -375,14 +388,31 @@ export class StandaloneTelegramBot {
 
     if (parsed.kind === 'attendance_work_branch') {
       this.registerPointUser(user);
-      await this.handleAttendanceWorkBranch(
-        chatId,
-        messageId,
-        user.id,
-        parsed.localDate,
-        parsed.branchId,
-        answer
-      );
+      const answer = async (text?: string) => {
+        try {
+          await this.api.answerCallbackQuery(query.id, text);
+        } catch {
+          // Already answered / stale — ignore.
+        }
+      };
+      try {
+        await this.handleAttendanceWorkBranch(
+          chatId,
+          messageId,
+          user.id,
+          parsed.localDate,
+          parsed.branchId,
+          answer
+        );
+      } catch (error: any) {
+        console.error('[point] attendance work-branch handler failed', error);
+        await answer('هەڵە');
+        await this.api.sendMessage(
+          chatId,
+          `نەتوانرا ئەرکەکانی لق پیشان بدرێن.\n${error?.message || 'هەڵەی نەزانراو'}`,
+          { reply_markup: pointHomeKeyboard() }
+        );
+      }
       return;
     }
 
@@ -598,9 +628,9 @@ export class StandaloneTelegramBot {
     await answer(result.changed ? `لق: ${branch.name}` : 'هەمان لق');
     const { localDate: today } = getZonedParts();
     const confirm = result.changed
-      ? `✅ لقی ئەمڕۆ: ${branch.name}\nئەرکە کراوەکانی ئەم لقە دەردەکەون:`
-      : `ℹ️ هەمان لق: ${branch.name}\nئەرکە کراوەکانی ئەم لقە:`;
-    // Keep change-branch buttons on the confirm message; task list follows as the normal picker.
+      ? `✅ لقی ئەمڕۆ: ${branch.name}`
+      : `ℹ️ هەمان لق: ${branch.name}`;
+    // Keep change-branch buttons on the confirm message; task buttons follow separately.
     const markup = pointAttendanceWorkBranchInlineKeyboard(
       listBranches(),
       today,
@@ -616,8 +646,10 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(chatId, confirm, { reply_markup: markup });
     }
 
-    // Immediately open that branch's Point task list (open/assigned only; lock respected).
-    await this.showWorksPicker(chatId, undefined, branch.id, userId);
+    // Always follow with the normal Point task-button list (or a clear empty/why message).
+    await this.showWorksPicker(chatId, undefined, branch.id, userId, {
+      fromAttendanceBranchPick: true,
+    });
 
     if (result.changed || !result.completion.groupMessageId) {
       void refreshAttendanceGroupBranchCaption(this.api, result.completion).catch((error) => {
@@ -651,7 +683,8 @@ export class StandaloneTelegramBot {
     chatId: number | string,
     messageId: number | undefined,
     branchIdOrName: string,
-    userId?: number
+    userId?: number,
+    opts?: { fromAttendanceBranchPick?: boolean }
   ) {
     const branch = findBranch(branchIdOrName);
     if (!branch) {
@@ -666,14 +699,35 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    // Assigned-to-Point = status `open` (not listed / revoked / completed).
     const openWorks = listOpenWorks(branch.id).map((row) => row.work);
     if (openWorks.length === 0) {
-      const text = `لقی "${branch.name}" ئەرکی کراوەی نییە بۆ وەرگرتن.`;
-      const markup = pointBranchesInlineKeyboard(listBranches());
-      if (messageId != null) {
-        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      const listed = branch.works.filter((work) => work.status === 'listed').length;
+      const revoked = branch.works.filter((work) => work.status === 'revoked').length;
+      const active =
+        userId != null ? getUserActiveWork(userId) : null;
+      const lines = [
+        opts?.fromAttendanceBranchPick
+          ? `لقی "${branch.name}" هەڵبژێردرا.`
+          : `لقی "${branch.name}"`,
+        'ئێستا هیچ ئەرکێکی نێردراو (کراوە) بۆ وەرگرتن نییە.',
+        listed > 0
+          ? `· ${listed} ئەرک لە زانیاری ماون (هێشتا «ناردن بۆ پۆینت» نەکراون).`
+          : null,
+        revoked > 0 ? `· ${revoked} ئەرک هەڵوەشێنراون.` : null,
+        active ? `\n${activeTaskBlockMessage(active)}` : null,
+        'لە بۆتی زانیاری ئەرک بنێرە بۆ پۆینت، پاشان دووبارە لق هەڵبژێرە.',
+      ].filter(Boolean) as string[];
+      const text = lines.join('\n');
+      // Prefer a fresh message after attendance pick so the branch confirm stays visible.
+      if (messageId != null && !opts?.fromAttendanceBranchPick) {
+        await this.api.editMessageText(chatId, messageId, text, {
+          reply_markup: pointBranchesInlineKeyboard(listBranches()),
+        });
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+        await this.api.sendMessage(chatId, text, {
+          reply_markup: pointBranchesInlineKeyboard(listBranches()),
+        });
       }
       return;
     }
@@ -688,11 +742,31 @@ export class StandaloneTelegramBot {
         lines.push('', activeTaskBlockMessage(active));
       }
     }
+    const text = lines.join('\n');
     const markup = pointWorksInlineKeyboard(branch, openWorks);
-    if (messageId != null) {
-      await this.api.editMessageText(chatId, messageId, lines.join('\n'), { reply_markup: markup });
-    } else {
-      await this.api.sendMessage(chatId, lines.join('\n'), { reply_markup: markup });
+    try {
+      if (messageId != null && !opts?.fromAttendanceBranchPick) {
+        await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      } else {
+        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      }
+    } catch (error: any) {
+      // Fallback if edit fails or payload is too large for Telegram.
+      console.error('[point] showWorksPicker send failed', error);
+      await this.api.sendMessage(
+        chatId,
+        [
+          `ئەرکە کراوەکانی لقی "${branch.name}" (${openWorks.length}):`,
+          ...openWorks.slice(0, 40).map(
+            (work, i) => `${i + 1}. ${work.title}`
+          ),
+          openWorks.length > 40 ? `… و ${openWorks.length - 40} ی تر` : '',
+          error?.message ? `\n(ناردنی دوگمە سەرنەکەوت: ${error.message})` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        { reply_markup: pointHomeKeyboard() }
+      );
     }
   }
 

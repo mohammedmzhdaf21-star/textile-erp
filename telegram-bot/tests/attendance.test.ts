@@ -135,6 +135,48 @@ describe('attendance daily titles + reminders', () => {
     });
   });
 
+  it('clears today attendance so selfie can be renewed', async () => {
+    await withAttendanceStore(async (att) => {
+      att.registerEmployee({ userId: 8122970338, name: 'Mohammed Mzhda' });
+      const at = new Date('2026-12-08T05:50:00.000Z');
+      att.recordAttendanceSelfie({
+        userId: 8122970338,
+        name: 'Mohammed Mzhda',
+        photoPath: '/tmp/m.jpg',
+        clientUploadId: 'u_m1',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      att.setAttendanceWorkBranch({
+        userId: 8122970338,
+        branchId: 'b-c',
+        branchName: 'C',
+        expectedLocalDate: '2026-12-08',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(att.hasCompletedAttendanceToday(8122970338, at, 'Asia/Baghdad'), true);
+      assert.ok(att.getTodayWorkBranch(8122970338, at, 'Asia/Baghdad'));
+
+      const cleared = att.clearTodayAttendanceForUser(8122970338, at, 'Asia/Baghdad');
+      assert.equal(cleared.localDate, '2026-12-08');
+      assert.equal(cleared.clearedCompletion, true);
+      assert.equal(att.hasCompletedAttendanceToday(8122970338, at, 'Asia/Baghdad'), false);
+      assert.equal(att.getTodayWorkBranch(8122970338, at, 'Asia/Baghdad'), null);
+
+      // Can record again the same day.
+      const again = att.recordAttendanceSelfie({
+        userId: 8122970338,
+        name: 'Mohammed Mzhda',
+        photoPath: '/tmp/m2.jpg',
+        clientUploadId: 'u_m2',
+        at,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(again.created, true);
+    });
+  });
+
   it('saves today work-branch after selfie, allows change, rejects stale day', async () => {
     await withAttendanceStore(async (att) => {
       att.registerEmployee({ userId: 11, name: 'Rebin' });

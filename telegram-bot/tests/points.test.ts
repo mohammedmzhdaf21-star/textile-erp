@@ -196,6 +196,29 @@ describe('points account', () => {
     });
   });
 
+  it('reverses attendance mandatory-miss points for a renewed day', async () => {
+    await withCleanStores(async ({ erakekan, points, attendance }) => {
+      erakekan.addBranch('E');
+      const added = erakekan.addWork(
+        'E',
+        'کاتژمێر 9:00 ی بەیانی لە دەوام بیت',
+        '',
+        'mandatory'
+      );
+      points.setTaskPointsRule(added.branch.id, added.work.id, 3);
+      attendance.registerEmployee({ userId: 55, name: 'Worker' });
+      // Force settle for a fixed date after cutoff without requiring wall clock.
+      const day = new Date('2026-12-03T20:10:00.000Z'); // 23:10 Baghdad
+      const settled = points.settleMandatoryMisses({ now: day, forceDate: '2026-12-03' });
+      assert.ok(settled.deducted >= 1);
+      assert.equal(points.getEmployeeBalance(55), -3);
+
+      const reversed = points.reverseAttendancePointsForDay(55, '2026-12-03');
+      assert.equal(reversed.removed, 1);
+      assert.equal(points.getEmployeeBalance(55), 0);
+    });
+  });
+
   it('lists all tasks per branch/type including revoked for points picker', async () => {
     await withCleanStores(async ({ erakekan, points }) => {
       erakekan.addBranch('C');

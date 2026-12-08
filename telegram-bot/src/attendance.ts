@@ -732,6 +732,57 @@ export function setAttendanceWorkBranch(input: {
   };
 }
 
+/**
+ * Clear today's selfie + work-branch for one employee so they can submit again.
+ * Does not touch other employees or other days.
+ */
+export function clearTodayAttendanceForUser(
+  userId: number,
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): {
+  localDate: string;
+  clearedCompletion: boolean;
+  clearedReminder: boolean;
+  clearedPending: number;
+  previous: AttendanceCompletion | null;
+} {
+  const { localDate } = getZonedParts(now, timeZone);
+  const store = readAttendanceStore();
+  const key = String(userId);
+  const previous = store.completions[localDate]?.[key] || null;
+  let clearedCompletion = false;
+  if (store.completions[localDate]?.[key]) {
+    delete store.completions[localDate]![key];
+    if (Object.keys(store.completions[localDate]!).length === 0) {
+      delete store.completions[localDate];
+    }
+    clearedCompletion = true;
+  }
+  let clearedReminder = false;
+  if (store.remindersSent[localDate]?.[key]) {
+    delete store.remindersSent[localDate]![key];
+    if (Object.keys(store.remindersSent[localDate]!).length === 0) {
+      delete store.remindersSent[localDate];
+    }
+    clearedReminder = true;
+  }
+  const beforePending = store.pendingPosts.length;
+  store.pendingPosts = store.pendingPosts.filter(
+    (p) => !(p.completion.userId === userId && p.completion.localDate === localDate)
+  );
+  const clearedPending = beforePending - store.pendingPosts.length;
+  // Keep historical log rows but mark renewals by leaving them; live "done today" uses completions only.
+  writeStore(store);
+  return {
+    localDate,
+    clearedCompletion,
+    clearedReminder,
+    clearedPending,
+    previous,
+  };
+}
+
 export function attendanceCameraBranchId(): string {
   return 'att';
 }

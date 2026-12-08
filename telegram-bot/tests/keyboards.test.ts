@@ -153,6 +153,17 @@ describe('point bot inline keyboards', () => {
     });
   });
 
+  it('parses renew-attendance callback payloads', () => {
+    assert.deepEqual(parseControlCallback(CONTROL_CB.renewAttendancePick(8122970338)), {
+      kind: 'renew_attendance_pick',
+      userId: 8122970338,
+    });
+    assert.deepEqual(parseControlCallback(CONTROL_CB.renewAttendanceConfirm(7)), {
+      kind: 'renew_attendance_confirm',
+      userId: 7,
+    });
+  });
+
   it('parses control points callback payloads', () => {
     assert.deepEqual(parseControlCallback(CONTROL_CB.pointsType('mandatory')), {
       kind: 'points_type',

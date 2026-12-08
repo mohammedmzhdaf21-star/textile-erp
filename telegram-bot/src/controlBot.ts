@@ -35,6 +35,8 @@ import {
   controlPointsTasksInlineKeyboard,
   controlPointsTypeInlineKeyboard,
   controlPointsValueInlineKeyboard,
+  controlRenewAttendanceConfirmInlineKeyboard,
+  controlRenewAttendanceEmployeesInlineKeyboard,
   controlRevokeBranchesInlineKeyboard,
   controlRevokeConfirmInlineKeyboard,
   controlRevokeWorksInlineKeyboard,
@@ -53,8 +55,16 @@ import {
   listPointsBranchesForType,
   listPointsWorksForBranch,
   parsePointsAmount,
+  reverseAttendancePointsForDay,
   setTaskPointsRule,
 } from './points.js';
+import {
+  clearTodayAttendanceForUser,
+  getEmployee,
+  getZonedParts,
+  hasCompletedAttendanceToday,
+  listEmployees,
+} from './attendance.js';
 import {
   clearControlSession,
   clearPointSession,
@@ -75,7 +85,8 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `3) ${BTN.changeTaskType} — گۆڕینی جۆری ئەرکی هەبوو`,
     `4) ${BTN.assign} — ناردنی چەند ئەرک بۆ پۆینت (بەپێی لق)`,
     `5) ${BTN.revoke} — هەڵوەشاندنەوەی ئەرکی بەهەڵە نێردراو (لە پۆینت لادەچێت)`,
-    `6) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
+    `6) ${BTN.renewAttendance} — نوێکردنەوەی سێڵفی ئامادەبوونی ئەمڕۆ بۆ کارمەندێک`,
+    `7) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -230,6 +241,12 @@ export class ControlTelegramBot {
 
     if (text === BTN.revoke || text === '/revoke') {
       await this.startRevokeFlow(chatId, userId);
+      return;
+    }
+
+    if (text === BTN.renewAttendance || text === '/renew_attendance') {
+      clearControlSession(userId);
+      await this.startRenewAttendanceFlow(chatId);
       return;
     }
 
@@ -634,6 +651,67 @@ export class ControlTelegramBot {
       `نەزانرا.\n${waiting}\n\n/start بنێرە، یان دوگمەی "${BTN.erakekan}" دابگرە.`,
       { reply_markup: controlHomeKeyboard() }
     );
+  }
+
+  private async startRenewAttendanceFlow(chatId: number) {
+    const employees = listEmployees().slice().sort((a, b) => a.name.localeCompare(b.name, 'ckb'));
+    if (employees.length === 0) {
+      await this.api.sendMessage(
+        chatId,
+        'هیچ کارمەندێک تۆمار نەکراوە — سەرەتا لە بۆتی پۆینت /start بکەن.',
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+    const { localDate } = getZonedParts();
+    const rows = employees.slice(0, 40).map((employee) => ({
+      userId: employee.userId,
+      name: employee.name,
+      doneToday: hasCompletedAttendanceToday(employee.userId),
+    }));
+    await this.api.sendMessage(
+      chatId,
+      [
+        'نوێکردنەوەی ئامادەبوون (سێڵفی ئەمڕۆ)',
+        `ڕۆژ (کاتی بەغدا): ${localDate}`,
+        'کارمەندێک هەڵبژێرە — سێڵفی ئەمڕۆ و لقی ئەمڕۆی دەسڕێتەوە تا دووبارە بنێرێت.',
+      ].join('\n'),
+      { reply_markup: controlRenewAttendanceEmployeesInlineKeyboard(rows) }
+    );
+  }
+
+  private async renewAttendanceForEmployee(targetUserId: number): Promise<string> {
+    const employee = getEmployee(targetUserId);
+    const cleared = clearTodayAttendanceForUser(targetUserId);
+    const points = reverseAttendancePointsForDay(targetUserId, cleared.localDate);
+    if (this.mainApi) {
+      try {
+        await this.mainApi.sendMessage(
+          targetUserId,
+          [
+            '🔄 ئامادەبوونی ئەمڕۆت نوێکرایەوە لەلایەن بەڕێوەبەرەوە.',
+            'دەتوانیت دووبارە سێڵفی بنێریت (دوگمەی ئامادەبوون / کامێرا).',
+          ].join('\n')
+        );
+      } catch (error) {
+        console.error('[control] renew-attendance employee DM failed', error);
+      }
+    }
+    return [
+      `✅ ئامادەبوونی ئەمڕۆ نوێکرایەوە`,
+      `کارمەند: ${employee?.name || targetUserId}`,
+      `ڕۆژ: ${cleared.localDate}`,
+      cleared.clearedCompletion
+        ? '· سێڵفی ئەمڕۆ سڕایەوە (لەگەڵ هەڵبژاردنی لق).'
+        : '· سێڵفی ئەمڕۆ نەبوو — هیچ تۆمارێک نەسڕایەوە.',
+      cleared.clearedPending > 0 ? `· ${cleared.clearedPending} پۆستی چاوەڕوان سڕایەوە.` : null,
+      points.removed > 0
+        ? `· ${points.removed} خاڵی ئامادەبوون گەڕێنرایەوە (Δ ${points.balanceDelta}).`
+        : '· هیچ خاڵی ئامادەبوون بۆ ئەمڕۆ نەبوو.',
+      this.mainApi ? '· کارمەند ئاگادار کرا.' : '· بۆتی پۆینت بەردەست نییە بۆ ئاگادارکردنەوە.',
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   /** Send ئەرکەکان listing as one or more Telegram-safe messages (≤4096). */
@@ -1076,6 +1154,43 @@ export class ControlTelegramBot {
           reply_markup: controlErakekanKeyboard(),
         });
       }
+      return;
+    }
+
+    if (parsed.kind === 'renew_attendance_pick') {
+      await answer();
+      const employee = getEmployee(parsed.userId);
+      if (!employee) {
+        await this.api.sendMessage(chatId, 'کارمەند نەدۆزرایەوە.', {
+          reply_markup: controlErakekanKeyboard(),
+        });
+        return;
+      }
+      const done = hasCompletedAttendanceToday(employee.userId);
+      const { localDate } = getZonedParts();
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'نوێکردنەوەی ئامادەبوونی ئەمڕۆ',
+          `کارمەند: ${employee.name}`,
+          `ڕۆژ: ${localDate}`,
+          done ? 'ئێستا: سێڵفی تۆمارکراوە (سڕینەوەی دەکات بۆ دووبارە ناردن).' : 'ئێستا: هێشتا سێڵفی نییە.',
+          '',
+          'دڵنیایت؟',
+        ].join('\n'),
+        { reply_markup: controlRenewAttendanceConfirmInlineKeyboard(employee.userId) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'renew_attendance_confirm') {
+      await answer('نوێکرایەوە');
+      const summary = await this.renewAttendanceForEmployee(parsed.userId);
+      await this.api.editMessageText(chatId, messageId, summary);
+      await this.api.sendMessage(chatId, 'مێنووی ئەرکەکان:', {
+        reply_markup: controlErakekanKeyboard(),
+      });
       return;
     }
 

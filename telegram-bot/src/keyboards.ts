@@ -23,6 +23,7 @@ export const BTN = {
   addWork: 'زیادکردنی ئەرک',
   assign: 'ناردن بۆ پۆینت',
   revoke: 'هەڵوەشاندنەوەی ناردن',
+  renewAttendance: 'نوێکردنەوەی ئامادەبوون',
   points: 'حسابی خاڵەکان',
   pointsSet: 'دانانی خاڵی ئەرک',
   pointsEmployees: 'خاڵی کارمەندان',
@@ -82,6 +83,7 @@ export function controlErakekanKeyboard() {
       [BTN.addWork, BTN.assign],
       [BTN.revoke, BTN.changeTaskType],
       [BTN.list, BTN.removeWork],
+      [BTN.renewAttendance],
       [BTN.back],
     ],
     resize_keyboard: true,
@@ -119,6 +121,8 @@ export const CONTROL_CB = {
   pointsPick: (branchId: string, workId: string) => `c:pp:${branchId}:${workId}`,
   pointsClear: (branchId: string, workId: string) => `c:pc:${branchId}:${workId}`,
   pointsEmployee: (userId: number) => `c:pe:${userId}`,
+  renewAttendancePick: (userId: number) => `c:rap:${userId}`,
+  renewAttendanceConfirm: (userId: number) => `c:rak:${userId}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -147,12 +151,22 @@ export function parseControlCallback(data: string):
   | { kind: 'points_pick'; branchId: string; workId: string }
   | { kind: 'points_clear'; branchId: string; workId: string }
   | { kind: 'points_employee'; userId: number }
+  | { kind: 'renew_attendance_pick'; userId: number }
+  | { kind: 'renew_attendance_confirm'; userId: number }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
   if (data === CONTROL_CB.cancel) return { kind: 'cancel' };
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
+  if (data.startsWith('c:rak:')) {
+    const userId = Number(data.slice('c:rak:'.length));
+    return Number.isFinite(userId) ? { kind: 'renew_attendance_confirm', userId } : null;
+  }
+  if (data.startsWith('c:rap:')) {
+    const userId = Number(data.slice('c:rap:'.length));
+    return Number.isFinite(userId) ? { kind: 'renew_attendance_pick', userId } : null;
+  }
   if (data.startsWith('c:pb:')) {
     // c:pb:m|o:branchId
     const rest = data.slice('c:pb:'.length);
@@ -390,6 +404,35 @@ export function controlPointsValueInlineKeyboard(branchId: string, workId: strin
         },
       ],
       [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
+    ],
+  };
+}
+
+export function controlRenewAttendanceEmployeesInlineKeyboard(
+  rows: Array<{ userId: number; name: string; doneToday: boolean }>
+) {
+  const keyboard = rows.map((row) => [
+    {
+      text: truncateButtonText(
+        `${row.doneToday ? '✅' : '○'} ${row.name}${row.doneToday ? ' — ئەمڕۆ تۆمارکراوە' : ''}`
+      ),
+      callback_data: CONTROL_CB.renewAttendancePick(row.userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlRenewAttendanceConfirmInlineKeyboard(userId: number) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('بەڵێ — نوێی بکەرەوە'),
+          callback_data: CONTROL_CB.renewAttendanceConfirm(userId),
+        },
+      ],
+      [{ text: truncateButtonText(BTN.cancelRevoke), callback_data: CONTROL_CB.cancel }],
     ],
   };
 }

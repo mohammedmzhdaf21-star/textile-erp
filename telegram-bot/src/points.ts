@@ -440,6 +440,51 @@ export function settleMandatoryMisses(options?: {
   };
 }
 
+/**
+ * Undo today's attendance-related point ledger rows for one employee
+ * (e.g. mandatory selfie miss) so a renewed selfie day starts clean.
+ */
+export function reverseAttendancePointsForDay(
+  userId: number,
+  localDate: string
+): { removed: number; balanceDelta: number } {
+  const store = readStore();
+  const removeIds = new Set<string>();
+  let sumDeltas = 0;
+  for (const entry of store.ledger) {
+    if (entry.userId !== userId || entry.localDate !== localDate) continue;
+    const attendanceRelated =
+      entry.reason === 'mandatory_miss' &&
+      (isAttendanceWorkTitle(entry.workTitle || '') ||
+        Boolean(entry.note && entry.note.includes('ئامادەبوون')));
+    if (!attendanceRelated) continue;
+    removeIds.add(entry.id);
+    sumDeltas += entry.delta;
+  }
+  if (removeIds.size === 0) return { removed: 0, balanceDelta: 0 };
+
+  store.ledger = store.ledger.filter((entry) => !removeIds.has(entry.id));
+  const appliedDay = store.applied[localDate];
+  if (appliedDay) {
+    for (const [key, entryId] of Object.entries(appliedDay)) {
+      if (removeIds.has(entryId) || key.includes(`:${userId}:${localDate}`)) {
+        // Only drop man: keys that belong to this user/day (attendance renew).
+        if (key.startsWith('man:') && key.includes(`:${userId}:${localDate}`)) {
+          delete appliedDay[key];
+        } else if (removeIds.has(entryId)) {
+          delete appliedDay[key];
+        }
+      }
+    }
+    if (Object.keys(appliedDay).length === 0) delete store.applied[localDate];
+  }
+  // Undo the ledger deltas on the running balance.
+  const prev = Number(store.balances[String(userId)] || 0);
+  store.balances[String(userId)] = prev - sumDeltas;
+  writeStore(store);
+  return { removed: removeIds.size, balanceDelta: -sumDeltas };
+}
+
 export function formatPointsRuleHint(taskType: WorkTaskType, points: number | null): string {
   if (points == null || points < 1) return 'خاڵ دانەنراوە';
   if (taskType === 'optional') return `ئارەزوومەندانە: +${points} خاڵ کاتێک تەواو بێت`;
