@@ -1,15 +1,36 @@
 /** True when a stored/Telegram name is a useless placeholder we must never publish. */
 export function isGenericPlaceholderName(name: string | null | undefined): boolean {
-  const n = String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^@/, '');
-  return !n || n === 'user' || n === 'employee' || n === 'unknown' || n === 'کارمەند';
+  const raw = String(name || '').trim();
+  if (!raw) return true;
+
+  const n = raw.toLowerCase().replace(/^@/, '');
+  if (
+    n === 'user' ||
+    n === 'employee' ||
+    n === 'unknown' ||
+    n === 'کارمەند' ||
+    n === 'بێ ناو' ||
+    n === 'null' ||
+    n === 'undefined'
+  ) {
+    return true;
+  }
+
+  // Telegram privacy / hidden profiles often send "." or ". ." as first/last.
+  // Also reject punctuation-only names with no real letters/digits.
+  const lettersOrDigits = raw.replace(/[^\p{L}\p{N}]+/gu, '');
+  if (!lettersOrDigits) return true;
+
+  // Synthetic fallbacks we generate ourselves — treat as missing for upgrade paths.
+  if (/^id[\s_-]*\d+$/i.test(n)) return true;
+  if (/^بێ\s*ناو\b/i.test(raw)) return true;
+
+  return false;
 }
 
 /**
- * Prefer registered employee name → Telegram first+last → @username → stable id label.
- * Never returns the generic English placeholder "user".
+ * Prefer registered employee name → Telegram first+last → @username →
+ * clear "بێ ناو" label with id (never blank / "user" / "..").
  */
 export function resolvePersonDisplayName(input: {
   registeredName?: string | null;
@@ -34,7 +55,27 @@ export function resolvePersonDisplayName(input: {
   if (username && !isGenericPlaceholderName(username)) return `@${username}`;
 
   if (input.fallbackId != null && Number.isFinite(Number(input.fallbackId))) {
-    return `ID ${input.fallbackId}`;
+    return `بێ ناو · ${input.fallbackId}`;
   }
-  return 'کارمەند';
+  return 'بێ ناو';
+}
+
+/** Label safe for Telegram buttons / owner notifications (never blank). */
+export function formatMemberListLabel(input: {
+  name?: string | null;
+  username?: string | null;
+  userId: number;
+}): string {
+  const name = resolvePersonDisplayName({
+    registeredName: input.name,
+    username: input.username,
+    fallbackId: input.userId,
+  });
+  const username = String(input.username || '')
+    .trim()
+    .replace(/^@/, '');
+  if (username && !name.includes(`@${username}`)) {
+    return `${name} (@${username})`;
+  }
+  return name;
 }

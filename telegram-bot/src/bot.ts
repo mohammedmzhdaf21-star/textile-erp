@@ -175,12 +175,6 @@ export class StandaloneTelegramBot {
       return { allowed: true };
     }
 
-    const name = resolvePersonDisplayName({
-      firstName: user.first_name,
-      lastName: user.last_name,
-      username: user.username,
-      fallbackId: user.id,
-    });
     if (!canReRequestAccess(user.id)) {
       if (shouldTellUserWaiting(user.id)) {
         await this.api.sendMessage(chatId, pointAccessBlockedMessage(getPointMember(user.id)));
@@ -192,7 +186,14 @@ export class StandaloneTelegramBot {
     const { member, shouldNotifyOwner } = upsertPendingAccessRequest({
       userId: user.id,
       username: user.username || null,
-      name,
+      firstName: user.first_name || null,
+      lastName: user.last_name || null,
+      name: resolvePersonDisplayName({
+        firstName: user.first_name,
+        lastName: user.last_name,
+        username: user.username,
+        fallbackId: user.id,
+      }),
     });
 
     if (shouldNotifyOwner) {
@@ -211,6 +212,8 @@ export class StandaloneTelegramBot {
     userId: number;
     name: string;
     username: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
   }) {
     const ownerId =
       process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
@@ -223,17 +226,31 @@ export class StandaloneTelegramBot {
       );
       return;
     }
+    const label = resolvePersonDisplayName({
+      registeredName: member.name,
+      firstName: member.firstName,
+      lastName: member.lastName,
+      username: member.username,
+      fallbackId: member.userId,
+    });
+    const profileBits = [member.firstName, member.lastName]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .join(' ');
     try {
       await this.controlApi.sendMessage(
         ownerId,
         [
           '🆕 داواکاریی نوێ بۆ بۆتی پۆینت',
-          `ناو: ${member.name}`,
+          `ناو: ${label}`,
+          profileBits && profileBits !== label ? `پرۆفایل: ${profileBits}` : null,
           member.username ? `یوزەرنەیم: @${member.username}` : 'یوزەرنەیم: نییە',
           `ناسنامە: ${member.userId}`,
           '',
           'قبوڵ بکە یان ڕەتی بکەرەوە:',
-        ].join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n'),
         { reply_markup: controlPointJoinRequestInlineKeyboard(member.userId) }
       );
     } catch (error) {

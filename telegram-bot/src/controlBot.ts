@@ -82,8 +82,10 @@ import { loadEnvKey } from './env.js';
 import { getUserActiveWork, releaseUserActiveWorks } from './erakekan.js';
 import {
   acceptPointMember,
+  backfillPointMemberNames,
   getPointMember,
   listPointMembers,
+  pointMemberDisplayLabel,
   rejectPointMember,
   removePointMember,
   reapprovePointMember,
@@ -858,8 +860,14 @@ export class ControlTelegramBot {
           : member.status === 'rejected'
             ? 'ڕەتکراو'
             : 'لابراو';
+    const label = pointMemberDisplayLabel(member);
+    const profileBits = [member.firstName, member.lastName]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .join(' ');
     return [
-      `ئەندام: ${member.name}`,
+      `ئەندام: ${label}`,
+      profileBits && profileBits !== label ? `پرۆفایل: ${profileBits}` : null,
       member.username ? `یوزەرنەیم: @${member.username}` : 'یوزەرنەیم: نییە',
       `ناسنامە: ${member.userId}`,
       `دۆخ: ${statusLabel}`,
@@ -869,10 +877,20 @@ export class ControlTelegramBot {
       active
         ? `ئەرکی چالاک: ${active.work.title} (لق ${active.branch.name})`
         : 'ئەرکی چالاک: نییە',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
   }
 
   private async showPointMembersHome(chatId: number, messageId?: number) {
+    if (this.mainApi) {
+      try {
+        const n = await backfillPointMemberNames(this.mainApi);
+        if (n > 0) console.log(`[control] backfilled ${n} point-member name(s)`);
+      } catch (error) {
+        console.error('[control] point-member name backfill failed', error);
+      }
+    }
     const approved = listPointMembers('approved');
     const pending = listPointMembers('pending');
     const other = [
@@ -882,17 +900,17 @@ export class ControlTelegramBot {
     const rows = [
       ...pending.map((m) => ({
         userId: m.userId,
-        label: `⏳ ${m.name}${m.username ? ` @${m.username}` : ''}`,
+        label: `⏳ ${pointMemberDisplayLabel(m)}`,
       })),
       ...approved.map((m) => ({
         userId: m.userId,
-        label: `✅ ${m.name}${m.username ? ` @${m.username}` : ''}${
+        label: `✅ ${pointMemberDisplayLabel(m)}${
           hasCompletedAttendanceToday(m.userId) ? ' · ئامادە' : ''
         }`,
       })),
       ...other.map((m) => ({
         userId: m.userId,
-        label: `${m.status === 'rejected' ? '❌' : '🚫'} ${m.name}`,
+        label: `${m.status === 'rejected' ? '❌' : '🚫'} ${pointMemberDisplayLabel(m)}`,
       })),
     ];
     const text = [

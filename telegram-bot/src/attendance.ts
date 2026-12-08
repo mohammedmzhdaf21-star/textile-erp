@@ -326,12 +326,16 @@ export function updateEmployeeProfile(
   const key = String(userId);
   const prev = store.employees[key];
   if (!prev) return null;
-  const nextName =
-    patch.name && !isGenericPlaceholderName(patch.name) ? String(patch.name).trim() : prev.name;
+  const username = patch.username !== undefined ? patch.username : prev.username;
+  const nextName = resolvePersonDisplayName({
+    registeredName: patch.name ?? prev.name,
+    username,
+    fallbackId: userId,
+  });
   const employee: AttendanceEmployee = {
     ...prev,
     name: nextName,
-    username: patch.username !== undefined ? patch.username : prev.username,
+    username: username ?? null,
     lastSeenAt: new Date().toISOString(),
   };
   store.employees[key] = employee;

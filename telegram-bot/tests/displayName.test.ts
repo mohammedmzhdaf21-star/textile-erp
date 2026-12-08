@@ -7,6 +7,10 @@ describe('display name resolution', () => {
   it('never returns generic user and prefers registered → first+last → @username', () => {
     assert.equal(isGenericPlaceholderName('user'), true);
     assert.equal(isGenericPlaceholderName('Employee'), true);
+    assert.equal(isGenericPlaceholderName('.'), true);
+    assert.equal(isGenericPlaceholderName('. .'), true);
+    assert.equal(isGenericPlaceholderName('..'), true);
+    assert.equal(isGenericPlaceholderName('ID 900478'), true);
     assert.equal(
       resolvePersonDisplayName({
         registeredName: 'user',
@@ -34,8 +38,21 @@ describe('display name resolution', () => {
       '@sara_tg'
     );
     assert.equal(
+      resolvePersonDisplayName({
+        registeredName: '. .',
+        firstName: '.',
+        lastName: '.',
+        fallbackId: 31986356,
+      }),
+      'بێ ناو · 31986356'
+    );
+    assert.equal(
       resolvePersonDisplayName({ registeredName: 'user', fallbackId: 42 }),
-      'ID 42'
+      'بێ ناو · 42'
+    );
+    assert.equal(
+      resolvePersonDisplayName({ registeredName: 'ID 900478', fallbackId: 900478 }),
+      'بێ ناو · 900478'
     );
     assert.doesNotMatch(
       resolvePersonDisplayName({ registeredName: null, fallbackId: 7 }),

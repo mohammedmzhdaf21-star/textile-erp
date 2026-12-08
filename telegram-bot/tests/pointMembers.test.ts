@@ -57,13 +57,26 @@ describe('point members approval', () => {
       const req = members.upsertPendingAccessRequest({
         userId: 99,
         username: 'newhire',
-        name: 'New Hire',
+        firstName: 'New',
+        lastName: 'Hire',
         now,
       });
       assert.equal(req.created, true);
       assert.equal(req.member.status, 'pending');
+      assert.equal(req.member.firstName, 'New');
+      assert.equal(req.member.lastName, 'Hire');
+      assert.equal(req.member.name, 'New Hire');
       assert.equal(req.shouldNotifyOwner, true);
       assert.equal(members.isApprovedPointMember(99), false);
+
+      const dots = members.upsertPendingAccessRequest({
+        userId: 55,
+        firstName: '.',
+        lastName: '.',
+        now,
+      });
+      assert.equal(dots.member.name, 'بێ ناو · 55');
+      assert.match(members.pointMemberDisplayLabel(dots.member), /بێ ناو/);
 
       const accepted = members.acceptPointMember(99, 1, now);
       assert.equal(accepted?.status, 'approved');

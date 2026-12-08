@@ -1,7 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listEmployees, registerEmployee } from './attendance.js';
+import type { TelegramApi } from './api.js';
+import {
+  listEmployees,
+  registerEmployee,
+  updateEmployeeProfile,
+} from './attendance.js';
+import {
+  formatMemberListLabel,
+  isGenericPlaceholderName,
+  resolvePersonDisplayName,
+} from './displayName.js';
 import { readControlOwner } from './owner.js';
 
 export type PointMemberStatus = 'pending' | 'approved' | 'rejected' | 'removed';
@@ -10,6 +20,9 @@ export type PointMember = {
   userId: number;
   username: string | null;
   name: string;
+  /** Raw Telegram profile parts captured at join / backfill. */
+  firstName: string | null;
+  lastName: string | null;
   status: PointMemberStatus;
   requestedAt: string;
   decidedAt: string | null;
@@ -71,10 +84,22 @@ function readStore(): PointMembersStore {
         ) {
           continue;
         }
+        const username = (raw as PointMember).username ?? null;
+        const firstName = (raw as PointMember).firstName ?? null;
+        const lastName = (raw as PointMember).lastName ?? null;
+        const name = resolvePersonDisplayName({
+          registeredName: (raw as PointMember).name,
+          firstName,
+          lastName,
+          username,
+          fallbackId: userId,
+        });
         members[String(userId)] = {
           userId,
-          username: (raw as PointMember).username ?? null,
-          name: String((raw as PointMember).name || `ID ${userId}`),
+          username,
+          name,
+          firstName,
+          lastName,
           status,
           requestedAt: String((raw as PointMember).requestedAt || new Date().toISOString()),
           decidedAt: (raw as PointMember).decidedAt ?? null,
@@ -123,10 +148,17 @@ export function ensurePointMembersGrandfathered(now: Date = new Date()): {
   for (const employee of listEmployees()) {
     const key = String(employee.userId);
     if (!store.members[key] || store.members[key]!.status !== 'approved') {
+      const name = resolvePersonDisplayName({
+        registeredName: employee.name,
+        username: employee.username,
+        fallbackId: employee.userId,
+      });
       store.members[key] = {
         userId: employee.userId,
         username: employee.username ?? null,
-        name: employee.name,
+        name,
+        firstName: null,
+        lastName: null,
         status: 'approved',
         requestedAt: employee.registeredAt || stamp,
         decidedAt: stamp,
@@ -144,10 +176,17 @@ export function ensurePointMembersGrandfathered(now: Date = new Date()): {
     if (Number.isFinite(oid)) {
       const key = String(oid);
       if (!store.members[key] || store.members[key]!.status !== 'approved') {
+        const name = resolvePersonDisplayName({
+          registeredName: store.members[key]?.name,
+          username: owner.username,
+          fallbackId: oid,
+        });
         store.members[key] = {
           userId: oid,
           username: owner.username,
-          name: store.members[key]?.name || owner.username || `ID ${oid}`,
+          name,
+          firstName: null,
+          lastName: null,
           status: 'approved',
           requestedAt: stamp,
           decidedAt: stamp,
@@ -180,9 +219,127 @@ export function isApprovedPointMember(userId: number): boolean {
 
 export function listPointMembers(status?: PointMemberStatus): PointMember[] {
   ensurePointMembersGrandfathered();
-  const rows = Object.values(readStore().members);
+  const rows = Object.values(readStore().members).map((member) => ({
+    ...member,
+    name: resolvePersonDisplayName({
+      registeredName: member.name,
+      username: member.username,
+      fallbackId: member.userId,
+    }),
+  }));
   const filtered = status ? rows.filter((m) => m.status === status) : rows;
   return filtered.sort((a, b) => a.name.localeCompare(b.name, 'ckb'));
+}
+
+/** Persist a cleaner display name / username for a member (+ attendance employee). */
+export function updatePointMemberIdentity(
+  userId: number,
+  patch: {
+    name?: string | null;
+    username?: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+  }
+): PointMember | null {
+  ensurePointMembersGrandfathered();
+  const store = readStore();
+  const key = String(userId);
+  const prev = store.members[key];
+  if (!prev) return null;
+  const username =
+    patch.username !== undefined ? patch.username : prev.username;
+  const firstName =
+    patch.firstName !== undefined ? patch.firstName : prev.firstName;
+  const lastName = patch.lastName !== undefined ? patch.lastName : prev.lastName;
+  const name = resolvePersonDisplayName({
+    registeredName: patch.name ?? prev.name,
+    firstName,
+    lastName,
+    username,
+    fallbackId: userId,
+  });
+  const member: PointMember = {
+    ...prev,
+    name,
+    username: username ?? null,
+    firstName: firstName ?? null,
+    lastName: lastName ?? null,
+  };
+  store.members[key] = member;
+  writeStore(store);
+  updateEmployeeProfile(userId, { name: member.name, username: member.username });
+  if (member.status === 'approved') {
+    registerEmployee({
+      userId,
+      username: member.username,
+      name: member.name,
+      firstName: member.firstName,
+      lastName: member.lastName,
+    });
+  }
+  return member;
+}
+
+export function pointMemberDisplayLabel(member: PointMember): string {
+  return formatMemberListLabel({
+    name: member.name,
+    username: member.username,
+    userId: member.userId,
+  });
+}
+
+function needsNameBackfill(member: PointMember): boolean {
+  return (
+    isGenericPlaceholderName(member.name) ||
+    !member.firstName ||
+    isGenericPlaceholderName(member.firstName) ||
+    (member.lastName != null && isGenericPlaceholderName(member.lastName) && !member.username)
+  );
+}
+
+/**
+ * Refresh weak/placeholder names via Telegram getChat (Point bot).
+ * Returns how many member rows changed.
+ */
+export async function backfillPointMemberNames(api: TelegramApi): Promise<number> {
+  ensurePointMembersGrandfathered();
+  let updated = 0;
+  for (const member of Object.values(readStore().members)) {
+    if (!needsNameBackfill(member)) continue;
+    const before = `${member.name}|${member.username || ''}|${member.firstName || ''}`;
+    try {
+      const chat = await api.getChat(member.userId);
+      const next = updatePointMemberIdentity(member.userId, {
+        firstName: chat.first_name || null,
+        lastName: chat.last_name || null,
+        username: chat.username || member.username,
+      });
+      const after = next
+        ? `${next.name}|${next.username || ''}|${next.firstName || ''}`
+        : before;
+      if (after !== before) updated += 1;
+    } catch (error) {
+      const next = updatePointMemberIdentity(member.userId, {
+        name: member.name,
+        username: member.username,
+        firstName: member.firstName,
+        lastName: member.lastName,
+      });
+      if (next && next.name !== member.name) updated += 1;
+      console.error('[point-members] getChat backfill failed', member.userId, error);
+    }
+  }
+  return updated;
+}
+
+/** Hard-delete a member row (e.g. fake test IDs). Does not DM. */
+export function deletePointMemberRecord(userId: number): boolean {
+  const store = readStore();
+  const key = String(userId);
+  if (!store.members[key]) return false;
+  delete store.members[key];
+  writeStore(store);
+  return true;
 }
 
 export function canReRequestAccess(userId: number, now: Date = new Date()): boolean {
@@ -200,7 +357,9 @@ export function canReRequestAccess(userId: number, now: Date = new Date()): bool
 export function upsertPendingAccessRequest(input: {
   userId: number;
   username?: string | null;
-  name: string;
+  name?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
   now?: Date;
 }): { member: PointMember; created: boolean; shouldNotifyOwner: boolean } {
   ensurePointMembersGrandfathered();
@@ -208,8 +367,25 @@ export function upsertPendingAccessRequest(input: {
   const store = readStore();
   const key = String(input.userId);
   const prev = store.members[key];
+  const username = input.username ?? prev?.username ?? null;
+  const firstName = input.firstName ?? prev?.firstName ?? null;
+  const lastName = input.lastName ?? prev?.lastName ?? null;
+  const name = resolvePersonDisplayName({
+    registeredName: input.name ?? prev?.name,
+    firstName,
+    lastName,
+    username,
+    fallbackId: input.userId,
+  });
   if (prev?.status === 'approved') {
-    return { member: prev, created: false, shouldNotifyOwner: false };
+    // Keep approved identity fresh when they message again.
+    const refreshed = updatePointMemberIdentity(input.userId, {
+      name,
+      username,
+      firstName,
+      lastName,
+    });
+    return { member: refreshed || prev, created: false, shouldNotifyOwner: false };
   }
   if (prev?.status === 'pending') {
     const shouldNotifyOwner =
@@ -217,8 +393,10 @@ export function upsertPendingAccessRequest(input: {
       Date.parse(prev.lastOwnerNotifyAt) + OWNER_NOTIFY_THROTTLE_MS <= now.getTime();
     const next: PointMember = {
       ...prev,
-      username: input.username ?? prev.username,
-      name: input.name || prev.name,
+      username,
+      firstName,
+      lastName,
+      name,
     };
     store.members[key] = next;
     writeStore(store);
@@ -229,8 +407,10 @@ export function upsertPendingAccessRequest(input: {
   }
   const member: PointMember = {
     userId: input.userId,
-    username: input.username ?? null,
-    name: input.name,
+    username,
+    name,
+    firstName,
+    lastName,
     status: 'pending',
     requestedAt: nowIso(now),
     decidedAt: null,
