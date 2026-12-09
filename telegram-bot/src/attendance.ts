@@ -99,6 +99,10 @@ export function setAttendanceStorePathForTests(next: string | null) {
   storePathOverride = next;
 }
 
+export function getAttendanceStorePath() {
+  return resolveStorePath();
+}
+
 function resolveStorePath() {
   return storePathOverride || defaultStorePath;
 }

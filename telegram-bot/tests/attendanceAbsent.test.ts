@@ -182,13 +182,13 @@ describe('23:30 attendance absent + day close', () => {
       assert.match(result.completion.adjustedNote || '', /غایب/);
 
       const week = report.weekRangeContaining('2026-12-09', 'Asia/Baghdad');
-      // Seed another absent-only employee for chart split
+      // Seed another absent-only employee for chart split (must be on/after tracking start)
       att.registerEmployee({ userId: 51, name: 'Still Absent' });
       members.ensurePointMembersGrandfathered(new Date('2026-12-09T05:00:00.000Z'));
       att.upsertAttendanceCompletion(
         absent.buildAbsentCompletion({
           userId: 51,
-          localDate: '2026-12-08',
+          localDate: '2026-12-09',
           timeZone: 'Asia/Baghdad',
         })
       );
@@ -248,6 +248,68 @@ describe('23:30 attendance absent + day close', () => {
       assert.equal(ayoub!.lateDays, 0);
       assert.match(report.formatWeeklyLatenessText(built), /Ayoub Mahmood/);
       assert.match(report.formatLatenessCaption(built), /غایب 1/);
+    });
+  });
+
+  it('never settles or charts absences before ABSENT_TRACKING_START', async () => {
+    await withStores(async ({ att, members, absent, report }) => {
+      att.registerEmployee({ userId: 70, name: 'Too Early' });
+      members.ensurePointMembersGrandfathered(new Date('2026-12-08T05:00:00.000Z'));
+
+      const before = absent.settleDailyAbsences({
+        forceDate: '2026-12-08',
+        force: true,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(before.ran, false);
+      assert.equal(before.marked.length, 0);
+      assert.equal(att.getCompletionForDate(70, '2026-12-08'), null);
+
+      // Even if a stale absent row exists, chart must ignore it.
+      att.upsertAttendanceCompletion(
+        absent.buildAbsentCompletion({
+          userId: 70,
+          localDate: '2026-12-08',
+          timeZone: 'Asia/Baghdad',
+        })
+      );
+      att.upsertAttendanceCompletion(
+        absent.buildAbsentCompletion({
+          userId: 70,
+          localDate: '2026-12-09',
+          timeZone: 'Asia/Baghdad',
+        })
+      );
+
+      const catchUp = absent.settleRecentAbsenceDays({
+        now: new Date('2026-12-09T21:40:00.000Z'),
+        timeZone: 'Asia/Baghdad',
+        lookbackDays: 7,
+      });
+      assert.ok(catchUp.every((r) => r.localDate >= absent.ABSENT_TRACKING_START));
+      assert.equal(
+        catchUp.some((r) => r.localDate === '2026-12-08'),
+        false
+      );
+
+      const week = report.weekRangeContaining('2026-12-09', 'Asia/Baghdad');
+      const built = report.buildWeeklyLatenessReport({
+        week,
+        timeZone: 'Asia/Baghdad',
+        excludeUserIds: [1],
+      });
+      const row = built.rows.find((r) => r.userId === 70)!;
+      assert.equal(row.absentDays, 1);
+
+      const dry = absent.purgeAbsentRecordsBefore({ dryRun: true });
+      assert.equal(dry.removed.length, 1);
+      assert.equal(dry.removed[0]!.localDate, '2026-12-08');
+      assert.ok(att.getCompletionForDate(70, '2026-12-08')?.absent);
+
+      const purged = absent.purgeAbsentRecordsBefore({ dryRun: false });
+      assert.equal(purged.removed.length, 1);
+      assert.equal(att.getCompletionForDate(70, '2026-12-08'), null);
+      assert.equal(att.getCompletionForDate(70, '2026-12-09')!.absent, true);
     });
   });
 });

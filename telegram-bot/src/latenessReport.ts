@@ -6,6 +6,7 @@ import {
   readAttendanceStore,
   type AttendanceCompletion,
 } from './attendance.js';
+import { isAbsentTrackingDate } from './attendanceAbsent.js';
 import { readControlOwner } from './owner.js';
 import { listPointMembers } from './pointMembers.js';
 
@@ -155,6 +156,8 @@ export function buildWeeklyLatenessReport(opts?: {
       if (!completion || !Number.isFinite(completion.userId)) continue;
       const bucket = byUser.get(completion.userId) || { lateMinutes: [], absentDays: 0 };
       if (completion.absent) {
+        // Absences before feature start must never appear in charts/summaries.
+        if (!isAbsentTrackingDate(localDate)) continue;
         bucket.absentDays += 1;
       } else {
         bucket.lateMinutes.push(minutesLateForCompletion(completion, timeZone));

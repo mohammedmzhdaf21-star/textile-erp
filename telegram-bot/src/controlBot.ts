@@ -83,6 +83,8 @@ import {
   shiftWeek,
   weekRangeContaining,
 } from './latenessReport.js';
+import { formatAbsentReportsList, listAbsentReports } from './absentReports.js';
+import { ABSENT_TRACKING_START } from './attendanceAbsent.js';
 import {
   canUseTasks,
   ensureTasksFeature,
@@ -159,8 +161,9 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     `10) ${BTN.afternoonShift} — خشتەی دەوامی ٤:٠٠ بۆ کارمەند (بیرخستنەوە ٣:٥٥)`,
     `11) ${BTN.latenessChart} — خشتەی دواکەوتنی هەفتەیی (وێنە + خشتە)`,
-    `12) ${BTN.adjustAttendance} — ڕێکخستنی کاتی ئامادەبوون (سێڵفی لەبیرچوو)`,
-    `13) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
+    `12) ${BTN.absenteesHistory} — مێژووی غایبانی ڕۆژانە (لە ${ABSENT_TRACKING_START}ەوە)`,
+    `13) ${BTN.adjustAttendance} — ڕێکخستنی کاتی ئامادەبوون (سێڵفی لەبیرچوو)`,
+    `14) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -366,6 +369,17 @@ export class ControlTelegramBot {
     ) {
       clearControlSession(userId);
       await this.showLatenessChart(chatId);
+      return;
+    }
+
+    if (
+      text === BTN.absenteesHistory ||
+      text === '/absentees' ||
+      text === '/absent_history' ||
+      text === '/غایبان'
+    ) {
+      clearControlSession(userId);
+      await this.showAbsenteesHistory(chatId);
       return;
     }
 
@@ -1012,6 +1026,13 @@ export class ControlTelegramBot {
     ].join('\n');
   }
 
+  private async showAbsenteesHistory(chatId: number) {
+    const reports = listAbsentReports({ sinceDate: ABSENT_TRACKING_START, limit: 21 });
+    await this.api.sendMessage(chatId, formatAbsentReportsList(reports), {
+      reply_markup: controlHomeKeyboard(),
+    });
+  }
+
   private async showLatenessChart(chatId: number, weekStart?: string) {
     const current = currentWeekRange();
     const week = weekStart ? weekRangeContaining(weekStart) : current;
@@ -1029,7 +1050,10 @@ export class ControlTelegramBot {
           filename: `lateness-${week.startDate}.png`,
           reply_markup: markup,
         });
-        await this.api.sendMessage(chatId, chart.text, {
+        const historyNote = formatAbsentReportsList(
+          listAbsentReports({ sinceDate: ABSENT_TRACKING_START, limit: 7 })
+        );
+        await this.api.sendMessage(chatId, [chart.text, '', historyNote].join('\n'), {
           reply_markup: controlHomeKeyboard(),
         });
         return;
@@ -1040,6 +1064,9 @@ export class ControlTelegramBot {
       console.warn('[control] lateness chart image unavailable:', chart.imageError);
     }
 
+    const historyNote = formatAbsentReportsList(
+      listAbsentReports({ sinceDate: ABSENT_TRACKING_START, limit: 7 })
+    );
     await this.api.sendMessage(
       chatId,
       [
@@ -1048,6 +1075,7 @@ export class ControlTelegramBot {
         chart.imageError
           ? `(وێنە بەردەست نەبوو — خشتەی دەقی نیشان درا: ${chart.imageError})`
           : '',
+        historyNote,
       ]
         .filter(Boolean)
         .join('\n'),

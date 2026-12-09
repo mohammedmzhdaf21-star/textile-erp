@@ -19,11 +19,12 @@ import {
   settleRecentAbsenceDays,
   wasAbsentOwnerNotified,
 } from './attendanceAbsent.js';
+import { saveAbsentReport } from './absentReports.js';
 import { flushPendingAttendancePosts } from './attendanceNotify.js';
 import { TelegramApi } from './api.js';
 import { buildCameraUrl } from './cameraServer.js';
 import { loadEnvKey } from './env.js';
-import { readControlOwner } from './owner.js';
+import { notifyOwnerViaInfoBot } from './ownerNotify.js';
 import { isApprovedPointMember } from './pointMembers.js';
 import { pointCameraWebAppInline, pointHomeKeyboard } from './keyboards.js';
 
@@ -216,25 +217,23 @@ export function startAttendanceScheduler(options: AttendanceSchedulerOptions): N
           `[attendance] absent settle localDate=${abs.localDate} marked=${abs.marked.length} present=${abs.skippedPresent} alreadyAbsent=${abs.skippedAlreadyAbsent}`
         );
         if (wasAbsentOwnerNotified(abs.localDate)) continue;
-        const owner =
-          process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
-          readControlOwner()?.telegramUserId ||
-          null;
-        if (owner) {
-          try {
-            await options.api.sendMessage(
-              owner,
-              formatAbsenteesOwnerMessage(
-                abs.localDate,
-                abs.marked.map((m) => ({ userId: m.userId, name: m.name }))
-              )
-            );
-            markAbsentOwnerNotified(abs.localDate);
-          } catch (notifyError) {
-            console.error('[attendance] absent owner notify failed', notifyError);
-          }
-        } else {
+        const absentees = abs.marked.map((m) => ({ userId: m.userId, name: m.name }));
+        const text = formatAbsenteesOwnerMessage(abs.localDate, absentees);
+        // Owner notices go through Info (control) bot only — never Point.
+        const notify = await notifyOwnerViaInfoBot(text);
+        saveAbsentReport({
+          localDate: abs.localDate,
+          absentees,
+          notified: notify.sent,
+        });
+        if (notify.sent) {
           markAbsentOwnerNotified(abs.localDate);
+        } else if (notify.reason === 'no_owner' || notify.reason === 'no_control_token') {
+          // Nothing to retry against — avoid hammering every tick.
+          markAbsentOwnerNotified(abs.localDate);
+          console.error('[attendance] absent owner notify skipped', notify.reason);
+        } else {
+          console.error('[attendance] absent owner notify failed', notify.reason);
         }
       }
     } catch (error) {

@@ -21,18 +21,10 @@ import { withGroupChatMigration } from './chatMigration.js';
 import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
 import { listBranches } from './erakekan.js';
 import { pointAttendanceWorkBranchInlineKeyboard } from './keyboards.js';
-import { readControlOwner } from './owner.js';
+import { notifyOwnerViaInfoBot } from './ownerNotify.js';
 
 const MAX_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 15_000;
-
-function ownerChatId(): string | null {
-  return (
-    process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
-    readControlOwner()?.telegramUserId ||
-    null
-  );
-}
 
 function backoffMs(attempts: number): number {
   const exp = Math.min(6, Math.max(0, attempts - 1));
@@ -40,31 +32,29 @@ function backoffMs(attempts: number): number {
 }
 
 async function notifyOwnerDeliveryFailure(
-  api: TelegramApi,
+  _api: TelegramApi,
   post: AttendancePendingPost,
   error: unknown
 ): Promise<void> {
-  const owner = ownerChatId();
-  if (!owner || post.ownerNotifiedAt) return;
+  if (post.ownerNotifiedAt) return;
   const detail = error instanceof Error ? error.message : String(error || 'unknown');
   const who = post.completion.name || `ID ${post.completion.userId}`;
-  try {
-    await api.sendMessage(
-      owner,
-      [
-        '⚠️ سێڵفی ئامادەبوون نەگەیشتە گرووپی «هاتن بۆ دەوام».',
-        `کارمەند: ${who}`,
-        `هەوڵ: ${post.attempts || 1}/${MAX_ATTEMPTS}`,
-        `هەڵە: ${detail}`,
-        'دووبارە هەوڵدەدرێتەوە خۆکارانە. ئەگەر گرووپ گۆڕدرا بێت /attendance_link بکەرەوە.',
-      ].join('\n')
-    );
+  const notify = await notifyOwnerViaInfoBot(
+    [
+      '⚠️ سێڵفی ئامادەبوون نەگەیشتە گرووپی «هاتن بۆ دەوام».',
+      `کارمەند: ${who}`,
+      `هەوڵ: ${post.attempts || 1}/${MAX_ATTEMPTS}`,
+      `هەڵە: ${detail}`,
+      'دووبارە هەوڵدەدرێتەوە خۆکارانە. ئەگەر گرووپ گۆڕدرا بێت /attendance_link بکەرەوە.',
+    ].join('\n')
+  );
+  if (notify.sent) {
     writeAttendancePendingPost({
       ...post,
       ownerNotifiedAt: new Date().toISOString(),
     });
-  } catch (notifyError) {
-    console.error('[attendance] owner failure DM failed', notifyError);
+  } else {
+    console.error('[attendance] owner failure DM failed', notify.reason);
   }
 }
 

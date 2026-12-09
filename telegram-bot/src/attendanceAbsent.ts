@@ -20,6 +20,16 @@ import { isApprovedPointMember, listPointMembers } from './pointMembers.js';
 import { reverseAttendancePointsForDay } from './points.js';
 import { getShiftSchedule, isAfternoonShiftDay } from './shiftSchedule.js';
 
+/**
+ * First Asia/Baghdad local date where absent tracking is valid.
+ * Catch-up must never invent absences before this feature shipped.
+ */
+export const ABSENT_TRACKING_START = '2026-12-09';
+
+export function isAbsentTrackingDate(localDate: string): boolean {
+  return Boolean(localDate) && localDate >= ABSENT_TRACKING_START;
+}
+
 /** UTC instant for noon on a local calendar day (stable weekday in attendance TZ). */
 function localDateNoonUtc(localDate: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(localDate.trim());
@@ -202,6 +212,10 @@ export function settleDailyAbsences(options?: {
     ...extra,
   });
 
+  if (!isAbsentTrackingDate(localDate)) {
+    return empty({ tooEarly: false, alreadySettled: false });
+  }
+
   if (!options?.force && localDate === today && !isPastAttendanceDayClose(now, timeZone)) {
     return empty({ tooEarly: true });
   }
@@ -275,9 +289,10 @@ export function settleRecentAbsenceDays(options?: {
 
   for (let offset = lookback; offset >= 0; offset -= 1) {
     const localDate = addLocalDays(today, -offset);
+    if (!isAbsentTrackingDate(localDate)) continue;
     const isToday = localDate === today;
     if (isToday && !isPastAttendanceDayClose(now, timeZone)) continue;
-    // Past days are always eligible; today only after 23:30.
+    // Past days (on/after tracking start) are eligible; today only after 23:30.
     const result = settleDailyAbsences({
       now,
       timeZone,
@@ -288,6 +303,77 @@ export function settleRecentAbsenceDays(options?: {
     results.push(result);
   }
   return results;
+}
+
+export type PurgedAbsentRecord = {
+  localDate: string;
+  userId: number;
+  name: string;
+};
+
+/**
+ * Remove absent placeholder completions before ABSENT_TRACKING_START (or `beforeDate`).
+ * Also drops matching dates from absentSettledDates / absentOwnerNotifiedDates.
+ * Present (non-absent) completions are never touched.
+ */
+export function purgeAbsentRecordsBefore(options?: {
+  /** Exclusive upper bound — defaults to ABSENT_TRACKING_START. */
+  beforeDate?: string;
+  dryRun?: boolean;
+}): {
+  beforeDate: string;
+  dryRun: boolean;
+  removed: PurgedAbsentRecord[];
+  settledDatesRemoved: string[];
+  ownerNotifiedDatesRemoved: string[];
+} {
+  const beforeDate = options?.beforeDate || ABSENT_TRACKING_START;
+  const dryRun = Boolean(options?.dryRun);
+  const store = readAttendanceStore();
+  const removed: PurgedAbsentRecord[] = [];
+
+  for (const localDate of Object.keys(store.completions || {})) {
+    if (localDate >= beforeDate) continue;
+    const day = store.completions[localDate];
+    if (!day) continue;
+    for (const [key, completion] of Object.entries(day)) {
+      if (!completion?.absent) continue;
+      removed.push({
+        localDate,
+        userId: completion.userId,
+        name: completion.name || key,
+      });
+      if (!dryRun) {
+        delete day[key];
+      }
+    }
+    if (!dryRun && day && Object.keys(day).length === 0) {
+      delete store.completions[localDate];
+    }
+  }
+
+  const settledDatesRemoved = (store.absentSettledDates || []).filter((d) => d < beforeDate);
+  const ownerNotifiedDatesRemoved = (store.absentOwnerNotifiedDates || []).filter(
+    (d) => d < beforeDate
+  );
+  if (!dryRun) {
+    store.absentSettledDates = (store.absentSettledDates || []).filter((d) => d >= beforeDate);
+    store.absentOwnerNotifiedDates = (store.absentOwnerNotifiedDates || []).filter(
+      (d) => d >= beforeDate
+    );
+    writeAttendanceStore(store);
+  }
+
+  removed.sort((a, b) =>
+    a.localDate === b.localDate ? a.userId - b.userId : a.localDate.localeCompare(b.localDate)
+  );
+  return {
+    beforeDate,
+    dryRun,
+    removed,
+    settledDatesRemoved,
+    ownerNotifiedDatesRemoved,
+  };
 }
 
 export function markAbsentOwnerNotified(localDate: string): void {

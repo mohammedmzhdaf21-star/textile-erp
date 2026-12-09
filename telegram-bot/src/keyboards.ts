@@ -47,6 +47,8 @@ export const BTN = {
   afternoonShift: 'دەوامی ٤:٠٠',
   /** Info-bot: weekly lateness chart. */
   latenessChart: 'خشتەی دواکەوتن',
+  /** Info-bot: saved daily absentee reports (from 23:30 close). */
+  absenteesHistory: 'مێژووی غایبان',
   /** Info-bot: owner corrects an employee check-in time. */
   adjustAttendance: 'ڕێکخستنی کاتی ئامادەبوون',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
@@ -69,8 +71,8 @@ export function controlHomeKeyboard() {
       [BTN.branches, BTN.erakekan],
       [BTN.points, BTN.pointMembers],
       [BTN.afternoonShift, BTN.latenessChart],
-      [BTN.adjustAttendance, BTN.features],
-      [BTN.help],
+      [BTN.absenteesHistory, BTN.adjustAttendance],
+      [BTN.features, BTN.help],
     ],
     resize_keyboard: true,
   };
