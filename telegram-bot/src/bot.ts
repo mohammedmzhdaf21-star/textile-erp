@@ -302,7 +302,7 @@ export class StandaloneTelegramBot {
 
   private async openAttendanceSelfie(chatId: number, userId: number, note?: string) {
     const { localDate } = getZonedParts();
-    const title = todayAttendanceTitle();
+    const title = todayAttendanceTitle(undefined, undefined, userId);
     if (hasCompletedAttendanceToday(userId)) {
       const done = getTodayCompletion(userId);
       await this.api.sendMessage(

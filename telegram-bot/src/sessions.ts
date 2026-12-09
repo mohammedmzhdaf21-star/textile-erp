@@ -19,6 +19,12 @@ export type ControlSession =
       kind: 'await_point_member_name';
       userId: number;
       purpose: 'approve' | 'rename';
+    }
+  | {
+      kind: 'shift_schedule_weekdays';
+      userId: number;
+      daysPerWeek: number;
+      selected: number[];
     };
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

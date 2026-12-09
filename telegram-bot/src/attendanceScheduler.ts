@@ -4,8 +4,9 @@ import {
   getAttendanceTimezone,
   getZonedParts,
   hasCompletedAttendanceToday,
+  isAnyReminderMinute,
   isReminderDue,
-  isReminderMinute,
+  isReminderDueForEmployee,
   listEmployees,
   markReminderSent,
   resolveAttendanceChatId,
@@ -35,6 +36,7 @@ export type ReminderSendResult = {
     | 'already_sent'
     | 'already_completed'
     | 'not_approved'
+    | 'not_due'
     | 'send_failed'
     | 'chat_unavailable';
   error?: string;
@@ -76,6 +78,9 @@ export async function sendAttendanceReminderToUser(
   if (requireApproved && !isApprovedPointMember(userId)) {
     return { sent: false, reason: 'not_approved' };
   }
+  if (!opts?.force && !isReminderDueForEmployee(userId, now)) {
+    return { sent: false, reason: 'not_due' };
+  }
   if (!opts?.force && wasReminderSentToday(userId, now)) {
     return { sent: false, reason: 'already_sent' };
   }
@@ -84,7 +89,7 @@ export async function sendAttendanceReminderToUser(
     return { sent: false, reason: 'already_completed' };
   }
 
-  const title = todayAttendanceTitle(now);
+  const title = todayAttendanceTitle(now, undefined, userId);
   const { localDate } = getZonedParts(now);
   const publicUrl = options.resolvePublicCameraUrl();
   const text = reminderText(title);
@@ -190,7 +195,7 @@ export function startAttendanceScheduler(options: AttendanceSchedulerOptions): N
       const now = options.now?.() || new Date();
       if (isReminderDue(now)) {
         const result = await runAttendanceReminderPass(options, { now });
-        if (result.attempted > 0 && (isReminderMinute(now) || result.sent > 0)) {
+        if (result.attempted > 0 && (isAnyReminderMinute(now) || result.sent > 0)) {
           console.log(
             `[attendance] reminder pass attempted=${result.attempted} sent=${result.sent} tz=${getAttendanceTimezone()}`
           );

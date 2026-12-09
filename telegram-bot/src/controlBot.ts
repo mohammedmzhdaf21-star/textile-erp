@@ -47,11 +47,25 @@ import {
   controlSendReminderConfirmInlineKeyboard,
   controlSendReminderPickerInlineKeyboard,
   controlSetTaskTypeInlineKeyboard,
+  controlShiftClearConfirmInlineKeyboard,
+  controlShiftDaysCountInlineKeyboard,
+  controlShiftEmployeeActionsInlineKeyboard,
+  controlShiftEmployeesInlineKeyboard,
+  controlShiftWeekdaysInlineKeyboard,
   controlTaskTypeKeyboard,
   controlTasksFeatureInlineKeyboard,
   parseControlCallback,
   pointHomeKeyboard,
 } from './keyboards.js';
+import {
+  WEEKDAY_LABELS_KU,
+  clearShiftSchedule,
+  formatShiftScheduleSummary,
+  formatWeekdaysKu,
+  getShiftSchedule,
+  setShiftSchedule,
+  type WeekdayIndex,
+} from './shiftSchedule.js';
 import {
   canUseTasks,
   ensureTasksFeature,
@@ -125,7 +139,8 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `7) ${BTN.sendAttendanceReminder} — ناردنی بیرخستنەوەی ئامادەبوون (تاقیکردنەوە / هەموو)`,
     `8) ${BTN.pointMembers} — قبوڵکردن / لابردنی ئەندامانی بۆتی پۆینت`,
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
-    `10) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
+    `10) ${BTN.afternoonShift} — خشتەی دەوامی ٤:٠٠ بۆ کارمەند (بیرخستنەوە ٣:٥٥)`,
+    `11) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -309,6 +324,17 @@ export class ControlTelegramBot {
     if (text === BTN.pointMembers || text === '/point_members' || text === '/members') {
       clearControlSession(userId);
       await this.showPointMembersHome(chatId);
+      return;
+    }
+
+    if (
+      text === BTN.afternoonShift ||
+      text === '/afternoon_shift' ||
+      text === '/shift' ||
+      text === '/دەوامی٤'
+    ) {
+      clearControlSession(userId);
+      await this.showShiftScheduleHome(chatId);
       return;
     }
 
@@ -841,6 +867,86 @@ export class ControlTelegramBot {
       botToken,
       resolvePublicCameraUrl: () => resolveCameraPublicUrlForAttendance(),
     };
+  }
+
+  private async showShiftScheduleHome(chatId: number, messageId?: number) {
+    const approved = listPointMembers('approved');
+    const rows = approved.map((member) => {
+      const schedule = getShiftSchedule(member.userId);
+      return {
+        userId: member.userId,
+        name: pointMemberDisplayLabel(member),
+        hasSchedule: Boolean(schedule),
+        daysLabel: schedule
+          ? `${schedule.daysPerWeek}ڕ · ${formatWeekdaysKu(schedule.weekdays)}`
+          : undefined,
+      };
+    });
+    const text = [
+      'دەوامی ٤:٠٠ ی دوای نیوەڕۆ',
+      'کارمەندێک هەڵبژێرە بۆ دانان / بینین / گۆڕین / سڕینەوەی خشتە.',
+      '',
+      'لەو ڕۆژانەی هەڵدەبژێردرێن: بیرخستنەوە ٣:٥٥، دەوام ٤:٠٠ (کاتی بەغدا).',
+      'لەو ڕۆژانە بیرخستنەوەی بەیانی (٨:٥٥ / هەینی ٩:٢٥) نانێردرێت.',
+      'ڕۆژەکانی تر وەک خۆیان دەمێننەوە.',
+      '',
+      approved.length === 0
+        ? 'هیچ ئەندامێکی قبوڵکراو لە بۆتی پۆینت نییە.'
+        : `ژمارەی ئەندامان: ${approved.length}`,
+    ].join('\n');
+    if (messageId != null) {
+      await this.api.editMessageText(chatId, messageId, text, {
+        reply_markup: controlShiftEmployeesInlineKeyboard(rows),
+      });
+      return;
+    }
+    await this.api.sendMessage(chatId, text, {
+      reply_markup: controlShiftEmployeesInlineKeyboard(rows),
+    });
+  }
+
+  private async showShiftEmployeeCard(chatId: number, targetUserId: number, messageId?: number) {
+    const member = getPointMember(targetUserId);
+    if (!member || member.status !== 'approved') {
+      const msg = 'ئەندام نەدۆزرایەوە یان قبوڵ نەکراوە.';
+      if (messageId != null) await this.api.editMessageText(chatId, messageId, msg);
+      else await this.api.sendMessage(chatId, msg, { reply_markup: controlHomeKeyboard() });
+      return;
+    }
+    const schedule = getShiftSchedule(targetUserId);
+    const name = pointMemberDisplayLabel(member);
+    const lines = [
+      `کارمەند: ${name}`,
+      `ناسنامە: ${targetUserId}`,
+      '',
+      schedule
+        ? ['خشتەی ئێستا:', formatShiftScheduleSummary(schedule)].join('\n')
+        : 'خشتە دانەنراوە — هێشتا دەوامی بەیانیی ئاسایی.',
+    ];
+    const text = lines.join('\n');
+    const markup = controlShiftEmployeeActionsInlineKeyboard(targetUserId, Boolean(schedule));
+    if (messageId != null) {
+      await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
+      return;
+    }
+    await this.api.sendMessage(chatId, text, { reply_markup: markup });
+  }
+
+  private shiftWeekdayPickerText(opts: {
+    name: string;
+    daysPerWeek: number;
+    selected: number[];
+  }): string {
+    return [
+      'هەڵبژاردنی ڕۆژەکانی دەوامی ٤:٠٠',
+      `کارمەند: ${opts.name}`,
+      `پێویستە ${opts.daysPerWeek} ڕۆژ هەڵبژێریت (ئێستا ${opts.selected.length}).`,
+      opts.selected.length
+        ? `هەڵبژێردراو: ${formatWeekdaysKu(opts.selected)}`
+        : 'هەڵبژێردراو: هیچ',
+      '',
+      'ڕۆژەکان دابگرە بۆ هەڵبژاردن/لابردن، پاشان پاشەکەوت بکە.',
+    ].join('\n');
   }
 
   private async startSendReminderFlow(chatId: number, ownerUserId: number) {
@@ -1904,6 +2010,205 @@ export class ControlTelegramBot {
       await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
         reply_markup: controlPointsKeyboard(),
       });
+      return;
+    }
+
+    if (parsed.kind === 'shift_home') {
+      await answer();
+      clearControlSession(user.id);
+      await this.showShiftScheduleHome(chatId, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'shift_pick') {
+      await answer();
+      clearControlSession(user.id);
+      await this.showShiftEmployeeCard(chatId, parsed.userId, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'shift_configure') {
+      await answer();
+      clearControlSession(user.id);
+      const member = getPointMember(parsed.userId);
+      if (!member || member.status !== 'approved') {
+        await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە یان قبوڵ نەکراوە.');
+        return;
+      }
+      const existing = getShiftSchedule(parsed.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'چەند ڕۆژ لە هەفتە دەبێت لە ٤:٠٠ بێت؟',
+          `کارمەند: ${pointMemberDisplayLabel(member)}`,
+          existing
+            ? `ئێستا: ${existing.daysPerWeek} ڕۆژ — ${formatWeekdaysKu(existing.weekdays)}`
+            : 'ئێستا: خشتە نییە',
+          '',
+          'ژمارەی ڕۆژەکان هەڵبژێرە (١–٧):',
+        ].join('\n'),
+        { reply_markup: controlShiftDaysCountInlineKeyboard(parsed.userId) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'shift_days') {
+      await answer();
+      const member = getPointMember(parsed.userId);
+      if (!member || member.status !== 'approved') {
+        await this.api.editMessageText(chatId, messageId, 'ئەندام نەدۆزرایەوە یان قبوڵ نەکراوە.');
+        return;
+      }
+      if (!Number.isInteger(parsed.days) || parsed.days < 1 || parsed.days > 7) {
+        await answer('ژمارە نادروستە');
+        return;
+      }
+      const existing = getShiftSchedule(parsed.userId);
+      const selected =
+        existing && existing.daysPerWeek === parsed.days
+          ? [...existing.weekdays]
+          : existing
+            ? existing.weekdays.slice(0, parsed.days)
+            : [];
+      setControlSession(user.id, {
+        kind: 'shift_schedule_weekdays',
+        userId: parsed.userId,
+        daysPerWeek: parsed.days,
+        selected,
+      });
+      const name = pointMemberDisplayLabel(member);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        this.shiftWeekdayPickerText({ name, daysPerWeek: parsed.days, selected }),
+        {
+          reply_markup: controlShiftWeekdaysInlineKeyboard({
+            userId: parsed.userId,
+            selected,
+            daysPerWeek: parsed.days,
+            weekdayLabels: WEEKDAY_LABELS_KU,
+          }),
+        }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'shift_toggle_day') {
+      const session = getControlSession(user.id);
+      if (session.kind !== 'shift_schedule_weekdays') {
+        await answer('سەرەتا خشتە دەستپێبکە');
+        return;
+      }
+      const weekday = parsed.weekday as WeekdayIndex;
+      let selected = [...session.selected];
+      if (selected.includes(weekday)) {
+        selected = selected.filter((day) => day !== weekday);
+      } else if (selected.length >= session.daysPerWeek) {
+        await answer(`تەنها ${session.daysPerWeek} ڕۆژ`);
+        return;
+      } else {
+        selected.push(weekday);
+        selected.sort((a, b) => a - b);
+      }
+      setControlSession(user.id, {
+        ...session,
+        selected,
+      });
+      const member = getPointMember(session.userId);
+      const name = member ? pointMemberDisplayLabel(member) : String(session.userId);
+      await answer(selected.includes(weekday) ? 'هەڵبژێردرا' : 'لابرا');
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        this.shiftWeekdayPickerText({
+          name,
+          daysPerWeek: session.daysPerWeek,
+          selected,
+        }),
+        {
+          reply_markup: controlShiftWeekdaysInlineKeyboard({
+            userId: session.userId,
+            selected,
+            daysPerWeek: session.daysPerWeek,
+            weekdayLabels: WEEKDAY_LABELS_KU,
+          }),
+        }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'shift_confirm') {
+      const session = getControlSession(user.id);
+      if (session.kind !== 'shift_schedule_weekdays') {
+        await answer('سەرەتا خشتە دەستپێبکە');
+        return;
+      }
+      try {
+        const entry = setShiftSchedule({
+          userId: session.userId,
+          daysPerWeek: session.daysPerWeek,
+          weekdays: session.selected,
+        });
+        clearControlSession(user.id);
+        const member = getPointMember(session.userId);
+        await answer('پاشەکەوتکرا');
+        await this.api.editMessageText(
+          chatId,
+          messageId,
+          [
+            '✅ خشتەی دەوامی ٤:٠٠ پاشەکەوتکرا',
+            `کارمەند: ${member ? pointMemberDisplayLabel(member) : session.userId}`,
+            formatShiftScheduleSummary(entry),
+          ].join('\n'),
+          {
+            reply_markup: controlShiftEmployeeActionsInlineKeyboard(session.userId, true),
+          }
+        );
+      } catch (error: any) {
+        await answer(error?.message || 'هەڵە');
+      }
+      return;
+    }
+
+    if (parsed.kind === 'shift_clear_ask') {
+      await answer();
+      const member = getPointMember(parsed.userId);
+      const schedule = getShiftSchedule(parsed.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        [
+          'سڕینەوەی خشتەی دەوامی ٤:٠٠؟',
+          `کارمەند: ${member ? pointMemberDisplayLabel(member) : parsed.userId}`,
+          schedule ? formatShiftScheduleSummary(schedule) : 'خشتە نییە.',
+          '',
+          'دوای سڕینەوە، بیرخستنەوەی بەیانی ئاسایی دەگەڕێتەوە.',
+        ].join('\n'),
+        { reply_markup: controlShiftClearConfirmInlineKeyboard(parsed.userId) }
+      );
+      return;
+    }
+
+    if (parsed.kind === 'shift_clear_confirm') {
+      await answer('سڕایەوە');
+      clearControlSession(user.id);
+      const cleared = clearShiftSchedule(parsed.userId);
+      const member = getPointMember(parsed.userId);
+      await this.api.editMessageText(
+        chatId,
+        messageId,
+        cleared
+          ? [
+              '✅ خشتە سڕایەوە',
+              `کارمەند: ${member ? pointMemberDisplayLabel(member) : parsed.userId}`,
+              'ئێستا بیرخستنەوەی بەیانی ئاسایی بەکاردێت.',
+            ].join('\n')
+          : 'خشتە نەدۆزرایەوە (پێشتر سڕابووە).',
+        {
+          reply_markup: controlShiftEmployeeActionsInlineKeyboard(parsed.userId, false),
+        }
+      );
       return;
     }
 

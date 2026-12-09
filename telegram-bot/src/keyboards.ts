@@ -43,6 +43,8 @@ export const BTN = {
   back: 'گەڕانەوە',
   /** Info-bot: employee Point tasks feature flag (ON/OFF). */
   features: 'تایبەتمەندییەکان',
+  /** Info-bot: per-employee 16:00 afternoon attendance days. */
+  afternoonShift: 'دەوامی ٤:٠٠',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
   openCamera: '📷 کردنەوەی کامێرا',
   refreshCamera: '🔄 نوێکردنەوەی کامێرا',
@@ -62,7 +64,8 @@ export function controlHomeKeyboard() {
     keyboard: [
       [BTN.branches, BTN.erakekan],
       [BTN.points, BTN.pointMembers],
-      [BTN.features, BTN.help],
+      [BTN.afternoonShift, BTN.features],
+      [BTN.help],
     ],
     resize_keyboard: true,
   };
@@ -153,6 +156,15 @@ export const CONTROL_CB = {
   pointJoinReject: (userId: number) => `c:pjr:${userId}`,
   /** Toggle employee Point tasks (tasks_enabled feature). */
   tasksFeatureToggle: 'c:ft',
+  /** Afternoon shift schedule (دەوامی ٤:٠٠). */
+  shiftHome: 'c:ssh',
+  shiftPick: (userId: number) => `c:ssp:${userId}`,
+  shiftConfigure: (userId: number) => `c:ssn:${userId}`,
+  shiftDays: (userId: number, days: number) => `c:ssd:${userId}:${days}`,
+  shiftToggleDay: (weekday: number) => `c:sst:${weekday}`,
+  shiftConfirm: 'c:ssk',
+  shiftClearAsk: (userId: number) => `c:ssx:${userId}`,
+  shiftClearConfirm: (userId: number) => `c:ssz:${userId}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -197,6 +209,14 @@ export function parseControlCallback(data: string):
   | { kind: 'point_join_accept'; userId: number }
   | { kind: 'point_join_reject'; userId: number }
   | { kind: 'tasks_feature_toggle' }
+  | { kind: 'shift_home' }
+  | { kind: 'shift_pick'; userId: number }
+  | { kind: 'shift_configure'; userId: number }
+  | { kind: 'shift_days'; userId: number; days: number }
+  | { kind: 'shift_toggle_day'; weekday: number }
+  | { kind: 'shift_confirm' }
+  | { kind: 'shift_clear_ask'; userId: number }
+  | { kind: 'shift_clear_confirm'; userId: number }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
@@ -206,6 +226,40 @@ export function parseControlCallback(data: string):
   if (data === CONTROL_CB.sendReminderAllConfirm) return { kind: 'send_reminder_all_confirm' };
   if (data === CONTROL_CB.pointMembersHome) return { kind: 'point_members_home' };
   if (data === CONTROL_CB.tasksFeatureToggle) return { kind: 'tasks_feature_toggle' };
+  if (data === CONTROL_CB.shiftHome) return { kind: 'shift_home' };
+  if (data === CONTROL_CB.shiftConfirm) return { kind: 'shift_confirm' };
+  if (data.startsWith('c:ssp:')) {
+    const userId = Number(data.slice('c:ssp:'.length));
+    return Number.isFinite(userId) ? { kind: 'shift_pick', userId } : null;
+  }
+  if (data.startsWith('c:ssn:')) {
+    const userId = Number(data.slice('c:ssn:'.length));
+    return Number.isFinite(userId) ? { kind: 'shift_configure', userId } : null;
+  }
+  if (data.startsWith('c:ssd:')) {
+    const rest = data.slice('c:ssd:'.length);
+    const sep = rest.lastIndexOf(':');
+    if (sep <= 0) return null;
+    const userId = Number(rest.slice(0, sep));
+    const days = Number(rest.slice(sep + 1));
+    return Number.isFinite(userId) && Number.isFinite(days)
+      ? { kind: 'shift_days', userId, days }
+      : null;
+  }
+  if (data.startsWith('c:sst:')) {
+    const weekday = Number(data.slice('c:sst:'.length));
+    return Number.isInteger(weekday) && weekday >= 0 && weekday <= 6
+      ? { kind: 'shift_toggle_day', weekday }
+      : null;
+  }
+  if (data.startsWith('c:ssx:')) {
+    const userId = Number(data.slice('c:ssx:'.length));
+    return Number.isFinite(userId) ? { kind: 'shift_clear_ask', userId } : null;
+  }
+  if (data.startsWith('c:ssz:')) {
+    const userId = Number(data.slice('c:ssz:'.length));
+    return Number.isFinite(userId) ? { kind: 'shift_clear_confirm', userId } : null;
+  }
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
   if (data.startsWith('c:rak:')) {
@@ -662,6 +716,120 @@ export function controlPointMemberRemoveConfirmInlineKeyboard(userId: number) {
         {
           text: truncateButtonText(BTN.cancelRevoke),
           callback_data: CONTROL_CB.pointMemberView(userId),
+        },
+      ],
+    ],
+  };
+}
+
+export function controlShiftEmployeesInlineKeyboard(
+  rows: Array<{ userId: number; name: string; hasSchedule: boolean; daysLabel?: string }>
+) {
+  const keyboard = rows.slice(0, 40).map((row) => [
+    {
+      text: truncateButtonText(
+        `${row.hasSchedule ? '🕓' : '○'} ${row.name}${
+          row.hasSchedule && row.daysLabel ? ` — ${row.daysLabel}` : ''
+        }`
+      ),
+      callback_data: CONTROL_CB.shiftPick(row.userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlShiftEmployeeActionsInlineKeyboard(
+  userId: number,
+  hasSchedule: boolean
+) {
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [
+    [
+      {
+        text: truncateButtonText(hasSchedule ? '✏️ گۆڕینی خشتە' : '➕ دانانی خشتە'),
+        callback_data: CONTROL_CB.shiftConfigure(userId),
+      },
+    ],
+  ];
+  if (hasSchedule) {
+    keyboard.push([
+      {
+        text: truncateButtonText('🗑 سڕینەوەی خشتە'),
+        callback_data: CONTROL_CB.shiftClearAsk(userId),
+      },
+    ]);
+  }
+  keyboard.push([
+    { text: truncateButtonText('گەڕانەوە بۆ لیست'), callback_data: CONTROL_CB.shiftHome },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlShiftDaysCountInlineKeyboard(userId: number) {
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+  const row1: Array<{ text: string; callback_data: string }> = [];
+  const row2: Array<{ text: string; callback_data: string }> = [];
+  for (let days = 1; days <= 7; days += 1) {
+    const btn = {
+      text: String(days),
+      callback_data: CONTROL_CB.shiftDays(userId, days),
+    };
+    if (days <= 4) row1.push(btn);
+    else row2.push(btn);
+  }
+  keyboard.push(row1, row2);
+  keyboard.push([
+    { text: truncateButtonText('گەڕانەوە'), callback_data: CONTROL_CB.shiftPick(userId) },
+  ]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlShiftWeekdaysInlineKeyboard(opts: {
+  userId: number;
+  selected: number[];
+  daysPerWeek: number;
+  weekdayLabels: Record<number, string>;
+}) {
+  const selected = new Set(opts.selected);
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+  for (let day = 0; day <= 6; day += 1) {
+    const mark = selected.has(day) ? '✅' : '○';
+    keyboard.push([
+      {
+        text: truncateButtonText(`${mark} ${opts.weekdayLabels[day] || String(day)}`),
+        callback_data: CONTROL_CB.shiftToggleDay(day),
+      },
+    ]);
+  }
+  const ready = selected.size === opts.daysPerWeek;
+  if (ready) {
+    keyboard.push([
+      {
+        text: truncateButtonText('بەڵێ — پاشەکەوت بکە'),
+        callback_data: CONTROL_CB.shiftConfirm,
+      },
+    ]);
+  }
+  keyboard.push([
+    { text: BTN.back, callback_data: CONTROL_CB.shiftPick(opts.userId) },
+  ]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlShiftClearConfirmInlineKeyboard(userId: number) {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: truncateButtonText('بەڵێ — خشتە بسڕەوە'),
+          callback_data: CONTROL_CB.shiftClearConfirm(userId),
+        },
+      ],
+      [
+        {
+          text: truncateButtonText(BTN.cancelRevoke),
+          callback_data: CONTROL_CB.shiftPick(userId),
         },
       ],
     ],

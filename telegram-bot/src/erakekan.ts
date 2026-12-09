@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasAnyAfternoonShiftToday } from './shiftSchedule.js';
 
 /** listed (info only) → open (point) → taken → before → done_checked → completed
  *  revoked = withdrawn from point after a mistaken send (info master list keeps the row). */
@@ -849,14 +850,16 @@ export function removeWork(
 }
 
 /**
- * Attendance titles (9:00 / Friday 9:30) are daily selfie tasks handled outside take/active lock.
- * Exported for point UI — keep titles in the store but gate visibility by weekday.
+ * Attendance titles (9:00 / Friday 9:30 / afternoon 4:00) are daily selfie tasks
+ * handled outside take/active lock. Exported for point UI — keep titles in the store
+ * but gate visibility by weekday / shift schedule.
  */
 export function isAttendanceWorkTitle(title: string): boolean {
   const t = String(title || '').trim();
   return (
     t === 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت' ||
-    t === 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت'
+    t === 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت' ||
+    t === 'کاتژمێر 4:00 ی دوای نیوەڕۆ لە دەوام بیت'
   );
 }
 
@@ -870,8 +873,11 @@ function weekdayInTimeZone(now: Date, timeZone: string): number {
 export function isAttendanceWorkVisibleToday(title: string, now = new Date()): boolean {
   if (!isAttendanceWorkTitle(title)) return false;
   const tz = process.env.ATTENDANCE_TZ?.trim() || 'Asia/Baghdad';
-  const friday = weekdayInTimeZone(now, tz) === 5;
   const t = title.trim();
+  if (t === 'کاتژمێر 4:00 ی دوای نیوەڕۆ لە دەوام بیت') {
+    return hasAnyAfternoonShiftToday(now, tz);
+  }
+  const friday = weekdayInTimeZone(now, tz) === 5;
   if (friday) return t === 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت';
   return t === 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت';
 }

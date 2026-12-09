@@ -4,6 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
 import { loadEnvKey } from './env.js';
 import { readControlOwner } from './owner.js';
+import {
+  AFTERNOON_DEADLINE,
+  AFTERNOON_REMINDER,
+  ATTENDANCE_TITLE_AFTERNOON,
+  hasAnyAfternoonShiftToday,
+  isAfternoonShiftDay,
+} from './shiftSchedule.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(rootDir, 'data');
@@ -13,6 +20,8 @@ const defaultStorePath = path.join(dataDir, 'attendance.json');
 export const ATTENDANCE_TITLE_WEEKDAY = 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت';
 /** Friday morning attendance title. */
 export const ATTENDANCE_TITLE_FRIDAY = 'کاتژمێر 9:30 ی بەیانی لە دەوام بیت';
+/** Afternoon shift title (16:00) for employees with a configured shift day. */
+export { ATTENDANCE_TITLE_AFTERNOON };
 
 export type AttendanceEmployee = {
   userId: number;
@@ -177,13 +186,24 @@ export function isFriday(now: Date = new Date(), timeZone = getAttendanceTimezon
   return getZonedParts(now, timeZone).weekday === 5;
 }
 
-export function todayAttendanceTitle(now: Date = new Date(), timeZone = getAttendanceTimezone()): string {
+export function todayAttendanceTitle(
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone(),
+  userId?: number
+): string {
+  if (userId != null && isAfternoonShiftDay(userId, now, timeZone)) {
+    return ATTENDANCE_TITLE_AFTERNOON;
+  }
   return isFriday(now, timeZone) ? ATTENDANCE_TITLE_FRIDAY : ATTENDANCE_TITLE_WEEKDAY;
 }
 
 export function isAttendanceTitle(title: string): boolean {
   const t = title.trim();
-  return t === ATTENDANCE_TITLE_WEEKDAY || t === ATTENDANCE_TITLE_FRIDAY;
+  return (
+    t === ATTENDANCE_TITLE_WEEKDAY ||
+    t === ATTENDANCE_TITLE_FRIDAY ||
+    t === ATTENDANCE_TITLE_AFTERNOON
+  );
 }
 
 /** True when this attendance title should be visible in point lists today. */
@@ -193,29 +213,42 @@ export function isAttendanceTitleVisibleToday(
   timeZone = getAttendanceTimezone()
 ): boolean {
   if (!isAttendanceTitle(title)) return false;
-  return title.trim() === todayAttendanceTitle(now, timeZone);
+  const t = title.trim();
+  if (t === ATTENDANCE_TITLE_AFTERNOON) {
+    return hasAnyAfternoonShiftToday(now, timeZone);
+  }
+  return t === todayAttendanceTitle(now, timeZone);
 }
 
 export function attendanceDeadlineParts(
   now: Date = new Date(),
-  timeZone = getAttendanceTimezone()
+  timeZone = getAttendanceTimezone(),
+  userId?: number
 ): { hour: number; minute: number } {
+  if (userId != null && isAfternoonShiftDay(userId, now, timeZone)) {
+    return { hour: AFTERNOON_DEADLINE.hour, minute: AFTERNOON_DEADLINE.minute };
+  }
   return isFriday(now, timeZone) ? { hour: 9, minute: 30 } : { hour: 9, minute: 0 };
 }
 
 export function reminderSlotParts(
   now: Date = new Date(),
-  timeZone = getAttendanceTimezone()
+  timeZone = getAttendanceTimezone(),
+  userId?: number
 ): { hour: number; minute: number } {
+  if (userId != null && isAfternoonShiftDay(userId, now, timeZone)) {
+    return { hour: AFTERNOON_REMINDER.hour, minute: AFTERNOON_REMINDER.minute };
+  }
   return isFriday(now, timeZone) ? { hour: 9, minute: 25 } : { hour: 8, minute: 55 };
 }
 
 export function isLateForAttendance(
   at: Date = new Date(),
-  timeZone = getAttendanceTimezone()
+  timeZone = getAttendanceTimezone(),
+  userId?: number
 ): boolean {
   const parts = getZonedParts(at, timeZone);
-  const deadline = attendanceDeadlineParts(at, timeZone);
+  const deadline = attendanceDeadlineParts(at, timeZone, userId);
   const atMinutes = parts.hour * 60 + parts.minute;
   const dueMinutes = deadline.hour * 60 + deadline.minute;
   return atMinutes > dueMinutes;
@@ -223,28 +256,79 @@ export function isLateForAttendance(
 
 export function isReminderMinute(
   now: Date = new Date(),
-  timeZone = getAttendanceTimezone()
+  timeZone = getAttendanceTimezone(),
+  userId?: number
 ): boolean {
   const parts = getZonedParts(now, timeZone);
-  const slot = reminderSlotParts(now, timeZone);
+  const slot = reminderSlotParts(now, timeZone, userId);
   return parts.hour === slot.hour && parts.minute === slot.minute;
 }
 
+function minutesInWindow(
+  nowMinutes: number,
+  slot: { hour: number; minute: number },
+  deadline: { hour: number; minute: number }
+): boolean {
+  const slotMinutes = slot.hour * 60 + slot.minute;
+  const deadlineMinutes = deadline.hour * 60 + deadline.minute;
+  return nowMinutes >= slotMinutes && nowMinutes <= deadlineMinutes;
+}
+
 /**
- * Reminder window: from the slot (8:55 / Fri 9:25) through the attendance deadline
- * (9:00 / Fri 9:30). Used for catch-up when a tick misses the exact minute.
+ * Reminder window for one employee: morning (8:55–9:00 / Fri 9:25–9:30) or
+ * afternoon (15:55–16:00) when that weekday is configured for them.
+ */
+export function isReminderDueForEmployee(
+  userId: number,
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): boolean {
+  const parts = getZonedParts(now, timeZone);
+  const nowMinutes = parts.hour * 60 + parts.minute;
+  const slot = reminderSlotParts(now, timeZone, userId);
+  const deadline = attendanceDeadlineParts(now, timeZone, userId);
+  return minutesInWindow(nowMinutes, slot, deadline);
+}
+
+/**
+ * Global gate: morning window open, or afternoon window open (for anyone on shift).
+ * Prefer `isReminderDueForEmployee` when sending to a specific user.
  */
 export function isReminderDue(
   now: Date = new Date(),
   timeZone = getAttendanceTimezone()
 ): boolean {
   const parts = getZonedParts(now, timeZone);
-  const slot = reminderSlotParts(now, timeZone);
-  const deadline = attendanceDeadlineParts(now, timeZone);
   const nowMinutes = parts.hour * 60 + parts.minute;
-  const slotMinutes = slot.hour * 60 + slot.minute;
-  const deadlineMinutes = deadline.hour * 60 + deadline.minute;
-  return nowMinutes >= slotMinutes && nowMinutes <= deadlineMinutes;
+  const morningSlot = isFriday(now, timeZone)
+    ? { hour: 9, minute: 25 }
+    : { hour: 8, minute: 55 };
+  const morningDeadline = isFriday(now, timeZone)
+    ? { hour: 9, minute: 30 }
+    : { hour: 9, minute: 0 };
+  if (minutesInWindow(nowMinutes, morningSlot, morningDeadline)) return true;
+  if (
+    minutesInWindow(nowMinutes, AFTERNOON_REMINDER, AFTERNOON_DEADLINE) &&
+    hasAnyAfternoonShiftToday(now, timeZone)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** True when the tick is on an exact reminder minute (morning or afternoon). */
+export function isAnyReminderMinute(
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): boolean {
+  const parts = getZonedParts(now, timeZone);
+  const morning = reminderSlotParts(now, timeZone);
+  if (parts.hour === morning.hour && parts.minute === morning.minute) return true;
+  return (
+    parts.hour === AFTERNOON_REMINDER.hour &&
+    parts.minute === AFTERNOON_REMINDER.minute &&
+    hasAnyAfternoonShiftToday(now, timeZone)
+  );
 }
 
 export function registerEmployee(input: {
@@ -556,12 +640,12 @@ export function recordAttendanceSelfie(input: {
     return { completion: existing, created: false, replaced: false };
   }
 
-  const late = isLateForAttendance(at, timeZone);
+  const late = isLateForAttendance(at, timeZone, input.userId);
   const completion: AttendanceCompletion = {
     userId: input.userId,
     name: display.name,
     username: display.username,
-    title: todayAttendanceTitle(at, timeZone),
+    title: todayAttendanceTitle(at, timeZone, input.userId),
     at: at.toISOString(),
     localDate: parts.localDate,
     localTime: parts.localTime,
