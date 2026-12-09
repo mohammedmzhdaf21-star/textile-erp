@@ -47,6 +47,8 @@ export const BTN = {
   afternoonShift: 'دەوامی ٤:٠٠',
   /** Info-bot: weekly lateness chart. */
   latenessChart: 'خشتەی دواکەوتن',
+  /** Info-bot: owner corrects an employee check-in time. */
+  adjustAttendance: 'ڕێکخستنی کاتی ئامادەبوون',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
   openCamera: '📷 کردنەوەی کامێرا',
   refreshCamera: '🔄 نوێکردنەوەی کامێرا',
@@ -67,7 +69,8 @@ export function controlHomeKeyboard() {
       [BTN.branches, BTN.erakekan],
       [BTN.points, BTN.pointMembers],
       [BTN.afternoonShift, BTN.latenessChart],
-      [BTN.features, BTN.help],
+      [BTN.adjustAttendance, BTN.features],
+      [BTN.help],
     ],
     resize_keyboard: true,
   };
@@ -171,6 +174,12 @@ export const CONTROL_CB = {
   latenessWeek: (weekStart: string) => `c:lw:${weekStart}`,
   latenessPrev: (weekStart: string) => `c:lwp:${weekStart}`,
   latenessNext: (weekStart: string) => `c:lwn:${weekStart}`,
+  /** Owner adjust attendance time. */
+  adjustHome: 'c:adjh',
+  adjustEmployee: (userId: number) => `c:adje:${userId}`,
+  adjustDate: (userId: number, localDate: string) => `c:adjd:${userId}:${localDate}`,
+  adjustBranch: (userId: number, localDate: string, branchId: string) =>
+    `c:adjb:${userId}:${localDate}:${branchId}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -226,6 +235,10 @@ export function parseControlCallback(data: string):
   | { kind: 'lateness_week'; weekStart: string }
   | { kind: 'lateness_prev'; weekStart: string }
   | { kind: 'lateness_next'; weekStart: string }
+  | { kind: 'adjust_home' }
+  | { kind: 'adjust_employee'; userId: number }
+  | { kind: 'adjust_date'; userId: number; localDate: string }
+  | { kind: 'adjust_branch'; userId: number; localDate: string; branchId: string }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
@@ -285,6 +298,38 @@ export function parseControlCallback(data: string):
     const weekStart = data.slice('c:lw:'.length);
     return /^\d{4}-\d{2}-\d{2}$/.test(weekStart)
       ? { kind: 'lateness_week', weekStart }
+      : null;
+  }
+  if (data === CONTROL_CB.adjustHome) return { kind: 'adjust_home' };
+  if (data.startsWith('c:adje:')) {
+    const userId = Number(data.slice('c:adje:'.length));
+    return Number.isFinite(userId) ? { kind: 'adjust_employee', userId } : null;
+  }
+  if (data.startsWith('c:adjd:')) {
+    const rest = data.slice('c:adjd:'.length);
+    const sep = rest.indexOf(':');
+    if (sep <= 0) return null;
+    const userId = Number(rest.slice(0, sep));
+    const localDate = rest.slice(sep + 1);
+    return Number.isFinite(userId) && /^\d{4}-\d{2}-\d{2}$/.test(localDate)
+      ? { kind: 'adjust_date', userId, localDate }
+      : null;
+  }
+  if (data.startsWith('c:adjb:')) {
+    // c:adjb:userId:YYYY-MM-DD:branchId
+    const rest = data.slice('c:adjb:'.length);
+    const first = rest.indexOf(':');
+    if (first <= 0) return null;
+    const userId = Number(rest.slice(0, first));
+    const afterUser = rest.slice(first + 1);
+    const second = afterUser.indexOf(':');
+    if (second <= 0) return null;
+    const localDate = afterUser.slice(0, second);
+    const branchId = afterUser.slice(second + 1);
+    return Number.isFinite(userId) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(localDate) &&
+      branchId
+      ? { kind: 'adjust_branch', userId, localDate, branchId }
       : null;
   }
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
@@ -882,6 +927,57 @@ export function controlLatenessWeekInlineKeyboard(opts: {
   return {
     inline_keyboard: [row, [{ text: BTN.back, callback_data: CONTROL_CB.cancel }]],
   };
+}
+
+export function controlAdjustEmployeesInlineKeyboard(
+  rows: Array<{ userId: number; name: string }>
+) {
+  const keyboard = rows.slice(0, 40).map((row) => [
+    {
+      text: truncateButtonText(row.name),
+      callback_data: CONTROL_CB.adjustEmployee(row.userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlAdjustDatesInlineKeyboard(
+  userId: number,
+  dates: Array<{ localDate: string; label: string }>
+) {
+  const keyboard = dates.map((row) => [
+    {
+      text: truncateButtonText(row.label),
+      callback_data: CONTROL_CB.adjustDate(userId, row.localDate),
+    },
+  ]);
+  keyboard.push([
+    { text: truncateButtonText('گەڕانەوە بۆ کارمەندان'), callback_data: CONTROL_CB.adjustHome },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
+}
+
+export function controlAdjustBranchesInlineKeyboard(
+  userId: number,
+  localDate: string,
+  branches: Array<{ id: string; name: string }>
+) {
+  const keyboard = branches.map((branch) => [
+    {
+      text: truncateButtonText(branch.name),
+      callback_data: CONTROL_CB.adjustBranch(userId, localDate, branch.id),
+    },
+  ]);
+  keyboard.push([
+    {
+      text: truncateButtonText('گەڕانەوە بۆ ڕۆژ'),
+      callback_data: CONTROL_CB.adjustEmployee(userId),
+    },
+  ]);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
 }
 
 export function controlPointsEmployeesInlineKeyboard(

@@ -49,6 +49,11 @@ export type AttendanceCompletion = {
   workBranchId?: string | null;
   workBranchName?: string | null;
   workBranchAt?: string | null;
+  /** Owner corrected the check-in time (forgot selfie / wrong time). */
+  adjustedAt?: string | null;
+  adjustedBy?: number | null;
+  adjustedFromLocalTime?: string | null;
+  adjustedNote?: string | null;
 };
 
 export type AttendancePendingPost = {
@@ -104,6 +109,51 @@ function writeStore(store: AttendanceStore): AttendanceStore {
   fs.writeFileSync(tmpPath, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
   fs.renameSync(tmpPath, storePath);
   return store;
+}
+
+/** Persist a full attendance store (used by owner adjust-time flow). */
+export function writeAttendanceStore(store: AttendanceStore): AttendanceStore {
+  return writeStore(store);
+}
+
+/** Upsert one day's completion and keep log/pending in sync. */
+export function upsertAttendanceCompletion(
+  completion: AttendanceCompletion
+): AttendanceCompletion {
+  const store = readAttendanceStore();
+  const localDate = completion.localDate;
+  const key = String(completion.userId);
+  if (!store.completions[localDate]) store.completions[localDate] = {};
+  store.completions[localDate]![key] = completion;
+  if (completion.clientUploadId) {
+    let matched = false;
+    store.log = store.log.map((entry) => {
+      if (
+        entry.userId === completion.userId &&
+        entry.localDate === localDate &&
+        entry.clientUploadId === completion.clientUploadId
+      ) {
+        matched = true;
+        return { ...completion };
+      }
+      return entry;
+    });
+    if (!matched) store.log.push(completion);
+  } else {
+    store.log.push(completion);
+  }
+  if (store.log.length > 5000) store.log = store.log.slice(-4000);
+  for (const post of store.pendingPosts) {
+    if (
+      post.completion.userId === completion.userId &&
+      post.completion.localDate === localDate
+    ) {
+      post.completion = { ...completion };
+      post.photoPath = completion.photoPath;
+    }
+  }
+  writeStore(store);
+  return completion;
 }
 
 export function readAttendanceStore(): AttendanceStore {
@@ -561,6 +611,13 @@ export function getTodayCompletion(
   return readAttendanceStore().completions[localDate]?.[String(userId)] || null;
 }
 
+export function getCompletionForDate(
+  userId: number,
+  localDate: string
+): AttendanceCompletion | null {
+  return readAttendanceStore().completions[localDate]?.[String(userId)] || null;
+}
+
 export function wasReminderSentToday(
   userId: number,
   now: Date = new Date(),
@@ -774,6 +831,12 @@ export function formatAttendanceCaption(completion: AttendanceCompletion): strin
   ];
   if (completion.workBranchName || completion.workBranchId) {
     lines.push(`🏪 لق: ${completion.workBranchName || completion.workBranchId}`);
+  }
+  if (completion.adjustedAt) {
+    const from = completion.adjustedFromLocalTime
+      ? ` (پێشتر ${completion.adjustedFromLocalTime})`
+      : '';
+    lines.push(`✏️ کات لەلایەن خاوەنەوە ڕێکخرا${from}`);
   }
   return lines.join('\n');
 }

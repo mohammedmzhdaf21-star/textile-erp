@@ -163,6 +163,45 @@ export async function refreshAttendanceGroupBranchCaption(
   }
 }
 
+/**
+ * After owner adjusts check-in time: edit existing group caption when possible,
+ * otherwise send a (photo or text) post and store the new message id.
+ */
+export async function syncAttendanceGroupAfterAdjust(
+  api: TelegramApi,
+  completion: AttendanceCompletion
+): Promise<{ edited: boolean; posted: boolean; messageId: number | null }> {
+  const { chatId } = resolveAttendanceChatId();
+  if (!chatId) {
+    enqueueAttendancePost(completion);
+    return { edited: false, posted: false, messageId: null };
+  }
+  const caption = formatAttendanceCaption(completion);
+  if (completion.groupMessageId != null) {
+    try {
+      await withGroupChatMigration(chatId, async (effectiveChatId) => {
+        await api.editMessageCaption(effectiveChatId, completion.groupMessageId!, caption);
+      });
+      return { edited: true, posted: false, messageId: completion.groupMessageId };
+    } catch (error) {
+      console.error('[attendance] adjust: edit caption failed, will re-post', error);
+    }
+  }
+  try {
+    const { messageId } = await sendSelfieToGroup(api, chatId, completion);
+    if (messageId != null) {
+      markAttendanceGroupPosted(completion.userId, completion.localDate, {
+        messageId,
+      });
+    }
+    return { edited: false, posted: true, messageId };
+  } catch (error) {
+    console.error('[attendance] adjust: group re-post failed', error);
+    enqueueAttendancePost(completion);
+    return { edited: false, posted: false, messageId: null };
+  }
+}
+
 export async function deliverAttendanceSelfie(
   api: TelegramApi,
   completion: AttendanceCompletion

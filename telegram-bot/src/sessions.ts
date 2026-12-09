@@ -25,6 +25,14 @@ export type ControlSession =
       userId: number;
       daysPerWeek: number;
       selected: number[];
+    }
+  | {
+      kind: 'await_adjust_attendance_time';
+      targetUserId: number;
+      localDate: string;
+      branchId?: string;
+      branchName?: string;
+      creating?: boolean;
     };
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

@@ -47,6 +47,9 @@ import {
   controlSendReminderConfirmInlineKeyboard,
   controlSendReminderPickerInlineKeyboard,
   controlSetTaskTypeInlineKeyboard,
+  controlAdjustBranchesInlineKeyboard,
+  controlAdjustDatesInlineKeyboard,
+  controlAdjustEmployeesInlineKeyboard,
   controlLatenessWeekInlineKeyboard,
   controlShiftClearConfirmInlineKeyboard,
   controlShiftDaysCountInlineKeyboard,
@@ -58,6 +61,12 @@ import {
   parseControlCallback,
   pointHomeKeyboard,
 } from './keyboards.js';
+import {
+  adjustAttendanceCheckIn,
+  parseHhMm,
+  recentLocalDates,
+} from './attendanceAdjust.js';
+import { syncAttendanceGroupAfterAdjust } from './attendanceNotify.js';
 import {
   WEEKDAY_LABELS_KU,
   clearShiftSchedule,
@@ -98,6 +107,7 @@ import {
 } from './points.js';
 import {
   clearTodayAttendanceForUser,
+  getCompletionForDate,
   getEmployee,
   getTodayWorkBranch,
   getZonedParts,
@@ -149,7 +159,8 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     `10) ${BTN.afternoonShift} — خشتەی دەوامی ٤:٠٠ بۆ کارمەند (بیرخستنەوە ٣:٥٥)`,
     `11) ${BTN.latenessChart} — خشتەی دواکەوتنی هەفتەیی (وێنە + خشتە)`,
-    `12) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
+    `12) ${BTN.adjustAttendance} — ڕێکخستنی کاتی ئامادەبوون (سێڵفی لەبیرچوو)`,
+    `13) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -358,6 +369,17 @@ export class ControlTelegramBot {
       return;
     }
 
+    if (
+      text === BTN.adjustAttendance ||
+      text === '/adjust_attendance' ||
+      text === '/fix_time' ||
+      text === '/ڕێکخستنی_کات'
+    ) {
+      clearControlSession(userId);
+      await this.showAdjustAttendanceHome(chatId);
+      return;
+    }
+
     if (text === BTN.features || text === '/features' || text === '/tasks_flag') {
       clearControlSession(userId);
       ensureTasksFeature();
@@ -396,6 +418,27 @@ export class ControlTelegramBot {
     if (text === BTN.pointsEmployees) {
       clearControlSession(userId);
       await this.showPointsEmployees(chatId);
+      return;
+    }
+
+    if (session.kind === 'await_adjust_attendance_time') {
+      if (text === BTN.back || text === '/cancel') {
+        clearControlSession(userId);
+        await this.api.sendMessage(chatId, 'ڕێکخستنی کات هەڵوەشایەوە.', {
+          reply_markup: controlHomeKeyboard(),
+        });
+        return;
+      }
+      const parsedTime = parseHhMm(text);
+      if (!parsedTime) {
+        await this.api.sendMessage(
+          chatId,
+          'کات نادروستە. نموونە بنووسە: `08:55` یان `16:00` (کاتی بەغدا).',
+          { reply_markup: controlHomeKeyboard() }
+        );
+        return;
+      }
+      await this.applyAdjustAttendanceTime(chatId, userId, session, parsedTime);
       return;
     }
 
@@ -1010,6 +1053,197 @@ export class ControlTelegramBot {
         .join('\n'),
       { reply_markup: markup }
     );
+  }
+
+  private async showAdjustAttendanceHome(chatId: number, messageId?: number) {
+    const approved = listPointMembers('approved');
+    const rows = approved.map((member) => ({
+      userId: member.userId,
+      name: pointMemberDisplayLabel(member),
+    }));
+    const text = [
+      'ڕێکخستنی کاتی ئامادەبوون',
+      'بۆ کاتێک کارمەند لە کاتدا بووە بەڵام سێڵفی لەبیرچووە.',
+      '',
+      'کارمەندێک هەڵبژێرە → ڕۆژ → کاتی دروست (HH:MM، کاتی بەغدا).',
+      'دواکەوتن دووبارە دەژمێردرێت (بەیانی / هەینی / ٤:٠٠).',
+      approved.length === 0 ? 'هیچ ئەندامێکی قبوڵکراو نییە.' : `ژمارە: ${approved.length}`,
+    ].join('\n');
+    if (messageId != null) {
+      await this.api.editMessageText(chatId, messageId, text, {
+        reply_markup: controlAdjustEmployeesInlineKeyboard(rows),
+      });
+      return;
+    }
+    await this.api.sendMessage(chatId, text, {
+      reply_markup: controlAdjustEmployeesInlineKeyboard(rows),
+    });
+  }
+
+  private async showAdjustAttendanceDates(
+    chatId: number,
+    targetUserId: number,
+    messageId?: number
+  ) {
+    const member = getPointMember(targetUserId);
+    const name = member ? pointMemberDisplayLabel(member) : String(targetUserId);
+    const today = getZonedParts().localDate;
+    const dates = recentLocalDates(8).map((localDate) => {
+      const done = getCompletionForDate(targetUserId, localDate);
+      const mark = done ? (done.late ? '⏱' : '✅') : '○';
+      const time = done ? ` ${done.localTime.slice(0, 5)}` : '';
+      const branch = done?.workBranchName ? ` · ${done.workBranchName}` : '';
+      const todayTag = localDate === today ? ' (ئەمڕۆ)' : '';
+      return {
+        localDate,
+        label: `${mark} ${localDate}${todayTag}${time}${branch}`,
+      };
+    });
+    const text = [
+      `ڕێکخستنی کات — ${name}`,
+      'ڕۆژێک هەڵبژێرە (پێشوەخت ئەمڕۆ لە لیستدایە):',
+    ].join('\n');
+    if (messageId != null) {
+      await this.api.editMessageText(chatId, messageId, text, {
+        reply_markup: controlAdjustDatesInlineKeyboard(targetUserId, dates),
+      });
+      return;
+    }
+    await this.api.sendMessage(chatId, text, {
+      reply_markup: controlAdjustDatesInlineKeyboard(targetUserId, dates),
+    });
+  }
+
+  private async promptAdjustAttendanceTime(
+    chatId: number,
+    ownerUserId: number,
+    targetUserId: number,
+    localDate: string,
+    opts?: { branchId?: string; branchName?: string; creating?: boolean; messageId?: number }
+  ) {
+    const member = getPointMember(targetUserId);
+    const name = member ? pointMemberDisplayLabel(member) : String(targetUserId);
+    const existing = getCompletionForDate(targetUserId, localDate);
+    setControlSession(ownerUserId, {
+      kind: 'await_adjust_attendance_time',
+      targetUserId,
+      localDate,
+      branchId: opts?.branchId || existing?.workBranchId || undefined,
+      branchName: opts?.branchName || existing?.workBranchName || undefined,
+      creating: Boolean(opts?.creating || !existing),
+    });
+    const lines = [
+      existing
+        ? 'تۆماری ئێستا:'
+        : 'هیچ تۆمارێک نییە — تۆماری نوێ دروست دەکرێت.',
+      `کارمەند: ${name}`,
+      `ڕۆژ: ${localDate}`,
+      existing
+        ? `کات: ${existing.localTime} — ${existing.late ? 'دواکەوتوو' : 'لە کاتدا'}`
+        : null,
+      existing?.workBranchName || opts?.branchName
+        ? `لق: ${existing?.workBranchName || opts?.branchName}`
+        : null,
+      '',
+      'کاتی دروست بنووسە (HH:MM، کاتی بەغدا). نموونە: 08:55 یان 16:00',
+      'هەڵوەشاندنەوە: گەڕانەوە یان /cancel',
+    ].filter(Boolean) as string[];
+    const text = lines.join('\n');
+    if (opts?.messageId != null) {
+      await this.api.editMessageText(chatId, opts.messageId, text);
+      await this.api.sendMessage(chatId, 'کاتەکە بنووسە:', {
+        reply_markup: controlHomeKeyboard(),
+      });
+      return;
+    }
+    await this.api.sendMessage(chatId, text, { reply_markup: controlHomeKeyboard() });
+  }
+
+  private async applyAdjustAttendanceTime(
+    chatId: number,
+    ownerUserId: number,
+    session: {
+      targetUserId: number;
+      localDate: string;
+      branchId?: string;
+      branchName?: string;
+      creating?: boolean;
+    },
+    time: { hour: number; minute: number }
+  ) {
+    try {
+      const result = adjustAttendanceCheckIn({
+        targetUserId: session.targetUserId,
+        localDate: session.localDate,
+        hour: time.hour,
+        minute: time.minute,
+        ownerUserId,
+        branchId: session.branchId,
+        branchName: session.branchName,
+      });
+      clearControlSession(ownerUserId);
+
+      let pointsNote = 'هیچ خاڵی ئامادەبوون نەگۆڕدرا.';
+      if (result.previous?.late && !result.completion.late) {
+        const points = reverseAttendancePointsForDay(
+          session.targetUserId,
+          session.localDate
+        );
+        pointsNote =
+          points.removed > 0
+            ? `خاڵی دواکەوتن گەڕێنرایەوە (${points.removed} جووڵە، Δ ${points.balanceDelta}).`
+            : 'هیچ خاڵی دواکەوتن بۆ ئەم ڕۆژە نەبوو.';
+      } else if (!result.previous?.late && result.completion.late) {
+        pointsNote =
+          'ئێستا دواکەوتووە — خاڵی پێویست لە کۆتایی ڕۆژ (ئەگەر چالاک بێت) دەژمێردرێت.';
+      }
+
+      let groupNote = 'گرووپی ئامادەبوون: نەگۆڕدرا.';
+      try {
+        const groupApi = this.mainApi;
+        if (!groupApi) {
+          groupNote = 'بۆتی پۆینت بەردەست نییە بۆ نوێکردنەوەی گرووپ.';
+        } else {
+          const sync = await syncAttendanceGroupAfterAdjust(groupApi, result.completion);
+          if (sync.edited) groupNote = 'سەردێڕی گرووپ نوێکرایەوە (edit caption).';
+          else if (sync.posted) groupNote = `پۆستی نوێ نێردرا (mid=${sync.messageId}).`;
+          else groupNote = 'گرووپ بەردەست نەبوو — چاوەڕوان کرا / هەڵە.';
+        }
+      } catch (error) {
+        console.error('[control] adjust group sync failed', error);
+        groupNote = 'نوێکردنەوەی گرووپ سەرنەکەوت.';
+      }
+
+      const who =
+        getPointMember(session.targetUserId)
+          ? pointMemberDisplayLabel(getPointMember(session.targetUserId)!)
+          : String(session.targetUserId);
+      await this.api.sendMessage(
+        chatId,
+        [
+          result.created ? '✅ تۆماری ئامادەبوون دروستکرا' : '✅ کاتی ئامادەبوون ڕێکخرا',
+          `کارمەند: ${who}`,
+          `ڕۆژ: ${result.completion.localDate}`,
+          result.previous
+            ? `پێشتر: ${result.previous.localTime} (${result.previous.late ? 'دواکەوتوو' : 'لە کاتدا'})`
+            : 'پێشتر: تۆمار نەبوو',
+          `ئێستا: ${result.completion.localTime} (${result.completion.late ? 'دواکەوتوو' : 'لە کاتدا'})`,
+          result.completion.workBranchName
+            ? `لق: ${result.completion.workBranchName}`
+            : null,
+          pointsNote,
+          groupNote,
+          'تۆماری گۆڕانکاری پاشەکەوتکرا (attendance-adjustments.json).',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        { reply_markup: controlHomeKeyboard() }
+      );
+    } catch (error: any) {
+      await this.api.sendMessage(chatId, error?.message || 'ڕێکخستن سەرنەکەوت', {
+        reply_markup: controlHomeKeyboard(),
+      });
+    }
   }
 
   private async startSendReminderFlow(chatId: number, ownerUserId: number) {
@@ -2072,6 +2306,77 @@ export class ControlTelegramBot {
       await this.api.editMessageText(chatId, messageId, text);
       await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
         reply_markup: controlPointsKeyboard(),
+      });
+      return;
+    }
+
+    if (parsed.kind === 'adjust_home') {
+      await answer();
+      clearControlSession(user.id);
+      await this.showAdjustAttendanceHome(chatId, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'adjust_employee') {
+      await answer();
+      clearControlSession(user.id);
+      await this.showAdjustAttendanceDates(chatId, parsed.userId, messageId);
+      return;
+    }
+
+    if (parsed.kind === 'adjust_date') {
+      await answer();
+      const existing = getCompletionForDate(parsed.userId, parsed.localDate);
+      if (!existing) {
+        const branches = listBranches();
+        if (branches.length === 0) {
+          await this.api.editMessageText(
+            chatId,
+            messageId,
+            'هیچ لقێک نییە — سەرەتا لق زیاد بکە، پاشان تۆمار دروست بکە.'
+          );
+          return;
+        }
+        await this.api.editMessageText(
+          chatId,
+          messageId,
+          [
+            'تۆمار نییە بۆ ئەم ڕۆژە — دروستکردن.',
+            `کارمەند: ${getPointMember(parsed.userId) ? pointMemberDisplayLabel(getPointMember(parsed.userId)!) : parsed.userId}`,
+            `ڕۆژ: ${parsed.localDate}`,
+            '',
+            'سەرەتا لق هەڵبژێرە:',
+          ].join('\n'),
+          {
+            reply_markup: controlAdjustBranchesInlineKeyboard(
+              parsed.userId,
+              parsed.localDate,
+              branches.map((b) => ({ id: b.id, name: b.name }))
+            ),
+          }
+        );
+        return;
+      }
+      await this.promptAdjustAttendanceTime(chatId, user.id, parsed.userId, parsed.localDate, {
+        messageId,
+      });
+      return;
+    }
+
+    if (parsed.kind === 'adjust_branch') {
+      await answer();
+      const branch = findBranch(parsed.branchId);
+      if (!branch) {
+        await this.api.sendMessage(chatId, 'لق نەدۆزرایەوە.', {
+          reply_markup: controlHomeKeyboard(),
+        });
+        return;
+      }
+      await this.promptAdjustAttendanceTime(chatId, user.id, parsed.userId, parsed.localDate, {
+        branchId: branch.id,
+        branchName: branch.name,
+        creating: true,
+        messageId,
       });
       return;
     }
