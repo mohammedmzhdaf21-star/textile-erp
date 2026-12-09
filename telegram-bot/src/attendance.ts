@@ -49,7 +49,14 @@ export type AttendanceCompletion = {
   workBranchId?: string | null;
   workBranchName?: string | null;
   workBranchAt?: string | null;
-  /** Owner corrected the check-in time (forgot selfie / wrong time). */
+  /**
+   * Actual selfie / photo capture instant (ISO). Frozen on first owner adjust so
+   * `at` can move earlier while the photo timestamp stays auditable.
+   */
+  originalAt?: string | null;
+  /** Wall-clock (Asia/Baghdad) of the selfie photo, HH:MM:SS. */
+  originalLocalTime?: string | null;
+  /** Owner corrected the recorded attendance time (photo may be later). */
   adjustedAt?: string | null;
   adjustedBy?: number | null;
   adjustedFromLocalTime?: string | null;
@@ -832,11 +839,17 @@ export function formatAttendanceCaption(completion: AttendanceCompletion): strin
   if (completion.workBranchName || completion.workBranchId) {
     lines.push(`🏪 لق: ${completion.workBranchName || completion.workBranchId}`);
   }
+  if (
+    completion.originalLocalTime &&
+    completion.originalLocalTime !== completion.localTime
+  ) {
+    lines.push(`📷 وێنە گیراوە لە: ${completion.originalLocalTime}`);
+  }
   if (completion.adjustedAt) {
     const from = completion.adjustedFromLocalTime
       ? ` (پێشتر ${completion.adjustedFromLocalTime})`
       : '';
-    lines.push(`✏️ کات لەلایەن خاوەنەوە ڕێکخرا${from}`);
+    lines.push(`✏️ کاتی ئامادەبوون لەلایەن خاوەنەوە ڕێکخرا${from}`);
   }
   return lines.join('\n');
 }

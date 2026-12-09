@@ -63,7 +63,7 @@ import {
 } from './keyboards.js';
 import {
   adjustAttendanceCheckIn,
-  parseHhMm,
+  parseHhMmSs,
   recentLocalDates,
 } from './attendanceAdjust.js';
 import { syncAttendanceGroupAfterAdjust } from './attendanceNotify.js';
@@ -429,11 +429,11 @@ export class ControlTelegramBot {
         });
         return;
       }
-      const parsedTime = parseHhMm(text);
+      const parsedTime = parseHhMmSs(text);
       if (!parsedTime) {
         await this.api.sendMessage(
           chatId,
-          'کات نادروستە. نموونە بنووسە: `08:55` یان `16:00` (کاتی بەغدا).',
+          'کات نادروستە. نموونە بنووسە: `09:16:11` یان `08:55` (کاتی بەغدا).',
           { reply_markup: controlHomeKeyboard() }
         );
         return;
@@ -1132,20 +1132,26 @@ export class ControlTelegramBot {
       branchName: opts?.branchName || existing?.workBranchName || undefined,
       creating: Boolean(opts?.creating || !existing),
     });
+    const photoTakenLabel = existing
+      ? existing.originalLocalTime || existing.localTime
+      : null;
     const lines = [
       existing
         ? 'تۆماری ئێستا:'
         : 'هیچ تۆمارێک نییە — تۆماری نوێ دروست دەکرێت.',
       `کارمەند: ${name}`,
       `ڕۆژ: ${localDate}`,
+      photoTakenLabel ? `📷 وێنە گیراوە لە: ${photoTakenLabel}` : null,
       existing
-        ? `کات: ${existing.localTime} — ${existing.late ? 'دواکەوتوو' : 'لە کاتدا'}`
+        ? `🕒 کاتی تۆمارکراوی ئامادەبوون: ${existing.localTime} — ${existing.late ? 'دواکەوتوو' : 'لە کاتدا'}`
         : null,
       existing?.workBranchName || opts?.branchName
         ? `لق: ${existing?.workBranchName || opts?.branchName}`
         : null,
+      existing?.photoPath ? 'وێنەی سێڵفی دەمێنێتەوە (تەنها کات دەگۆڕدرێت).' : null,
       '',
-      'کاتی دروست بنووسە (HH:MM، کاتی بەغدا). نموونە: 08:55 یان 16:00',
+      'کاتی دروستی ئامادەبوون بنووسە (HH:MM:SS یان HH:MM، کاتی بەغدا).',
+      'نموونە: 09:16:11 یان 08:55 — دەکرێت پێش کاتی وێنەکە بێت.',
       'هەڵوەشاندنەوە: گەڕانەوە یان /cancel',
     ].filter(Boolean) as string[];
     const text = lines.join('\n');
@@ -1169,7 +1175,7 @@ export class ControlTelegramBot {
       branchName?: string;
       creating?: boolean;
     },
-    time: { hour: number; minute: number }
+    time: { hour: number; minute: number; second: number }
   ) {
     try {
       const result = adjustAttendanceCheckIn({
@@ -1177,6 +1183,7 @@ export class ControlTelegramBot {
         localDate: session.localDate,
         hour: time.hour,
         minute: time.minute,
+        second: time.second,
         ownerUserId,
         branchId: session.branchId,
         branchName: session.branchName,
@@ -1205,7 +1212,7 @@ export class ControlTelegramBot {
           groupNote = 'بۆتی پۆینت بەردەست نییە بۆ نوێکردنەوەی گرووپ.';
         } else {
           const sync = await syncAttendanceGroupAfterAdjust(groupApi, result.completion);
-          if (sync.edited) groupNote = 'سەردێڕی گرووپ نوێکرایەوە (edit caption).';
+          if (sync.edited) groupNote = 'سەردێڕی گرووپ نوێکرایەوە (edit caption؛ وێنە هەر خۆی).';
           else if (sync.posted) groupNote = `پۆستی نوێ نێردرا (mid=${sync.messageId}).`;
           else groupNote = 'گرووپ بەردەست نەبوو — چاوەڕوان کرا / هەڵە.';
         }
@@ -1224,13 +1231,17 @@ export class ControlTelegramBot {
           result.created ? '✅ تۆماری ئامادەبوون دروستکرا' : '✅ کاتی ئامادەبوون ڕێکخرا',
           `کارمەند: ${who}`,
           `ڕۆژ: ${result.completion.localDate}`,
+          result.completion.originalLocalTime
+            ? `📷 وێنە گیراوە لە: ${result.completion.originalLocalTime}`
+            : null,
           result.previous
-            ? `پێشتر: ${result.previous.localTime} (${result.previous.late ? 'دواکەوتوو' : 'لە کاتدا'})`
+            ? `پێشتر (تۆمار): ${result.previous.localTime} (${result.previous.late ? 'دواکەوتوو' : 'لە کاتدا'})`
             : 'پێشتر: تۆمار نەبوو',
-          `ئێستا: ${result.completion.localTime} (${result.completion.late ? 'دواکەوتوو' : 'لە کاتدا'})`,
+          `ئێستا (تۆمار): ${result.completion.localTime} (${result.completion.late ? 'دواکەوتوو' : 'لە کاتدا'})`,
           result.completion.workBranchName
             ? `لق: ${result.completion.workBranchName}`
             : null,
+          result.completion.photoPath ? 'وێنەی سێڵفی پارێزراوە.' : null,
           pointsNote,
           groupNote,
           'تۆماری گۆڕانکاری پاشەکەوتکرا (attendance-adjustments.json).',

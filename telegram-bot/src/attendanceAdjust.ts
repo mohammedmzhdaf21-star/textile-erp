@@ -29,6 +29,9 @@ export type AttendanceAdjustmentAudit = {
   targetUserId: number;
   localDate: string;
   created: boolean;
+  /** Actual selfie / photo capture time (ISO), preserved across adjusts. */
+  originalAt: string | null;
+  originalLocalTime: string | null;
   oldLocalTime: string | null;
   oldAt: string | null;
   oldLate: boolean | null;
@@ -85,6 +88,8 @@ export function appendAttendanceAdjustment(
     targetUserId: entry.targetUserId,
     localDate: entry.localDate,
     created: entry.created,
+    originalAt: entry.originalAt,
+    originalLocalTime: entry.originalLocalTime,
     oldLocalTime: entry.oldLocalTime,
     oldAt: entry.oldAt,
     oldLate: entry.oldLate,
@@ -104,15 +109,47 @@ export function listAttendanceAdjustments(limit = 50): AttendanceAdjustmentAudit
   return readAudit().entries.slice(-limit).reverse();
 }
 
-/** Parse HH:MM or H:MM (24h). Returns null if invalid. */
-export function parseHhMm(raw: string): { hour: number; minute: number } | null {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw || '').trim());
+export type ParsedAttendanceTime = {
+  hour: number;
+  minute: number;
+  second: number;
+};
+
+/**
+ * Parse HH:MM:SS or HH:MM / H:MM (24h). Missing seconds default to 00.
+ * Returns null if invalid.
+ */
+export function parseHhMmSs(raw: string): ParsedAttendanceTime | null {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(raw || '').trim());
   if (!m) return null;
   const hour = Number(m[1]);
   const minute = Number(m[2]);
-  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return null;
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-  return { hour, minute };
+  const second = m[3] != null ? Number(m[3]) : 0;
+  if (
+    !Number.isInteger(hour) ||
+    !Number.isInteger(minute) ||
+    !Number.isInteger(second)
+  ) {
+    return null;
+  }
+  if (
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+  return { hour, minute, second };
+}
+
+/** @deprecated Prefer parseHhMmSs — kept for callers that only need HH:MM. */
+export function parseHhMm(raw: string): { hour: number; minute: number } | null {
+  const parsed = parseHhMmSs(raw);
+  if (!parsed) return null;
+  return { hour: parsed.hour, minute: parsed.minute };
 }
 
 /**
@@ -171,6 +208,31 @@ function displayName(userId: number): string {
   );
 }
 
+function formatHms(hour: number, minute: number, second: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`;
+}
+
+/** Photo-taken instant for an existing record (frozen after first adjust). */
+export function resolveOriginalPhotoTime(
+  previous: AttendanceCompletion | null,
+  timeZone = getAttendanceTimezone()
+): { originalAt: string | null; originalLocalTime: string | null } {
+  if (!previous) return { originalAt: null, originalLocalTime: null };
+  if (previous.originalAt) {
+    return {
+      originalAt: previous.originalAt,
+      originalLocalTime:
+        previous.originalLocalTime ||
+        getZonedParts(new Date(previous.originalAt), timeZone).localTime,
+    };
+  }
+  // First adjust: current `at` is the real selfie capture time.
+  return {
+    originalAt: previous.at,
+    originalLocalTime: previous.localTime,
+  };
+}
+
 export type AdjustAttendanceResult = {
   completion: AttendanceCompletion;
   created: boolean;
@@ -181,12 +243,14 @@ export type AdjustAttendanceResult = {
 
 /**
  * Set / create attendance check-in time for a user on a local date (Asia/Baghdad).
+ * Existing selfie photo + branch are kept; corrected time may be earlier than the photo.
  */
 export function adjustAttendanceCheckIn(input: {
   targetUserId: number;
   localDate: string;
   hour: number;
   minute: number;
+  second?: number;
   ownerUserId: number;
   branchId?: string | null;
   branchName?: string | null;
@@ -195,32 +259,36 @@ export function adjustAttendanceCheckIn(input: {
 }): AdjustAttendanceResult {
   const timeZone = input.timeZone || getAttendanceTimezone();
   const now = input.now || new Date();
+  const second = input.second ?? 0;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.localDate)) {
     throw new Error('ڕێکەوتی نادروستە (YYYY-MM-DD).');
   }
   if (
     !Number.isInteger(input.hour) ||
     !Number.isInteger(input.minute) ||
+    !Number.isInteger(second) ||
     input.hour < 0 ||
     input.hour > 23 ||
     input.minute < 0 ||
-    input.minute > 59
+    input.minute > 59 ||
+    second < 0 ||
+    second > 59
   ) {
-    throw new Error('کات نادروستە — نموونە: 08:55 یان 16:00');
+    throw new Error('کات نادروستە — نموونە: 09:16:11 یان 08:55');
   }
 
   const at = zonedLocalDateTimeToUtc(
     input.localDate,
     input.hour,
     input.minute,
-    0,
+    second,
     timeZone
   );
   const parts = getZonedParts(at, timeZone);
   if (parts.localDate !== input.localDate) {
     throw new Error('کات/ڕێکەوت ناگونجێن — دووبارە هەوڵبدە.');
   }
-  const localTime = `${String(input.hour).padStart(2, '0')}:${String(input.minute).padStart(2, '0')}:00`;
+  const localTime = formatHms(input.hour, input.minute, second);
   const late = isLateForAttendance(at, timeZone, input.targetUserId);
   const title = todayAttendanceTitle(at, timeZone, input.targetUserId);
 
@@ -255,6 +323,8 @@ export function adjustAttendanceCheckIn(input: {
     writeAttendanceStore(store);
   }
 
+  const { originalAt, originalLocalTime } = resolveOriginalPhotoTime(previous, timeZone);
+
   const completion: AttendanceCompletion = {
     userId: input.targetUserId,
     name,
@@ -271,11 +341,13 @@ export function adjustAttendanceCheckIn(input: {
     workBranchId: branchId,
     workBranchName: branchName,
     workBranchAt: previous?.workBranchAt ?? now.toISOString(),
+    originalAt,
+    originalLocalTime,
     adjustedAt: now.toISOString(),
     adjustedBy: input.ownerUserId,
     adjustedFromLocalTime: previous?.localTime ?? null,
     adjustedNote: previous
-      ? 'کاتی سێڵفی لەلایەن خاوەنەوە ڕێکخرا'
+      ? 'کاتی تۆمارکراوی ئامادەبوون لەلایەن خاوەنەوە ڕێکخرا (وێنە هەر خۆی)'
       : 'تۆماری ئامادەبوون لەلایەن خاوەنەوە دروستکرا (سێڵفی لەبیرچوو)',
   };
 
@@ -286,6 +358,8 @@ export function adjustAttendanceCheckIn(input: {
     targetUserId: input.targetUserId,
     localDate: input.localDate,
     created: !previous,
+    originalAt,
+    originalLocalTime,
     oldLocalTime: previous?.localTime ?? null,
     oldAt: previous?.at ?? null,
     oldLate: previous?.late ?? null,

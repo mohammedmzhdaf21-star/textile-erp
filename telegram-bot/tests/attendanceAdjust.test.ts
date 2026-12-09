@@ -33,49 +33,94 @@ async function withStores(
 }
 
 describe('owner adjust attendance time', () => {
-  it('parses HH:MM and maps Baghdad wall clock to UTC', async () => {
+  it('parses HH:MM:SS and HH:MM (Baghdad wall clock → UTC)', async () => {
     await withStores(async ({ adj, att }) => {
-      assert.deepEqual(adj.parseHhMm('8:55'), { hour: 8, minute: 55 });
-      assert.equal(adj.parseHhMm('25:00'), null);
-      const utc = adj.zonedLocalDateTimeToUtc('2026-12-09', 9, 0, 0, 'Asia/Baghdad');
+      assert.deepEqual(adj.parseHhMmSs('9:16:11'), {
+        hour: 9,
+        minute: 16,
+        second: 11,
+      });
+      assert.deepEqual(adj.parseHhMmSs('08:55'), {
+        hour: 8,
+        minute: 55,
+        second: 0,
+      });
+      assert.equal(adj.parseHhMmSs('25:00:00'), null);
+      assert.equal(adj.parseHhMmSs('09:16:99'), null);
+      const utc = adj.zonedLocalDateTimeToUtc('2026-12-09', 9, 16, 11, 'Asia/Baghdad');
       const parts = att.getZonedParts(utc, 'Asia/Baghdad');
       assert.equal(parts.localDate, '2026-12-09');
       assert.equal(parts.hour, 9);
-      assert.equal(parts.minute, 0);
+      assert.equal(parts.minute, 16);
+      assert.equal(parts.second, 11);
     });
   });
 
-  it('adjusts existing selfie time and recomputes late vs morning deadline', async () => {
+  it('corrects existing late selfie earlier than photo time; keeps photo + originalAt', async () => {
     await withStores(async ({ att, adj }) => {
       att.registerEmployee({ userId: 7, name: 'Ali' });
+      // Photo taken 11:30:33 Baghdad (= 08:30:33Z)
+      const photoAt = new Date('2026-12-09T08:30:33.000Z');
       att.recordAttendanceSelfie({
         userId: 7,
         name: 'Ali',
-        photoPath: '/tmp/a.jpg',
+        photoPath: '/tmp/selfie-ali.jpg',
         clientUploadId: 'u1',
-        at: new Date('2026-12-09T06:20:00.000Z'), // 09:20 late
+        at: photoAt,
         timeZone: 'Asia/Baghdad',
       });
       const before = att.getCompletionForDate(7, '2026-12-09')!;
       assert.equal(before.late, true);
+      assert.equal(before.localTime, '11:30:33');
+      before.workBranchId = 'b1';
+      before.workBranchName = 'C';
+      before.groupMessageId = 4242;
+      att.upsertAttendanceCompletion(before);
 
+      // Actually attended 09:16:11 — earlier than the photo
       const result = adj.adjustAttendanceCheckIn({
         targetUserId: 7,
         localDate: '2026-12-09',
-        hour: 8,
-        minute: 50,
+        hour: 9,
+        minute: 16,
+        second: 11,
         ownerUserId: 1,
         timeZone: 'Asia/Baghdad',
       });
       assert.equal(result.created, false);
-      assert.equal(result.completion.late, false);
-      assert.equal(result.completion.localTime, '08:50:00');
-      assert.equal(result.completion.adjustedFromLocalTime, before.localTime);
-      assert.ok(result.completion.adjustedAt);
-      assert.match(att.formatAttendanceCaption(result.completion), /ڕێکخرا/);
-      assert.equal(result.audit.oldLate, true);
-      assert.equal(result.audit.newLate, false);
-      assert.equal(adj.listAttendanceAdjustments(5)[0]!.targetUserId, 7);
+      assert.equal(result.completion.late, true); // still after 09:00
+      assert.equal(result.completion.localTime, '09:16:11');
+      assert.equal(result.completion.originalLocalTime, '11:30:33');
+      assert.equal(result.completion.originalAt, photoAt.toISOString());
+      assert.equal(result.completion.photoPath, '/tmp/selfie-ali.jpg');
+      assert.equal(result.completion.workBranchName, 'C');
+      assert.equal(result.completion.groupMessageId, 4242);
+      assert.ok(
+        new Date(result.completion.at).getTime() <
+          new Date(result.completion.originalAt!).getTime()
+      );
+      assert.equal(result.audit.originalLocalTime, '11:30:33');
+      assert.equal(result.audit.originalAt, photoAt.toISOString());
+      const caption = att.formatAttendanceCaption(result.completion);
+      assert.match(caption, /09:16:11/);
+      assert.match(caption, /وێنە گیراوە لە: 11:30:33/);
+      assert.match(caption, /ڕێکخرا/);
+
+      // Second adjust keeps the same original photo time
+      const again = adj.adjustAttendanceCheckIn({
+        targetUserId: 7,
+        localDate: '2026-12-09',
+        hour: 8,
+        minute: 55,
+        second: 0,
+        ownerUserId: 1,
+        timeZone: 'Asia/Baghdad',
+      });
+      assert.equal(again.completion.late, false);
+      assert.equal(again.completion.localTime, '08:55:00');
+      assert.equal(again.completion.originalLocalTime, '11:30:33');
+      assert.equal(again.completion.originalAt, photoAt.toISOString());
+      assert.equal(again.completion.photoPath, '/tmp/selfie-ali.jpg');
     });
   });
 
@@ -88,6 +133,7 @@ describe('owner adjust attendance time', () => {
         localDate: '2026-12-09',
         hour: 15,
         minute: 58,
+        second: 30,
         ownerUserId: 1,
         branchId: 'b1',
         branchName: 'C',
@@ -95,6 +141,8 @@ describe('owner adjust attendance time', () => {
       });
       assert.equal(result.created, true);
       assert.equal(result.completion.late, false);
+      assert.equal(result.completion.localTime, '15:58:30');
+      assert.equal(result.completion.originalAt, null);
       assert.equal(result.completion.workBranchName, 'C');
       assert.equal(result.completion.title, shift.ATTENDANCE_TITLE_AFTERNOON);
 
@@ -103,6 +151,7 @@ describe('owner adjust attendance time', () => {
         localDate: '2026-12-09',
         hour: 16,
         minute: 5,
+        second: 1,
         ownerUserId: 1,
         timeZone: 'Asia/Baghdad',
       });
