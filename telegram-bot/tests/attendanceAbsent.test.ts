@@ -205,7 +205,49 @@ describe('23:30 attendance absent + day close', () => {
       assert.equal(still.attendanceDays, 0);
       assert.equal(still.absentDays, 1);
       assert.equal(still.avgMinutesLate, 0);
-      assert.match(report.formatWeeklyLatenessText(built), /غایب/);
+      const text = report.formatWeeklyLatenessText(built);
+      assert.match(text, /Still Absent/);
+      assert.match(text, /غایب: 1 ڕۆژ/);
+      assert.match(text, /کۆی غایب/);
+    });
+  });
+
+  it('after midnight catch-up settles yesterday (Ayoub-style missed day)', async () => {
+    await withStores(async ({ att, shift, members, absent, report }) => {
+      // Ayoub: approved, afternoon Wed only, no selfie Wed → must appear after Thu catch-up
+      att.registerEmployee({ userId: 6636377890, name: 'Ayoub Mahmood' });
+      att.registerEmployee({ userId: 31986356, name: 'Ali Mzhda' });
+      members.ensurePointMembersGrandfathered(new Date('2026-12-09T05:00:00.000Z'));
+      shift.setShiftSchedule({ userId: 6636377890, daysPerWeek: 1, weekdays: [3] });
+
+      // Thursday 00:40 Baghdad (= Wed already closed)
+      const thuMorning = new Date('2026-12-09T21:40:00.000Z');
+      const results = absent.settleRecentAbsenceDays({
+        now: thuMorning,
+        timeZone: 'Asia/Baghdad',
+        lookbackDays: 2,
+      });
+      const wed = results.find((r) => r.localDate === '2026-12-09');
+      assert.ok(wed);
+      assert.equal(wed!.ran, true);
+      assert.ok(wed!.marked.some((m) => m.userId === 6636377890));
+      assert.ok(wed!.marked.some((m) => m.userId === 31986356));
+      assert.equal(att.getCompletionForDate(6636377890, '2026-12-09')!.absent, true);
+
+      const week = report.weekRangeContaining('2026-12-09', 'Asia/Baghdad');
+      const built = report.buildWeeklyLatenessReport({
+        week,
+        timeZone: 'Asia/Baghdad',
+        excludeUserIds: [1],
+      });
+      const ayoub = built.rows.find((r) => r.userId === 6636377890);
+      assert.ok(ayoub, 'absent-only Ayoub must appear in weekly table');
+      assert.equal(ayoub!.name, 'Ayoub Mahmood');
+      assert.equal(ayoub!.attendanceDays, 0);
+      assert.equal(ayoub!.absentDays, 1);
+      assert.equal(ayoub!.lateDays, 0);
+      assert.match(report.formatWeeklyLatenessText(built), /Ayoub Mahmood/);
+      assert.match(report.formatLatenessCaption(built), /غایب 1/);
     });
   });
 });

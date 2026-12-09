@@ -25,11 +25,21 @@ function buildChartPayload(report: WeeklyLatenessReport) {
   return {
     title: 'Weekly lateness',
     subtitle: `${report.week.startDate} → ${report.week.endDate}  (Sat–Fri · Asia/Baghdad)`,
-    bars: report.rows.slice(0, 12).map((row) => ({
-      label: row.name,
-      value: row.avgMinutesLate,
-      detail: `${row.lateDays}/${row.attendanceDays} late (${formatLatenessRate(row.lateRate)}) · avg ${row.avgMinutesLate}m · max ${row.maxMinutesLate}m · min ${row.minMinutesLate}m${row.absentDays ? ` · absent ${row.absentDays}` : ''}`,
-    })),
+    bars: report.rows.slice(0, 12).map((row) => {
+      const label = row.name || String(row.userId);
+      if (row.attendanceDays === 0 && row.absentDays > 0) {
+        return {
+          label,
+          value: 0,
+          detail: `absent ${row.absentDays} day(s) · no check-in · not counted as late minutes`,
+        };
+      }
+      return {
+        label,
+        value: row.avgMinutesLate,
+        detail: `${row.lateDays}/${row.attendanceDays} late (${formatLatenessRate(row.lateRate)}) · avg ${row.avgMinutesLate}m · max ${row.maxMinutesLate}m · min ${row.minMinutesLate}m${row.absentDays ? ` · absent ${row.absentDays}` : ''}`,
+      };
+    }),
     footer: report.excluded.length
       ? `Excluded: ${report.excluded.map((e) => e.name).join(', ')}`
       : 'Deadline-aware (morning / Friday / 16:00 shift)',

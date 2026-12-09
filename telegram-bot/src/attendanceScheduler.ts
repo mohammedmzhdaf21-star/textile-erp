@@ -5,7 +5,6 @@ import {
   getZonedParts,
   hasCompletedAttendanceToday,
   isAnyReminderMinute,
-  isPastAttendanceDayClose,
   isReminderDue,
   isReminderDueForEmployee,
   listEmployees,
@@ -17,7 +16,7 @@ import {
 import {
   formatAbsenteesOwnerMessage,
   markAbsentOwnerNotified,
-  settleDailyAbsences,
+  settleRecentAbsenceDays,
   wasAbsentOwnerNotified,
 } from './attendanceAbsent.js';
 import { flushPendingAttendancePosts } from './attendanceNotify.js';
@@ -209,34 +208,33 @@ export function startAttendanceScheduler(options: AttendanceSchedulerOptions): N
           );
         }
       }
-      if (isPastAttendanceDayClose(now)) {
-        const abs = settleDailyAbsences({ now });
-        if (abs.ran) {
-          console.log(
-            `[attendance] absent settle localDate=${abs.localDate} marked=${abs.marked.length} present=${abs.skippedPresent} alreadyAbsent=${abs.skippedAlreadyAbsent}`
-          );
-          if (!wasAbsentOwnerNotified(abs.localDate)) {
-            const owner =
-              process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
-              readControlOwner()?.telegramUserId ||
-              null;
-            if (owner) {
-              try {
-                await options.api.sendMessage(
-                  owner,
-                  formatAbsenteesOwnerMessage(
-                    abs.localDate,
-                    abs.marked.map((m) => ({ userId: m.userId, name: m.name }))
-                  )
-                );
-                markAbsentOwnerNotified(abs.localDate);
-              } catch (notifyError) {
-                console.error('[attendance] absent owner notify failed', notifyError);
-              }
-            } else {
-              markAbsentOwnerNotified(abs.localDate);
-            }
+      // Catch up today (after 23:30) and any prior unsettled days (restart after midnight).
+      const absResults = settleRecentAbsenceDays({ now, lookbackDays: 7 });
+      for (const abs of absResults) {
+        if (!abs.ran) continue;
+        console.log(
+          `[attendance] absent settle localDate=${abs.localDate} marked=${abs.marked.length} present=${abs.skippedPresent} alreadyAbsent=${abs.skippedAlreadyAbsent}`
+        );
+        if (wasAbsentOwnerNotified(abs.localDate)) continue;
+        const owner =
+          process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
+          readControlOwner()?.telegramUserId ||
+          null;
+        if (owner) {
+          try {
+            await options.api.sendMessage(
+              owner,
+              formatAbsenteesOwnerMessage(
+                abs.localDate,
+                abs.marked.map((m) => ({ userId: m.userId, name: m.name }))
+              )
+            );
+            markAbsentOwnerNotified(abs.localDate);
+          } catch (notifyError) {
+            console.error('[attendance] absent owner notify failed', notifyError);
           }
+        } else {
+          markAbsentOwnerNotified(abs.localDate);
         }
       }
     } catch (error) {

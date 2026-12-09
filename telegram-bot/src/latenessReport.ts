@@ -203,10 +203,12 @@ export function buildWeeklyLatenessReport(opts?: {
   }
 
   rows.sort((a, b) => {
+    // Absent-only people still rank (after late stats) so they are visible in the table.
     if (b.avgMinutesLate !== a.avgMinutesLate) return b.avgMinutesLate - a.avgMinutesLate;
     if (b.maxMinutesLate !== a.maxMinutesLate) return b.maxMinutesLate - a.maxMinutesLate;
     if (b.lateDays !== a.lateDays) return b.lateDays - a.lateDays;
     if (b.lateRate !== a.lateRate) return b.lateRate - a.lateRate;
+    if (b.absentDays !== a.absentDays) return b.absentDays - a.absentDays;
     return a.name.localeCompare(b.name, 'ckb');
   });
 
@@ -224,26 +226,35 @@ export function formatWeeklyLatenessText(report: WeeklyLatenessReport): string {
     '',
   ];
   if (report.rows.length === 0) {
-    lines.push('هیچ سێڵفیەک بۆ ئەم هەفتەیە نەدۆزرایەوە.');
+    lines.push('هیچ تۆماری ئامادەبوون / غایب بۆ ئەم هەفتەیە نەدۆزرایەوە.');
   } else {
-    lines.push('ڕیزبەندی (زۆرترین دواکەوتن → کەمترین):');
+    lines.push('ڕیزبەندی (زۆرترین دواکەوتن → کەمترین؛ غایبیش دەرکەوێت):');
     lines.push('');
     report.rows.forEach((row, index) => {
       const barLen = Math.min(12, Math.max(0, Math.round(row.avgMinutesLate / 5)));
       const bar = '█'.repeat(barLen) || '·';
-      lines.push(
-        `${index + 1}. ${row.name}`,
-        `   دواکەوتن: ${row.lateDays}/${row.attendanceDays} (${formatLatenessRate(row.lateRate)})`
-      );
-      if (row.absentDays > 0) {
-        lines.push(`   غایب: ${row.absentDays} ڕۆژ (لە خولەکی دواکەوتن ناژمێردرێت)`);
+      const absentOnly = row.attendanceDays === 0 && row.absentDays > 0;
+      lines.push(`${index + 1}. ${row.name || String(row.userId)}`);
+      if (absentOnly) {
+        lines.push(`   غایب: ${row.absentDays} ڕۆژ (هیچ سێڵفی نییە — لە خولەکی دواکەوتن ناژمێردرێت)`);
+      } else {
+        lines.push(
+          `   دواکەوتن: ${row.lateDays}/${row.attendanceDays} (${formatLatenessRate(row.lateRate)})`,
+          `   غایب: ${row.absentDays} ڕۆژ`,
+          `   ناوەند: ${row.avgMinutesLate} خول · زۆر: ${row.maxMinutesLate} · کەم: ${row.minMinutesLate}`,
+          `   ${bar}`
+        );
       }
-      lines.push(
-        `   ناوەند: ${row.avgMinutesLate} خول · زۆر: ${row.maxMinutesLate} · کەم: ${row.minMinutesLate}`,
-        `   ${bar}`,
-        ''
-      );
+      lines.push('');
     });
+  }
+  const absentees = report.rows.filter((r) => r.absentDays > 0);
+  if (absentees.length) {
+    lines.push(
+      'کۆی غایب (ئەم هەفتەیە):',
+      ...absentees.map((r) => `· ${r.name || r.userId}: ${r.absentDays} ڕۆژ`),
+      ''
+    );
   }
   if (report.excluded.length) {
     lines.push(
@@ -252,17 +263,19 @@ export function formatWeeklyLatenessText(report: WeeklyLatenessReport): string {
       ''
     );
   }
-  lines.push('کاتەکان بەپێی وادەی هەر ڕۆژ (بەیانی / هەینی / ٤:٠٠).');
+  lines.push('کاتەکان بەپێی وادەی هەر ڕۆژ (بەیانی / هەینی / ٤:٠٠). غایب = دواکەوتن نییە.');
   return lines.filter((line, i, arr) => !(line === '' && arr[i - 1] === '')).join('\n');
 }
 
 export function formatLatenessCaption(report: WeeklyLatenessReport): string {
-  const top = report.rows
-    .slice(0, 8)
-    .map((row, i) => {
-      const absent = row.absentDays > 0 ? ` · غایب ${row.absentDays}` : '';
-      return `${i + 1}) ${row.name}: ${row.lateDays}/${row.attendanceDays} · ناوەند ${row.avgMinutesLate}خ · زۆر ${row.maxMinutesLate}${absent}`;
-    });
+  const top = report.rows.slice(0, 8).map((row, i) => {
+    const name = row.name || String(row.userId);
+    if (row.attendanceDays === 0 && row.absentDays > 0) {
+      return `${i + 1}) ${name}: غایب ${row.absentDays}`;
+    }
+    const absent = row.absentDays > 0 ? ` · غایب ${row.absentDays}` : '';
+    return `${i + 1}) ${name}: ${row.lateDays}/${row.attendanceDays} · ناوەند ${row.avgMinutesLate}خ · زۆر ${row.maxMinutesLate}${absent}`;
+  });
   const lines = [
     `دواکەوتنی هەفتە ${report.week.startDate} → ${report.week.endDate}`,
     top.length ? top.join('\n') : 'هیچ داتایەک نییە.',

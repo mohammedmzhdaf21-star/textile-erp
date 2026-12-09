@@ -14,6 +14,7 @@ import {
   type AttendanceEmployee,
 } from './attendance.js';
 import { resolvePersonDisplayName } from './displayName.js';
+import { addLocalDays } from './latenessReport.js';
 import { readControlOwner } from './owner.js';
 import { isApprovedPointMember, listPointMembers } from './pointMembers.js';
 import { reverseAttendancePointsForDay } from './points.js';
@@ -254,6 +255,39 @@ export function settleDailyAbsences(options?: {
     skippedAlreadyAbsent,
     ownerNotified: false,
   };
+}
+
+/**
+ * Catch up any local days whose 23:30 window has already passed (including
+ * yesterday when the bot restarts after midnight). Idempotent per day.
+ */
+export function settleRecentAbsenceDays(options?: {
+  now?: Date;
+  timeZone?: string;
+  /** How many calendar days back from today to consider (default 7). */
+  lookbackDays?: number;
+}): SettleAbsencesResult[] {
+  const timeZone = options?.timeZone || getAttendanceTimezone();
+  const now = options?.now || new Date();
+  const lookback = Math.max(1, Math.min(31, options?.lookbackDays ?? 7));
+  const { localDate: today } = getZonedParts(now, timeZone);
+  const results: SettleAbsencesResult[] = [];
+
+  for (let offset = lookback; offset >= 0; offset -= 1) {
+    const localDate = addLocalDays(today, -offset);
+    const isToday = localDate === today;
+    if (isToday && !isPastAttendanceDayClose(now, timeZone)) continue;
+    // Past days are always eligible; today only after 23:30.
+    const result = settleDailyAbsences({
+      now,
+      timeZone,
+      forceDate: localDate,
+      // Past days: skip the "too early today" gate inside settleDailyAbsences.
+      force: !isToday,
+    });
+    results.push(result);
+  }
+  return results;
 }
 
 export function markAbsentOwnerNotified(localDate: string): void {
