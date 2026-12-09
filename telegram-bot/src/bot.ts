@@ -105,6 +105,7 @@ import {
   canUseTasks,
   tasksDisabledEmployeeMessage,
 } from './features.js';
+import { recordOutboundMessage } from './outboundMessages.js';
 import type { BotProfile, TelegramUpdate, TelegramUser } from './types.js';
 
 function takerFromUser(user: TelegramUser) {
@@ -288,7 +289,10 @@ export class StandaloneTelegramBot {
         // fall through to send
       }
     }
-    await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
+    await this.api.sendMessage(chatId, text, {
+      reply_markup: this.homeKb(userId),
+      track: { kind: 'attendance' },
+    });
     return true;
   }
 
@@ -307,7 +311,7 @@ export class StandaloneTelegramBot {
         ]
           .filter(Boolean)
           .join('\n'),
-        { reply_markup: this.homeKb(userId) }
+        { reply_markup: this.homeKb(userId), track: { kind: 'attendance' } }
       );
       await askAttendanceWorkBranch(this.api, userId, { completion: done });
       return;
@@ -328,7 +332,10 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         [intro, '', 'بەستەری کامێرا ئامادە نییە.', ...fallbackLines].join('\n'),
-        { reply_markup: pointCameraKeyboard('attendance', { userId }) }
+        {
+          reply_markup: pointCameraKeyboard('attendance', { userId }),
+          track: { kind: 'attendance' },
+        }
       );
       return;
     }
@@ -341,10 +348,14 @@ export class StandaloneTelegramBot {
         '٢) ئەگەر پەڕەکە نەکرانەوە یان «Visit Site» دەرکەوت — داخستی بکە و سێڵفی لەم چاتە بنێرە.',
         'ئەم ئەرکە «وەرگرتن» و ئەرکی چالاک ناگرێتەوە.',
       ].join('\n'),
-      { reply_markup: pointCameraWebAppInline(url, 'attendance') }
+      {
+        reply_markup: pointCameraWebAppInline(url, 'attendance'),
+        track: { kind: 'attendance' },
+      }
     );
     await this.api.sendMessage(chatId, fallbackLines.join('\n'), {
       reply_markup: pointCameraKeyboard('attendance', { userId }),
+      track: { kind: 'attendance' },
     });
   }
 
@@ -391,7 +402,10 @@ export class StandaloneTelegramBot {
       : recorded.replaced
         ? `✅ هەمان سێڵفی نوێکرایەوە (لە چات).\n${statusLine}`
         : `ℹ️ پێشتر ئەمڕۆ ئامادەبوونت تۆمار کراوە.\n${statusLine}`;
-    await this.api.sendMessage(chatId, msg, { reply_markup: this.homeKb(user.id) });
+    await this.api.sendMessage(chatId, msg, {
+      reply_markup: this.homeKb(user.id),
+      track: { kind: 'attendance' },
+    });
     await askAttendanceWorkBranch(this.api, user.id, { completion: recorded.completion });
   }
 
@@ -441,7 +455,10 @@ export class StandaloneTelegramBot {
     const url = this.buildLiveCameraUrl(branchId, workId, kind, userId);
     const prompt = this.cameraPrompt(branchId, workId, kind, userId);
     if (!url) {
-      await this.api.sendMessage(chatId, prompt.text, { reply_markup: prompt.reply_markup });
+      await this.api.sendMessage(chatId, prompt.text, {
+        reply_markup: prompt.reply_markup,
+        track: { kind: 'task' },
+      });
       return;
     }
     const intro = note || 'دوگمەی خوارەوە دابگرە بۆ کردنەوەی کامێرا (بەستەری ئێستا):';
@@ -453,9 +470,11 @@ export class StandaloneTelegramBot {
       : '';
     await this.api.sendMessage(chatId, [intro, '', prompt.text, ngrokFreeHint].filter(Boolean).join('\n'), {
       reply_markup: pointCameraWebAppInline(url, kind),
+      track: { kind: 'task' },
     });
     await this.api.sendMessage(chatId, 'بۆ کردنەوەی دووبارە یان نوێکردنەوە:', {
       reply_markup: prompt.reply_markup,
+      track: { kind: 'task' },
     });
   }
 
@@ -684,6 +703,7 @@ export class StandaloneTelegramBot {
           branchId: result.branch.id,
           workId: result.work.id,
         });
+        // edit keeps same message_id; record for scrub when this was a fresh path later.
         await this.api.editMessageText(
           chatId,
           messageId,
@@ -699,6 +719,12 @@ export class StandaloneTelegramBot {
           ].join('\n'),
           { reply_markup: { inline_keyboard: [[{ text: 'ئەرکەکانی من', callback_data: 'p:m' }]] } }
         );
+        recordOutboundMessage({
+          userId: user.id,
+          messageId,
+          kind: 'task',
+          preview: `ئەرکت وەرگرت: ${result.work.title}`,
+        });
         await this.sendLiveCameraOpen(
           chatId,
           result.branch.id,
@@ -918,7 +944,10 @@ export class StandaloneTelegramBot {
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
+        await this.api.sendMessage(chatId, text, {
+          reply_markup: this.homeKb(userId),
+          track: { kind: 'task' },
+        });
       }
       return;
     }
@@ -928,7 +957,10 @@ export class StandaloneTelegramBot {
     if (messageId != null) {
       await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
     } else {
-      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      await this.api.sendMessage(chatId, text, {
+        reply_markup: markup,
+        track: { kind: 'task' },
+      });
     }
   }
 
@@ -983,6 +1015,7 @@ export class StandaloneTelegramBot {
       } else {
         await this.api.sendMessage(chatId, text, {
           reply_markup: pointBranchesInlineKeyboard(listBranches()),
+          track: { kind: 'task' },
         });
       }
       return;
@@ -1004,7 +1037,10 @@ export class StandaloneTelegramBot {
       if (messageId != null && !opts?.fromAttendanceBranchPick) {
         await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: markup });
+        await this.api.sendMessage(chatId, text, {
+          reply_markup: markup,
+          track: { kind: 'task' },
+        });
       }
     } catch (error: any) {
       // Fallback if edit fails or payload is too large for Telegram.
@@ -1021,7 +1057,7 @@ export class StandaloneTelegramBot {
         ]
           .filter(Boolean)
           .join('\n'),
-        { reply_markup: this.homeKb(userId) }
+        { reply_markup: this.homeKb(userId), track: { kind: 'task' } }
       );
     }
   }
@@ -1034,7 +1070,10 @@ export class StandaloneTelegramBot {
       if (messageId != null) {
         await this.api.editMessageText(chatId, messageId, text);
       } else {
-        await this.api.sendMessage(chatId, text, { reply_markup: this.homeKb(userId) });
+        await this.api.sendMessage(chatId, text, {
+          reply_markup: this.homeKb(userId),
+          track: { kind: 'task' },
+        });
       }
       return;
     }
@@ -1044,7 +1083,10 @@ export class StandaloneTelegramBot {
     if (messageId != null) {
       await this.api.editMessageText(chatId, messageId, text, { reply_markup: markup });
     } else {
-      await this.api.sendMessage(chatId, text, { reply_markup: markup });
+      await this.api.sendMessage(chatId, text, {
+        reply_markup: markup,
+        track: { kind: 'task' },
+      });
     }
   }
 
@@ -1431,7 +1473,7 @@ export class StandaloneTelegramBot {
       await this.api.sendMessage(
         chatId,
         [formatBalanceLine(user.id), '', 'دوایین جووڵەکان:', formatLedgerLines(ledger)].join('\n'),
-        { reply_markup: this.homeKb(userId) }
+        { reply_markup: this.homeKb(userId), track: { kind: 'task' } }
       );
       return;
     }

@@ -1,5 +1,9 @@
 import { Agent, setGlobalDispatcher } from 'undici';
-import type { TelegramUpdate, TelegramUser } from './types.js';
+import {
+  recordOutboundFromSendResult,
+  type OutboundKind,
+} from './outboundMessages.js';
+import type { TelegramMessage, TelegramUpdate, TelegramUser } from './types.js';
 
 type ApiResponse<T> = {
   ok: boolean;
@@ -124,18 +128,55 @@ export class TelegramApi {
     );
   }
 
-  sendMessage(
+  async sendMessage(
     chatId: number | string,
     text: string,
     options?: {
       reply_markup?: Record<string, unknown>;
+      /** When set, persist message_id for later scrub / audit. */
+      track?: { kind: OutboundKind };
     }
-  ) {
-    return this.call('sendMessage', {
+  ): Promise<TelegramMessage> {
+    const result = await this.call<TelegramMessage>('sendMessage', {
       chat_id: chatId,
       text,
       disable_web_page_preview: true,
       ...(options?.reply_markup ? { reply_markup: options.reply_markup } : {}),
+    });
+    if (options?.track) {
+      recordOutboundFromSendResult(chatId, result, options.track.kind, text);
+    }
+    return result;
+  }
+
+  forwardMessage(
+    toChatId: number | string,
+    fromChatId: number | string,
+    messageId: number,
+    options?: { disable_notification?: boolean }
+  ) {
+    return this.call<TelegramMessage>('forwardMessage', {
+      chat_id: toChatId,
+      from_chat_id: fromChatId,
+      message_id: messageId,
+      disable_notification: options?.disable_notification !== false,
+    });
+  }
+
+  deleteMessage(chatId: number | string, messageId: number) {
+    return this.call<boolean>('deleteMessage', {
+      chat_id: chatId,
+      message_id: messageId,
+    });
+  }
+
+  /** Telegram allows up to 100 ids per call. */
+  deleteMessages(chatId: number | string, messageIds: number[]) {
+    const unique = [...new Set(messageIds.map((id) => Math.trunc(id)).filter((id) => id > 0))];
+    if (unique.length === 0) return Promise.resolve(true);
+    return this.call<boolean>('deleteMessages', {
+      chat_id: chatId,
+      message_ids: unique.slice(0, 100),
     });
   }
 
@@ -150,6 +191,7 @@ export class TelegramApi {
       caption?: string;
       filename?: string;
       reply_markup?: Record<string, unknown>;
+      track?: { kind: OutboundKind };
     }
   ) {
     const filename = options?.filename || 'photo.jpg';
@@ -199,6 +241,9 @@ export class TelegramApi {
       }
       if (!response.ok || !payload.ok) {
         throw new Error(payload.description || 'Telegram sendPhoto failed');
+      }
+      if (options?.track) {
+        recordOutboundFromSendResult(chatId, payload.result, options.track.kind, options.caption);
       }
       return payload.result;
     } finally {

@@ -96,7 +96,8 @@ export async function askAttendanceWorkBranch(
     try {
       await api.sendMessage(
         userId,
-        'هیچ لقێک نییە بۆ هەڵبژاردن — لە بۆتی زانیاری لق زیاد بکە.'
+        'هیچ لقێک نییە بۆ هەڵبژاردن — لە بۆتی زانیاری لق زیاد بکە.',
+        { track: { kind: 'attendance' } }
       );
     } catch (error) {
       console.error('[attendance] work-branch empty DM failed', error);
@@ -117,6 +118,7 @@ export async function askAttendanceWorkBranch(
   try {
     await api.sendMessage(userId, lines.join('\n'), {
       reply_markup: pointAttendanceWorkBranchInlineKeyboard(branches, date, selected),
+      track: { kind: 'attendance' },
     });
     return true;
   } catch (error) {

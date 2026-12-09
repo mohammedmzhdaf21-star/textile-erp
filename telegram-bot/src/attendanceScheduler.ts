@@ -100,6 +100,7 @@ export async function sendAttendanceReminderToUser(
       );
       await options.api.sendMessage(userId, text, {
         reply_markup: pointCameraWebAppInline(url, 'attendance'),
+        track: { kind: 'attendance' },
       });
     } else {
       await options.api.sendMessage(
@@ -108,13 +109,15 @@ export async function sendAttendanceReminderToUser(
           text,
           '',
           'CAMERA_WEBAPP_URL دانەنراوە — لە چاتی بۆت /start بکە و دووبارە هەوڵبدە.',
-        ].join('\n')
+        ].join('\n'),
+        { track: { kind: 'attendance' } }
       );
     }
     // Replace any sticky task reply keyboard with attendance-only (or tester full) home.
     try {
       await options.api.sendMessage(userId, 'مێنووی سەرەکی:', {
         reply_markup: pointHomeKeyboard({ userId }),
+        track: { kind: 'attendance' },
       });
     } catch (keyboardError) {
       console.error('[attendance] home keyboard refresh failed for', userId, keyboardError);

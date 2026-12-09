@@ -341,6 +341,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           try {
             await options.api.sendMessage(auth.userId, msg, {
               reply_markup: pointHomeKeyboard({ userId: auth.userId }),
+              track: { kind: 'attendance' },
             });
           } catch (error) {
             console.error('[attendance] ack DM failed', error);
@@ -374,6 +375,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           try {
             await options.api.sendMessage(auth.userId, tasksDisabledEmployeeMessage(), {
               reply_markup: pointHomeKeyboard({ userId: auth.userId }),
+              track: { kind: 'attendance' },
             });
           } catch (error) {
             console.error('[camera] tasks-disabled notice failed', error);
@@ -480,13 +482,17 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             filename: `${result.work.id}-${kind}-${count}.jpg`,
             caption,
             reply_markup: inlineMarkup,
+            track: { kind: 'task' },
           });
           // Keep camera available while more photos are needed (fresh URL at send time).
           if (needMore) {
             await options.api.sendMessage(
               auth.userId,
               `کامێرا بۆ وێنەی ${kind === 'before' ? 'پێش' : 'دوای'}ی تر (${progress}) — دوگمەی خوارەوە:`,
-              { reply_markup: pointCameraWebAppInline(cameraUrl, kind) }
+              {
+                reply_markup: pointCameraWebAppInline(cameraUrl, kind),
+                track: { kind: 'task' },
+              }
             );
           }
           await options.api.sendMessage(
@@ -498,7 +504,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 : kind === 'before'
                   ? 'ئێستا دەتوانیت «تەواوبوونی ئەرک» دابگرە.'
                   : 'ئێستا دەتوانیت «تەواوکردن / داخستن» دابگرە.',
-            { reply_markup: replyKeyboard }
+            { reply_markup: replyKeyboard, track: { kind: 'task' } }
           );
           delivered = true;
         } catch (error: any) {
