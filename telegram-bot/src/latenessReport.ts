@@ -21,7 +21,10 @@ export type WeekRange = {
 export type EmployeeLatenessStats = {
   userId: number;
   name: string;
+  /** Present (selfie / owner-adjusted) days only — excludes absent. */
   attendanceDays: number;
+  /** Days marked absent at 23:30 close (not counted in late minutes). */
+  absentDays: number;
   lateDays: number;
   lateRate: number;
   /** Mean minutes late across late days only (0 if none). */
@@ -92,11 +95,12 @@ export function shiftWeek(week: WeekRange, deltaWeeks: number): WeekRange {
   return weekRangeContaining(addLocalDays(week.startDate, deltaWeeks * 7));
 }
 
-/** Minutes late vs that day's deadline (morning / Friday / afternoon shift). */
+/** Minutes late vs that day's deadline (morning / Friday / afternoon shift). Absent → 0. */
 export function minutesLateForCompletion(
   completion: AttendanceCompletion,
   timeZone = getAttendanceTimezone()
 ): number {
+  if (completion.absent) return 0;
   const at = new Date(completion.at);
   if (Number.isNaN(at.getTime())) return 0;
   const parts = getZonedParts(at, timeZone);
@@ -142,17 +146,20 @@ export function buildWeeklyLatenessReport(opts?: {
   );
 
   const store = readAttendanceStore();
-  const byUser = new Map<number, number[]>();
+  const byUser = new Map<number, { lateMinutes: number[]; absentDays: number }>();
 
   for (const localDate of week.dates) {
     const day = store.completions[localDate];
     if (!day) continue;
     for (const completion of Object.values(day)) {
       if (!completion || !Number.isFinite(completion.userId)) continue;
-      const lateMin = minutesLateForCompletion(completion, timeZone);
-      const list = byUser.get(completion.userId) || [];
-      list.push(lateMin);
-      byUser.set(completion.userId, list);
+      const bucket = byUser.get(completion.userId) || { lateMinutes: [], absentDays: 0 };
+      if (completion.absent) {
+        bucket.absentDays += 1;
+      } else {
+        bucket.lateMinutes.push(minutesLateForCompletion(completion, timeZone));
+      }
+      byUser.set(completion.userId, bucket);
     }
   }
 
@@ -160,7 +167,7 @@ export function buildWeeklyLatenessReport(opts?: {
   const approvedIds = new Set(listPointMembers('approved').map((m) => m.userId));
 
   const rows: EmployeeLatenessStats[] = [];
-  for (const [userId, lateMinutes] of byUser) {
+  for (const [userId, bucket] of byUser) {
     if (exclude.has(userId)) {
       excluded.push({
         userId,
@@ -173,6 +180,7 @@ export function buildWeeklyLatenessReport(opts?: {
     if (approvedIds.size > 0 && !approvedIds.has(userId) && !store.employees[String(userId)]) {
       continue;
     }
+    const lateMinutes = bucket.lateMinutes;
     const attendanceDays = lateMinutes.length;
     const lateOnly = lateMinutes.filter((m) => m > 0);
     const lateDays = lateOnly.length;
@@ -184,6 +192,7 @@ export function buildWeeklyLatenessReport(opts?: {
       userId,
       name: displayNameFor(userId),
       attendanceDays,
+      absentDays: bucket.absentDays,
       lateDays,
       lateRate: attendanceDays > 0 ? lateDays / attendanceDays : 0,
       avgMinutesLate,
@@ -224,7 +233,12 @@ export function formatWeeklyLatenessText(report: WeeklyLatenessReport): string {
       const bar = '█'.repeat(barLen) || '·';
       lines.push(
         `${index + 1}. ${row.name}`,
-        `   دواکەوتن: ${row.lateDays}/${row.attendanceDays} (${formatLatenessRate(row.lateRate)})`,
+        `   دواکەوتن: ${row.lateDays}/${row.attendanceDays} (${formatLatenessRate(row.lateRate)})`
+      );
+      if (row.absentDays > 0) {
+        lines.push(`   غایب: ${row.absentDays} ڕۆژ (لە خولەکی دواکەوتن ناژمێردرێت)`);
+      }
+      lines.push(
         `   ناوەند: ${row.avgMinutesLate} خول · زۆر: ${row.maxMinutesLate} · کەم: ${row.minMinutesLate}`,
         `   ${bar}`,
         ''
@@ -245,10 +259,10 @@ export function formatWeeklyLatenessText(report: WeeklyLatenessReport): string {
 export function formatLatenessCaption(report: WeeklyLatenessReport): string {
   const top = report.rows
     .slice(0, 8)
-    .map(
-      (row, i) =>
-        `${i + 1}) ${row.name}: ${row.lateDays}/${row.attendanceDays} · ناوەند ${row.avgMinutesLate}خ · زۆر ${row.maxMinutesLate}`
-    );
+    .map((row, i) => {
+      const absent = row.absentDays > 0 ? ` · غایب ${row.absentDays}` : '';
+      return `${i + 1}) ${row.name}: ${row.lateDays}/${row.attendanceDays} · ناوەند ${row.avgMinutesLate}خ · زۆر ${row.maxMinutesLate}${absent}`;
+    });
   const lines = [
     `دواکەوتنی هەفتە ${report.week.startDate} → ${report.week.endDate}`,
     top.length ? top.join('\n') : 'هیچ داتایەک نییە.',

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   getAttendanceTimezone,
+  getCompletionForDate,
   getZonedParts,
   hasCompletedAttendanceToday,
   listEmployees,
@@ -390,7 +391,9 @@ export function settleMandatoryMisses(options?: {
       if (isAttendanceWorkTitle(work.title)) {
         if (!isAttendanceWorkVisibleToday(work.title, now)) continue;
         for (const employee of employees) {
-          if (hasCompletedAttendanceToday(employee.userId, now)) continue;
+          // Present selfie or absent placeholder — no mandatory-miss charge.
+          // Absent is recorded at 23:30 and is not treated as lateness.
+          if (getCompletionForDate(employee.userId, localDate)) continue;
           const idem = `man:${branch.id}:${work.id}:${employee.userId}:${localDate}`;
           const entry = appendEntry(
             store,

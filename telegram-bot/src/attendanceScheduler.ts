@@ -5,6 +5,7 @@ import {
   getZonedParts,
   hasCompletedAttendanceToday,
   isAnyReminderMinute,
+  isPastAttendanceDayClose,
   isReminderDue,
   isReminderDueForEmployee,
   listEmployees,
@@ -13,10 +14,17 @@ import {
   todayAttendanceTitle,
   wasReminderSentToday,
 } from './attendance.js';
+import {
+  formatAbsenteesOwnerMessage,
+  markAbsentOwnerNotified,
+  settleDailyAbsences,
+  wasAbsentOwnerNotified,
+} from './attendanceAbsent.js';
 import { flushPendingAttendancePosts } from './attendanceNotify.js';
 import { TelegramApi } from './api.js';
 import { buildCameraUrl } from './cameraServer.js';
 import { loadEnvKey } from './env.js';
+import { readControlOwner } from './owner.js';
 import { isApprovedPointMember } from './pointMembers.js';
 import { pointCameraWebAppInline, pointHomeKeyboard } from './keyboards.js';
 
@@ -199,6 +207,36 @@ export function startAttendanceScheduler(options: AttendanceSchedulerOptions): N
           console.log(
             `[attendance] reminder pass attempted=${result.attempted} sent=${result.sent} tz=${getAttendanceTimezone()}`
           );
+        }
+      }
+      if (isPastAttendanceDayClose(now)) {
+        const abs = settleDailyAbsences({ now });
+        if (abs.ran) {
+          console.log(
+            `[attendance] absent settle localDate=${abs.localDate} marked=${abs.marked.length} present=${abs.skippedPresent} alreadyAbsent=${abs.skippedAlreadyAbsent}`
+          );
+          if (!wasAbsentOwnerNotified(abs.localDate)) {
+            const owner =
+              process.env.TELEGRAM_CONTROL_OWNER_ID?.trim() ||
+              readControlOwner()?.telegramUserId ||
+              null;
+            if (owner) {
+              try {
+                await options.api.sendMessage(
+                  owner,
+                  formatAbsenteesOwnerMessage(
+                    abs.localDate,
+                    abs.marked.map((m) => ({ userId: m.userId, name: m.name }))
+                  )
+                );
+                markAbsentOwnerNotified(abs.localDate);
+              } catch (notifyError) {
+                console.error('[attendance] absent owner notify failed', notifyError);
+              }
+            } else {
+              markAbsentOwnerNotified(abs.localDate);
+            }
+          }
         }
       }
     } catch (error) {

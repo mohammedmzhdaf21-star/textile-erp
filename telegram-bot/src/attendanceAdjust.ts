@@ -217,7 +217,7 @@ export function resolveOriginalPhotoTime(
   previous: AttendanceCompletion | null,
   timeZone = getAttendanceTimezone()
 ): { originalAt: string | null; originalLocalTime: string | null } {
-  if (!previous) return { originalAt: null, originalLocalTime: null };
+  if (!previous || previous.absent) return { originalAt: null, originalLocalTime: null };
   if (previous.originalAt) {
     return {
       originalAt: previous.originalAt,
@@ -299,6 +299,7 @@ export function adjustAttendanceCheckIn(input: {
     listPointMembers().find((m) => m.userId === input.targetUserId)?.username ??
     null;
 
+  const previousAbsent = Boolean(previous?.absent);
   const branchId =
     input.branchId !== undefined ? input.branchId : previous?.workBranchId ?? null;
   const branchName =
@@ -306,7 +307,8 @@ export function adjustAttendanceCheckIn(input: {
       ? input.branchName
       : previous?.workBranchName ?? null;
 
-  if (!previous && (!branchId || !branchName)) {
+  // New day or converting absent → attended needs a branch.
+  if ((!previous || previousAbsent) && (!branchId || !branchName)) {
     throw new Error('بۆ دروستکردنی تۆماری نوێ پێویستە لق هەڵبژێردرێت.');
   }
 
@@ -334,21 +336,26 @@ export function adjustAttendanceCheckIn(input: {
     localDate: input.localDate,
     localTime,
     late,
-    photoPath: previous?.photoPath ?? null,
-    clientUploadId: previous?.clientUploadId ?? `owner_adjust_${input.localDate}`,
-    groupPostedAt: previous?.groupPostedAt ?? null,
-    groupMessageId: previous?.groupMessageId ?? null,
+    absent: false,
+    photoPath: previousAbsent ? null : previous?.photoPath ?? null,
+    clientUploadId: previousAbsent
+      ? `owner_adjust_${input.localDate}`
+      : previous?.clientUploadId ?? `owner_adjust_${input.localDate}`,
+    groupPostedAt: previousAbsent ? null : previous?.groupPostedAt ?? null,
+    groupMessageId: previousAbsent ? null : previous?.groupMessageId ?? null,
     workBranchId: branchId,
     workBranchName: branchName,
-    workBranchAt: previous?.workBranchAt ?? now.toISOString(),
+    workBranchAt: previousAbsent ? now.toISOString() : previous?.workBranchAt ?? now.toISOString(),
     originalAt,
     originalLocalTime,
     adjustedAt: now.toISOString(),
     adjustedBy: input.ownerUserId,
-    adjustedFromLocalTime: previous?.localTime ?? null,
-    adjustedNote: previous
-      ? 'کاتی تۆمارکراوی ئامادەبوون لەلایەن خاوەنەوە ڕێکخرا (وێنە هەر خۆی)'
-      : 'تۆماری ئامادەبوون لەلایەن خاوەنەوە دروستکرا (سێڵفی لەبیرچوو)',
+    adjustedFromLocalTime: previousAbsent ? null : previous?.localTime ?? null,
+    adjustedNote: previousAbsent
+      ? 'غایب لەلایەن خاوەنەوە گۆڕدرا بۆ ئامادەبوون'
+      : previous
+        ? 'کاتی تۆمارکراوی ئامادەبوون لەلایەن خاوەنەوە ڕێکخرا (وێنە هەر خۆی)'
+        : 'تۆماری ئامادەبوون لەلایەن خاوەنەوە دروستکرا (سێڵفی لەبیرچوو)',
   };
 
   upsertAttendanceCompletion(completion);
@@ -357,12 +364,12 @@ export function adjustAttendanceCheckIn(input: {
     ownerUserId: input.ownerUserId,
     targetUserId: input.targetUserId,
     localDate: input.localDate,
-    created: !previous,
+    created: !previous || previousAbsent,
     originalAt,
     originalLocalTime,
-    oldLocalTime: previous?.localTime ?? null,
-    oldAt: previous?.at ?? null,
-    oldLate: previous?.late ?? null,
+    oldLocalTime: previousAbsent ? null : previous?.localTime ?? null,
+    oldAt: previousAbsent ? null : previous?.at ?? null,
+    oldLate: previousAbsent ? null : previous?.late ?? null,
     newLocalTime: localTime,
     newAt: completion.at,
     newLate: late,
@@ -372,9 +379,9 @@ export function adjustAttendanceCheckIn(input: {
 
   return {
     completion,
-    created: !previous,
+    created: !previous || previousAbsent,
     previous,
     audit,
-    lateChanged: Boolean(previous) && previous!.late !== late,
+    lateChanged: Boolean(previous) && !previousAbsent && previous!.late !== late,
   };
 }

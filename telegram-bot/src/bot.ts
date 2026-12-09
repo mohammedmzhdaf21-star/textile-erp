@@ -2,10 +2,13 @@ import { TelegramApi } from './api.js';
 import {
   attendanceCameraBranchId,
   attendanceCameraWorkId,
+  attendanceDayClosedMessage,
   getTodayCompletion,
   getTodayWorkBranch,
   getZonedParts,
   hasCompletedAttendanceToday,
+  isAbsentCompletion,
+  isAttendanceDayClosed,
   recordAttendanceSelfie,
   registerEmployee,
   resolveAttendanceChatId,
@@ -303,8 +306,22 @@ export class StandaloneTelegramBot {
   private async openAttendanceSelfie(chatId: number, userId: number, note?: string) {
     const { localDate } = getZonedParts();
     const title = todayAttendanceTitle(undefined, undefined, userId);
+    if (isAttendanceDayClosed(localDate)) {
+      await this.api.sendMessage(chatId, attendanceDayClosedMessage(localDate), {
+        reply_markup: this.homeKb(userId),
+        track: { kind: 'attendance' },
+      });
+      return;
+    }
     if (hasCompletedAttendanceToday(userId)) {
       const done = getTodayCompletion(userId);
+      if (isAbsentCompletion(done)) {
+        await this.api.sendMessage(chatId, attendanceDayClosedMessage(localDate), {
+          reply_markup: this.homeKb(userId),
+          track: { kind: 'attendance' },
+        });
+        return;
+      }
       await this.api.sendMessage(
         chatId,
         [
@@ -368,6 +385,15 @@ export class StandaloneTelegramBot {
     user: TelegramUser,
     fileId: string
   ): Promise<void> {
+    const { localDate } = getZonedParts();
+    if (isAttendanceDayClosed(localDate)) {
+      clearPointSession(user.id);
+      await this.api.sendMessage(chatId, attendanceDayClosedMessage(localDate), {
+        reply_markup: this.homeKb(user.id),
+        track: { kind: 'attendance' },
+      });
+      return;
+    }
     const identity = resolveEmployeeDisplayName(user.id, {
       username: user.username || null,
       name: resolvePersonDisplayName({
@@ -383,13 +409,24 @@ export class StandaloneTelegramBot {
       `att-${user.id}-${Date.now()}`,
       'before'
     );
-    const recorded = recordAttendanceSelfie({
-      userId: user.id,
-      username: identity.username,
-      name: identity.name,
-      photoPath: saved.localPath,
-      clientUploadId: `chat:${saved.fileId}`,
-    });
+    let recorded;
+    try {
+      recorded = recordAttendanceSelfie({
+        userId: user.id,
+        username: identity.username,
+        name: identity.name,
+        photoPath: saved.localPath,
+        clientUploadId: `chat:${saved.fileId}`,
+      });
+    } catch (error: any) {
+      clearPointSession(user.id);
+      await this.api.sendMessage(
+        chatId,
+        error?.message || attendanceDayClosedMessage(localDate),
+        { reply_markup: this.homeKb(user.id), track: { kind: 'attendance' } }
+      );
+      return;
+    }
     clearPointSession(user.id);
     if (recorded.created || recorded.replaced) {
       try {

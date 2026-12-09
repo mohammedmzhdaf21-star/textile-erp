@@ -61,6 +61,11 @@ export type AttendanceCompletion = {
   adjustedBy?: number | null;
   adjustedFromLocalTime?: string | null;
   adjustedNote?: string | null;
+  /**
+   * Marked absent at 23:30 close when expected but no selfie.
+   * Not late; excluded from lateness minutes; convertible by owner adjust.
+   */
+  absent?: boolean;
 };
 
 export type AttendancePendingPost = {
@@ -82,6 +87,10 @@ export type AttendanceStore = {
   completions: Record<string, Record<string, AttendanceCompletion>>;
   log: AttendanceCompletion[];
   pendingPosts: AttendancePendingPost[];
+  /** localDates whose 23:30 absent sweep already ran (idempotent catch-up). */
+  absentSettledDates?: string[];
+  /** localDates where owner already got the absentees DM. */
+  absentOwnerNotifiedDates?: string[];
 };
 
 let storePathOverride: string | null = null;
@@ -101,6 +110,8 @@ function emptyStore(): AttendanceStore {
     completions: {},
     log: [],
     pendingPosts: [],
+    absentSettledDates: [],
+    absentOwnerNotifiedDates: [],
   };
 }
 
@@ -176,6 +187,12 @@ export function readAttendanceStore(): AttendanceStore {
         parsed.completions && typeof parsed.completions === 'object' ? parsed.completions : {},
       log: Array.isArray(parsed.log) ? parsed.log : [],
       pendingPosts: Array.isArray(parsed.pendingPosts) ? parsed.pendingPosts : [],
+      absentSettledDates: Array.isArray(parsed.absentSettledDates)
+        ? parsed.absentSettledDates.map(String)
+        : [],
+      absentOwnerNotifiedDates: Array.isArray(parsed.absentOwnerNotifiedDates)
+        ? parsed.absentOwnerNotifiedDates.map(String)
+        : [],
     };
   } catch {
     return emptyStore();
@@ -309,6 +326,52 @@ export function isLateForAttendance(
   const atMinutes = parts.hour * 60 + parts.minute;
   const dueMinutes = deadline.hour * 60 + deadline.minute;
   return atMinutes > dueMinutes;
+}
+
+/** Daily attendance window closes at 23:30 Asia/Baghdad. */
+export const ATTENDANCE_DAY_CLOSE = { hour: 23, minute: 30 } as const;
+
+export function isPastAttendanceDayClose(
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): boolean {
+  const parts = getZonedParts(now, timeZone);
+  return parts.hour * 60 + parts.minute >= ATTENDANCE_DAY_CLOSE.hour * 60 + ATTENDANCE_DAY_CLOSE.minute;
+}
+
+/** True when employees may no longer submit a selfie for `localDate`. */
+export function isAttendanceDayClosed(
+  localDate: string,
+  now: Date = new Date(),
+  timeZone = getAttendanceTimezone()
+): boolean {
+  const today = getZonedParts(now, timeZone).localDate;
+  if (localDate < today) return true;
+  if (localDate > today) return false;
+  if (isPastAttendanceDayClose(now, timeZone)) return true;
+  const store = readAttendanceStore();
+  return (store.absentSettledDates || []).includes(localDate);
+}
+
+export function attendanceDayClosedMessage(localDate?: string): string {
+  const day = localDate ? ` (${localDate})` : '';
+  return [
+    '⛔ کاتی ئامادەبوون بۆ ئەم ڕۆژە داخراوە.',
+    `دوای ${ATTENDANCE_DAY_CLOSE.hour}:${String(ATTENDANCE_DAY_CLOSE.minute).padStart(2, '0')} (کاتی بەغدا) ناتوانرێت سێڵفی بنێردرێت${day}.`,
+    'ئەگەر هەڵە بوو، خاوەن دەتوانێت لە بۆتی Info کات ڕێکبخات.',
+  ].join('\n');
+}
+
+export function isAbsentCompletion(
+  completion: AttendanceCompletion | null | undefined
+): boolean {
+  return Boolean(completion?.absent);
+}
+
+/** Present selfie (not absent placeholder). */
+export function hasPresentAttendanceOnDate(userId: number, localDate: string): boolean {
+  const completion = getCompletionForDate(userId, localDate);
+  return Boolean(completion && !completion.absent);
 }
 
 export function isReminderMinute(
@@ -662,6 +725,9 @@ export function recordAttendanceSelfie(input: {
   const at = input.at || new Date();
   const timeZone = input.timeZone || getAttendanceTimezone();
   const parts = getZonedParts(at, timeZone);
+  if (isAttendanceDayClosed(parts.localDate, at, timeZone)) {
+    throw new Error(attendanceDayClosedMessage(parts.localDate));
+  }
   const key = String(input.userId);
   const fresh = readAttendanceStore();
   const employee = fresh.employees[key];
@@ -669,6 +735,10 @@ export function recordAttendanceSelfie(input: {
     throw new Error(
       'تەنها کارمەندی تۆمارکراو دەتوانێت سێڵفی ئامادەبوون بنێرێت. سەرەتا /start لە بۆتی پۆینت بنێرە.'
     );
+  }
+  const existingAbsent = fresh.completions[parts.localDate]?.[key];
+  if (existingAbsent?.absent) {
+    throw new Error(attendanceDayClosedMessage(parts.localDate));
   }
   // Display name comes from the stored employee record (Telegram id), never a
   // Mini App / camera-token placeholder like "user".

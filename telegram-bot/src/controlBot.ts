@@ -1132,23 +1132,29 @@ export class ControlTelegramBot {
       branchName: opts?.branchName || existing?.workBranchName || undefined,
       creating: Boolean(opts?.creating || !existing),
     });
-    const photoTakenLabel = existing
-      ? existing.originalLocalTime || existing.localTime
-      : null;
+    const isAbsent = Boolean(existing?.absent);
+    const photoTakenLabel =
+      existing && !isAbsent
+        ? existing.originalLocalTime || existing.localTime
+        : null;
     const lines = [
       existing
-        ? 'تۆماری ئێستا:'
+        ? isAbsent
+          ? 'تۆماری ئێستا: غایب (دەتوانیت بیکەیتە ئامادەبوون).'
+          : 'تۆماری ئێستا:'
         : 'هیچ تۆمارێک نییە — تۆماری نوێ دروست دەکرێت.',
       `کارمەند: ${name}`,
       `ڕۆژ: ${localDate}`,
       photoTakenLabel ? `📷 وێنە گیراوە لە: ${photoTakenLabel}` : null,
-      existing
+      existing && !isAbsent
         ? `🕒 کاتی تۆمارکراوی ئامادەبوون: ${existing.localTime} — ${existing.late ? 'دواکەوتوو' : 'لە کاتدا'}`
         : null,
       existing?.workBranchName || opts?.branchName
         ? `لق: ${existing?.workBranchName || opts?.branchName}`
         : null,
-      existing?.photoPath ? 'وێنەی سێڵفی دەمێنێتەوە (تەنها کات دەگۆڕدرێت).' : null,
+      existing?.photoPath && !isAbsent
+        ? 'وێنەی سێڵفی دەمێنێتەوە (تەنها کات دەگۆڕدرێت).'
+        : null,
       '',
       'کاتی دروستی ئامادەبوون بنووسە (HH:MM:SS یان HH:MM، کاتی بەغدا).',
       'نموونە: 09:16:11 یان 08:55 — دەکرێت پێش کاتی وێنەکە بێت.',
@@ -2338,7 +2344,8 @@ export class ControlTelegramBot {
     if (parsed.kind === 'adjust_date') {
       await answer();
       const existing = getCompletionForDate(parsed.userId, parsed.localDate);
-      if (!existing) {
+      const needsBranch = !existing || (existing.absent && !existing.workBranchId);
+      if (needsBranch) {
         const branches = listBranches();
         if (branches.length === 0) {
           await this.api.editMessageText(
@@ -2352,7 +2359,9 @@ export class ControlTelegramBot {
           chatId,
           messageId,
           [
-            'تۆمار نییە بۆ ئەم ڕۆژە — دروستکردن.',
+            existing?.absent
+              ? 'غایب تۆمارکراوە — گۆڕین بۆ ئامادەبوون.'
+              : 'تۆمار نییە بۆ ئەم ڕۆژە — دروستکردن.',
             `کارمەند: ${getPointMember(parsed.userId) ? pointMemberDisplayLabel(getPointMember(parsed.userId)!) : parsed.userId}`,
             `ڕۆژ: ${parsed.localDate}`,
             '',

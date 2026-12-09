@@ -28,7 +28,7 @@ function buildChartPayload(report: WeeklyLatenessReport) {
     bars: report.rows.slice(0, 12).map((row) => ({
       label: row.name,
       value: row.avgMinutesLate,
-      detail: `${row.lateDays}/${row.attendanceDays} late (${formatLatenessRate(row.lateRate)}) · avg ${row.avgMinutesLate}m · max ${row.maxMinutesLate}m · min ${row.minMinutesLate}m`,
+      detail: `${row.lateDays}/${row.attendanceDays} late (${formatLatenessRate(row.lateRate)}) · avg ${row.avgMinutesLate}m · max ${row.maxMinutesLate}m · min ${row.minMinutesLate}m${row.absentDays ? ` · absent ${row.absentDays}` : ''}`,
     })),
     footer: report.excluded.length
       ? `Excluded: ${report.excluded.map((e) => e.name).join(', ')}`

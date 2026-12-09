@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
 import {
   attendanceCameraBranchId,
+  attendanceDayClosedMessage,
   getZonedParts,
+  isAttendanceDayClosed,
   recordAttendanceSelfie,
   resolveEmployeeDisplayName,
 } from './attendance.js';
@@ -302,6 +304,19 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         // Also catches mis-tagged before/after uploads aimed at attendance titles.
         if (asAttendance) {
           const { localDate } = getZonedParts();
+          if (isAttendanceDayClosed(localDate)) {
+            const closed = attendanceDayClosedMessage(localDate);
+            try {
+              await options.api.sendMessage(auth.userId, closed, {
+                reply_markup: pointHomeKeyboard({ userId: auth.userId }),
+                track: { kind: 'attendance' },
+              });
+            } catch {
+              // ignore DM failure
+            }
+            sendJson(res, 403, { ok: false, error: closed });
+            return;
+          }
           // Synthetic att branch is preferred; real attendance-title works are also accepted.
           if (
             body.branchId !== attendanceCameraBranchId() &&
