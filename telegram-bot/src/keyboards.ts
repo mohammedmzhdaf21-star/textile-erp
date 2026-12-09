@@ -778,7 +778,8 @@ export function pointCameraKeyboard(
       : opts?.userId != null
         ? canUseTasks(opts.userId)
         : isTasksEnabled();
-  if (_kind === 'attendance' && !tasksEnabled) {
+  // Never expose «ئەرکەکانی من» while tasks are off for this user (sticky reply keyboards leak).
+  if (!tasksEnabled) {
     return {
       keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.back]],
       resize_keyboard: true,
@@ -787,6 +788,20 @@ export function pointCameraKeyboard(
   return {
     keyboard: [[BTN.openCamera], [BTN.refreshCamera], [BTN.myTasks, BTN.back]],
     resize_keyboard: true,
+  };
+}
+
+/** Flat reply-keyboard labels an employee would see on Point home (for dry-checks / audits). */
+export function previewPointHomeMenuLabels(userId: number): {
+  userId: number;
+  canUseTasks: boolean;
+  labels: string[];
+} {
+  const kb = pointHomeKeyboard({ userId });
+  return {
+    userId,
+    canUseTasks: canUseTasks(userId),
+    labels: kb.keyboard.flat().map((cell) => (typeof cell === 'string' ? cell : String(cell))),
   };
 }
 

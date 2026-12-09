@@ -649,7 +649,7 @@ export class StandaloneTelegramBot {
         await answer('هەڵە');
         await this.api.sendMessage(
           chatId,
-          `نەتوانرا ئەرکەکانی لق پیشان بدرێن.\n${error?.message || 'هەڵەی نەزانراو'}`,
+          `نەتوانرا لقی کار تۆمار بکرێت.\n${error?.message || 'هەڵەی نەزانراو'}`,
           { reply_markup: this.homeKb(userId) }
         );
       }

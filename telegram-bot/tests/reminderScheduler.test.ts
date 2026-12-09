@@ -44,8 +44,10 @@ describe('attendance reminder force + markSent', () => {
         { force: true, markSent: false, now }
       );
       assert.equal(result.sent, true);
-      assert.equal(sent.length, 1);
+      // Reminder + follow-up home keyboard (replaces sticky task reply keyboards).
+      assert.equal(sent.length, 2);
       assert.match(sent[0]!.text, /بیرخستنەوەی ئامادەبوون/);
+      assert.match(sent[1]!.text, /مێنووی سەرەکی/);
       assert.equal(att.wasReminderSentToday(7, now), false);
 
       const marked = await sched.sendAttendanceReminderToUser(

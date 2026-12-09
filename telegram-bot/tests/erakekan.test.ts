@@ -706,4 +706,34 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(raw.branches[0]!.works[0]!.title, 'ئەرکی کۆن');
     });
   });
+
+  it('recalls non-attendance point queue to listed without deleting defs', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const real = erakekan.addWork('C', 'گسکدان').work;
+      const att = erakekan.addWork('C', 'کاتژمێر 9:00 ی بەیانی لە دەوام بیت').work;
+      erakekan.assignWorksToPoint('C', [real.id, att.id]);
+
+      const taken = erakekan.takeWork('C', real.id, {
+        userId: 99,
+        username: 'x',
+        name: 'Emp',
+      });
+      assert.equal(taken.work.status, 'taken');
+
+      const { recalled } = erakekan.recallNonAttendancePointQueueToListed();
+      assert.equal(recalled.length, 1);
+      assert.equal(recalled[0]!.title, 'گسکدان');
+      assert.equal(recalled[0]!.previousStatus, 'taken');
+
+      const afterReal = erakekan.findWork('C', real.id)!;
+      assert.equal(afterReal.work.status, 'listed');
+      assert.equal(afterReal.work.takenBy, null);
+      assert.equal(afterReal.work.assignedAt, null);
+
+      const afterAtt = erakekan.findWork('C', att.id)!;
+      assert.equal(afterAtt.work.status, 'open');
+      assert.equal(erakekan.listOpenWorks('C').length, 1);
+    });
+  });
 });

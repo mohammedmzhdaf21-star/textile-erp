@@ -17,7 +17,7 @@ import { TelegramApi } from './api.js';
 import { buildCameraUrl } from './cameraServer.js';
 import { loadEnvKey } from './env.js';
 import { isApprovedPointMember } from './pointMembers.js';
-import { pointCameraWebAppInline } from './keyboards.js';
+import { pointCameraWebAppInline, pointHomeKeyboard } from './keyboards.js';
 
 export type AttendanceSchedulerOptions = {
   api: TelegramApi;
@@ -110,6 +110,14 @@ export async function sendAttendanceReminderToUser(
           'CAMERA_WEBAPP_URL دانەنراوە — لە چاتی بۆت /start بکە و دووبارە هەوڵبدە.',
         ].join('\n')
       );
+    }
+    // Replace any sticky task reply keyboard with attendance-only (or tester full) home.
+    try {
+      await options.api.sendMessage(userId, 'مێنووی سەرەکی:', {
+        reply_markup: pointHomeKeyboard({ userId }),
+      });
+    } catch (keyboardError) {
+      console.error('[attendance] home keyboard refresh failed for', userId, keyboardError);
     }
     if (markSent) markReminderSent(userId, now);
     return { sent: true };

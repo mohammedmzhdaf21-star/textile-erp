@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { CONTROL_CB, parseControlCallback, pointHomeKeyboard } from '../src/keyboards.js';
+import {
+  BTN,
+  CONTROL_CB,
+  parseControlCallback,
+  pointCameraKeyboard,
+  pointHomeKeyboard,
+  previewPointHomeMenuLabels,
+} from '../src/keyboards.js';
 
 describe('tasks gate keyboards + control toggle', () => {
   it('point home keyboard hides tasks when disabled (non-tester)', async () => {
@@ -44,6 +51,39 @@ describe('tasks gate keyboards + control toggle', () => {
     assert.deepEqual(parseControlCallback(CONTROL_CB.tasksFeatureToggle), {
       kind: 'tasks_feature_toggle',
     });
+  });
+
+  it('camera reply keyboard hides myTasks when tasks off for any kind', async () => {
+    const features = await import('../src/features.js');
+    const tmp = path.join(os.tmpdir(), `cam-features-${process.pid}-${Date.now()}.json`);
+    features.setFeaturesStorePathForTests(tmp);
+    try {
+      features.ensureTasksFeature();
+      features.setTasksEnabled(false);
+      features.setTasksTesters([8122970338]);
+
+      for (const kind of ['before', 'after', 'attendance'] as const) {
+        const emp = pointCameraKeyboard(kind, { userId: 42 }).keyboard.flat();
+        assert.equal(emp.includes(BTN.myTasks), false, kind);
+        const tester = pointCameraKeyboard(kind, { userId: 8122970338 }).keyboard.flat();
+        if (kind === 'attendance') {
+          assert.ok(tester.includes(BTN.myTasks));
+        } else {
+          assert.ok(tester.includes(BTN.myTasks));
+        }
+      }
+
+      const preview = previewPointHomeMenuLabels(42);
+      assert.equal(preview.canUseTasks, false);
+      assert.deepEqual(preview.labels, [BTN.attendance, BTN.help]);
+    } finally {
+      features.setFeaturesStorePathForTests(null);
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // ignore
+      }
+    }
   });
 });
 

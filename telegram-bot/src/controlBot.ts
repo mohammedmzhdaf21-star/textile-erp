@@ -53,6 +53,7 @@ import {
   pointHomeKeyboard,
 } from './keyboards.js';
 import {
+  canUseTasks,
   ensureTasksFeature,
   ensureTasksTestersDefaults,
   formatTasksFeatureStatus,
@@ -1561,7 +1562,8 @@ export class ControlTelegramBot {
         clearControlSession(user.id);
         if (result.releasedTaker) {
           clearPointSession(result.releasedTaker.userId);
-          if (this.mainApi) {
+          // Only DM employees who may use tasks (global ON or allowlisted tester).
+          if (this.mainApi && canUseTasks(result.releasedTaker.userId)) {
             try {
               await this.mainApi.sendMessage(
                 result.releasedTaker.userId,

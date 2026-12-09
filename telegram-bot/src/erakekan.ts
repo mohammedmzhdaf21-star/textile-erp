@@ -950,6 +950,57 @@ export function resetAttendanceWorksToOpen(): number {
   return changed;
 }
 
+const POINT_QUEUE_STATUSES: ReadonlySet<WorkStatus> = new Set([
+  'open',
+  'taken',
+  'before',
+  'done_checked',
+]);
+
+/**
+ * Hide non-attendance Point queue items from employees without deleting Info definitions.
+ * Moves open/taken/before/done_checked real works → `listed` and clears take/photo cycle fields.
+ * Attendance titles stay `open`. Reversible via Info-bot assign.
+ */
+export function recallNonAttendancePointQueueToListed(): {
+  recalled: Array<{ branchId: string; branchName: string; workId: string; title: string; previousStatus: WorkStatus }>;
+} {
+  const store = readStore();
+  const recalled: Array<{
+    branchId: string;
+    branchName: string;
+    workId: string;
+    title: string;
+    previousStatus: WorkStatus;
+  }> = [];
+
+  for (const branch of store.branches) {
+    for (let i = 0; i < branch.works.length; i += 1) {
+      const work = branch.works[i]!;
+      if (isAttendanceWorkTitle(work.title)) continue;
+      if (!POINT_QUEUE_STATUSES.has(work.status)) continue;
+      const previousStatus = work.status;
+      const next: WorkItem = {
+        ...work,
+        status: 'listed',
+        assignedAt: null,
+        ...resetPointCycle(work),
+      };
+      branch.works[i] = next;
+      recalled.push({
+        branchId: branch.id,
+        branchName: branch.name,
+        workId: work.id,
+        title: work.title,
+        previousStatus,
+      });
+    }
+  }
+
+  if (recalled.length > 0) writeStore(store);
+  return { recalled };
+}
+
 /** First incomplete task for this user (taken / before / done_checked), if any. */
 export function getUserActiveWork(
   userId: number

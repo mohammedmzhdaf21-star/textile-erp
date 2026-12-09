@@ -127,3 +127,23 @@ export function clearAttendancePointSessions(
   if (cleared > 0) writePointAll(store);
   return cleared;
 }
+
+/**
+ * Drop task photo sessions for users who must not see Point tasks (non-testers while flag OFF).
+ * Leaves `await_attendance` sessions intact.
+ */
+export function clearTaskPointSessionsForUsers(
+  shouldClear: (userId: number) => boolean
+): number {
+  const store = readPointAll();
+  let cleared = 0;
+  for (const [key, session] of Object.entries(store)) {
+    if (session.kind !== 'await_before' && session.kind !== 'await_after') continue;
+    const userId = Number(key);
+    if (!Number.isFinite(userId) || !shouldClear(userId)) continue;
+    delete store[key];
+    cleared += 1;
+  }
+  if (cleared > 0) writePointAll(store);
+  return cleared;
+}
