@@ -47,7 +47,6 @@ export function renderLatenessChartPng(report: WeeklyLatenessReport): {
   const payload = JSON.stringify(buildChartPayload(report));
   const result = spawnSync('python3', [scriptPath], {
     input: payload,
-    encoding: 'buffer',
     maxBuffer: 8 * 1024 * 1024,
     timeout: 15_000,
   });
@@ -55,10 +54,15 @@ export function renderLatenessChartPng(report: WeeklyLatenessReport): {
     return { png: null, error: result.error.message };
   }
   if (result.status !== 0) {
-    const err = (result.stderr?.toString('utf8') || `exit ${result.status}`).trim();
+    const errText = Buffer.isBuffer(result.stderr)
+      ? result.stderr.toString('utf8')
+      : String(result.stderr || '');
+    const err = errText.trim() || `exit ${result.status}`;
     return { png: null, error: err || 'chart render failed' };
   }
-  const png = result.stdout;
+  const png = Buffer.isBuffer(result.stdout)
+    ? result.stdout
+    : Buffer.from(String(result.stdout || ''), 'utf8');
   if (!png || png.length < 32 || png[0] !== 0x89 || png[1] !== 0x50) {
     return { png: null, error: 'invalid PNG output' };
   }
