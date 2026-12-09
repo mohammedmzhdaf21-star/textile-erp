@@ -5,21 +5,41 @@ import type { LinkedGroup } from './types.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.join(rootDir, 'data');
-const storePath = path.join(dataDir, 'linked-group.json');
-const attendanceGroupPath = path.join(dataDir, 'attendance-group.json');
+const defaultStorePath = path.join(dataDir, 'linked-group.json');
+const defaultAttendanceGroupPath = path.join(dataDir, 'attendance-group.json');
 
-function ensureDataDir() {
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+let linkedPathOverride: string | null = null;
+let attendancePathOverride: string | null = null;
+
+export function setLinkedGroupStorePathForTests(next: string | null) {
+  linkedPathOverride = next;
+}
+
+export function setAttendanceGroupStorePathForTests(next: string | null) {
+  attendancePathOverride = next;
+}
+
+function linkedStorePath() {
+  return linkedPathOverride || defaultStorePath;
+}
+
+function attendanceStorePath() {
+  return attendancePathOverride || defaultAttendanceGroupPath;
+}
+
+function ensureDataDir(filePath = linkedStorePath()) {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
 export function getStorePath() {
-  return storePath;
+  return linkedStorePath();
 }
 
 export function getAttendanceGroupStorePath() {
-  return attendanceGroupPath;
+  return attendanceStorePath();
 }
 
 /**
@@ -29,6 +49,7 @@ export function getAttendanceGroupStorePath() {
  */
 export function readLinkedGroup(): LinkedGroup | null {
   try {
+    const storePath = linkedStorePath();
     if (fs.existsSync(storePath)) {
       const raw = fs.readFileSync(storePath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<LinkedGroup>;
@@ -56,12 +77,14 @@ export function readLinkedGroup(): LinkedGroup | null {
 }
 
 export function writeLinkedGroup(group: LinkedGroup): LinkedGroup {
-  ensureDataDir();
+  const storePath = linkedStorePath();
+  ensureDataDir(storePath);
   fs.writeFileSync(storePath, `${JSON.stringify(group, null, 2)}\n`, 'utf8');
   return group;
 }
 
 export function clearLinkedGroup(): void {
+  const storePath = linkedStorePath();
   if (fs.existsSync(storePath)) {
     fs.unlinkSync(storePath);
   }
@@ -74,6 +97,7 @@ export function clearLinkedGroup(): void {
  */
 export function readAttendanceGroup(): LinkedGroup | null {
   try {
+    const attendanceGroupPath = attendanceStorePath();
     if (fs.existsSync(attendanceGroupPath)) {
       const raw = fs.readFileSync(attendanceGroupPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<LinkedGroup>;
@@ -103,12 +127,14 @@ export function readAttendanceGroup(): LinkedGroup | null {
 }
 
 export function writeAttendanceGroup(group: LinkedGroup): LinkedGroup {
-  ensureDataDir();
+  const attendanceGroupPath = attendanceStorePath();
+  ensureDataDir(attendanceGroupPath);
   fs.writeFileSync(attendanceGroupPath, `${JSON.stringify(group, null, 2)}\n`, 'utf8');
   return group;
 }
 
 export function clearAttendanceGroup(): void {
+  const attendanceGroupPath = attendanceStorePath();
   if (fs.existsSync(attendanceGroupPath)) {
     fs.unlinkSync(attendanceGroupPath);
   }

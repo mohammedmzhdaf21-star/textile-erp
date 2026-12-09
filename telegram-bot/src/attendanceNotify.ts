@@ -17,6 +17,7 @@ import {
   type AttendanceCompletion,
   type AttendancePendingPost,
 } from './attendance.js';
+import { withGroupChatMigration } from './chatMigration.js';
 import { isGenericPlaceholderName, resolvePersonDisplayName } from './displayName.js';
 import { listBranches } from './erakekan.js';
 import { pointAttendanceWorkBranchInlineKeyboard } from './keyboards.js';
@@ -73,16 +74,20 @@ async function sendSelfieToGroup(
   completion: AttendanceCompletion
 ): Promise<{ messageId: number | null }> {
   const caption = formatAttendanceCaption(completion);
-  if (completion.photoPath && fs.existsSync(completion.photoPath)) {
-    const buffer = fs.readFileSync(completion.photoPath);
-    const result = (await api.sendPhoto(chatId, buffer, {
-      caption,
-      filename: 'attendance.jpg',
-    })) as { message_id?: number } | undefined;
+  return withGroupChatMigration(chatId, async (effectiveChatId) => {
+    if (completion.photoPath && fs.existsSync(completion.photoPath)) {
+      const buffer = fs.readFileSync(completion.photoPath);
+      const result = (await api.sendPhoto(effectiveChatId, buffer, {
+        caption,
+        filename: 'attendance.jpg',
+      })) as { message_id?: number } | undefined;
+      return { messageId: result?.message_id ?? null };
+    }
+    const result = (await api.sendMessage(effectiveChatId, caption)) as
+      | { message_id?: number }
+      | undefined;
     return { messageId: result?.message_id ?? null };
-  }
-  const result = (await api.sendMessage(chatId, caption)) as { message_id?: number } | undefined;
-  return { messageId: result?.message_id ?? null };
+  });
 }
 
 /** Prompt the employee to pick today's work branch (C/E/F). */
@@ -137,7 +142,9 @@ export async function refreshAttendanceGroupBranchCaption(
   const caption = formatAttendanceCaption(completion);
   if (completion.groupMessageId != null) {
     try {
-      await api.editMessageCaption(chatId, completion.groupMessageId, caption);
+      await withGroupChatMigration(chatId, async (effectiveChatId) => {
+        await api.editMessageCaption(effectiveChatId, completion.groupMessageId!, caption);
+      });
       return;
     } catch (error) {
       console.error('[attendance] edit group caption failed, sending follow-up', error);
@@ -145,10 +152,12 @@ export async function refreshAttendanceGroupBranchCaption(
   }
   if (!completion.workBranchName && !completion.workBranchId) return;
   try {
-    await api.sendMessage(
-      chatId,
-      `🏪 ${completion.name}: ئەمڕۆ لە لقی ${completion.workBranchName || completion.workBranchId}`
-    );
+    await withGroupChatMigration(chatId, async (effectiveChatId) => {
+      await api.sendMessage(
+        effectiveChatId,
+        `🏪 ${completion.name}: ئەمڕۆ لە لقی ${completion.workBranchName || completion.workBranchId}`
+      );
+    });
   } catch (error) {
     console.error('[attendance] branch follow-up to group failed', error);
   }

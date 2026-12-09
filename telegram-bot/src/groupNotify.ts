@@ -10,6 +10,7 @@ import {
   needsGroupAlbumPost,
   taskTypeLabel,
 } from './erakekan.js';
+import { withGroupChatMigration } from './chatMigration.js';
 import { readLinkedGroup } from './store.js';
 
 const TELEGRAM_ALBUM_MAX = 10;
@@ -160,8 +161,10 @@ export async function postCompletionAlbumToLinkedGroup(
       'after'
     );
 
-    await sendPhotoChunks(api, linked.chatId, chunkAlbumPhotos(before, beforeCaption));
-    await sendPhotoChunks(api, linked.chatId, chunkAlbumPhotos(after, afterCaption));
+    await withGroupChatMigration(linked.chatId, async (chatId) => {
+      await sendPhotoChunks(api, chatId, chunkAlbumPhotos(before, beforeCaption));
+      await sendPhotoChunks(api, chatId, chunkAlbumPhotos(after, afterCaption));
+    });
 
     markGroupAlbumPosted(fresh.branch.id, fresh.work.id);
     console.log(

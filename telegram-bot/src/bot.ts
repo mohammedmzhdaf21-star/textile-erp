@@ -105,6 +105,10 @@ import {
   canUseTasks,
   tasksDisabledEmployeeMessage,
 } from './features.js';
+import {
+  migrateStoredGroupChatId,
+  notifyOwnerGroupMigrated,
+} from './chatMigration.js';
 import { recordOutboundMessage } from './outboundMessages.js';
 import type { BotProfile, TelegramUpdate, TelegramUser } from './types.js';
 
@@ -529,20 +533,15 @@ export class StandaloneTelegramBot {
     }
   }
 
-  /** Keep linked-group.json valid after Telegram upgrades group → supergroup. */
+  /** Keep report + attendance group stores valid after Telegram upgrades group → supergroup. */
   private handleChatMigration(message: NonNullable<TelegramUpdate['message']>): boolean {
     if (message.migrate_to_chat_id == null) return false;
-    const current = readLinkedGroup();
-    if (!current || current.chatId !== String(message.chat.id)) return false;
-    writeLinkedGroup({
-      ...current,
-      chatId: String(message.migrate_to_chat_id),
-      type: 'supergroup',
-      linkedAt: new Date().toISOString(),
-    });
+    const migrated = migrateStoredGroupChatId(message.chat.id, message.migrate_to_chat_id);
+    if (!migrated) return false;
     console.log(
-      `[link] migrated report group ${message.chat.id} → ${message.migrate_to_chat_id}`
+      `[link] migrated ${migrated.kind} group ${migrated.previous.chatId} → ${migrated.next.chatId}`
     );
+    void notifyOwnerGroupMigrated(migrated);
     return true;
   }
 

@@ -9,7 +9,28 @@ type ApiResponse<T> = {
   ok: boolean;
   description?: string;
   result?: T;
+  error_code?: number;
+  parameters?: { migrate_to_chat_id?: number };
 };
+
+/** Telegram API failure that preserves `parameters` (e.g. migrate_to_chat_id). */
+export class TelegramApiError extends Error {
+  readonly method: string;
+  readonly errorCode: number | null;
+  readonly parameters: { migrate_to_chat_id?: number } | undefined;
+
+  constructor(
+    method: string,
+    description: string,
+    opts?: { errorCode?: number; parameters?: { migrate_to_chat_id?: number } }
+  ) {
+    super(description);
+    this.name = 'TelegramApiError';
+    this.method = method;
+    this.errorCode = opts?.errorCode ?? null;
+    this.parameters = opts?.parameters;
+  }
+}
 
 /** Longer connect timeout than undici's 10s default — Cloud VMs often hit ConnectTimeout to api.telegram.org. */
 const telegramAgent = new Agent({
@@ -65,7 +86,14 @@ export class TelegramApi {
         }
 
         if (!response.ok || !payload.ok || payload.result === undefined) {
-          throw new Error(payload.description || `Telegram ${method} failed`);
+          throw new TelegramApiError(
+            method,
+            payload.description || `Telegram ${method} failed`,
+            {
+              errorCode: payload.error_code,
+              parameters: payload.parameters,
+            }
+          );
         }
 
         return payload.result;
@@ -240,7 +268,14 @@ export class TelegramApi {
         throw new Error('Telegram sendPhoto returned a non-JSON response');
       }
       if (!response.ok || !payload.ok) {
-        throw new Error(payload.description || 'Telegram sendPhoto failed');
+        throw new TelegramApiError(
+          'sendPhoto',
+          payload.description || 'Telegram sendPhoto failed',
+          {
+            errorCode: payload.error_code,
+            parameters: payload.parameters,
+          }
+        );
       }
       if (options?.track) {
         recordOutboundFromSendResult(chatId, payload.result, options.track.kind, options.caption);
@@ -307,7 +342,14 @@ export class TelegramApi {
         throw new Error('Telegram sendMediaGroup returned a non-JSON response');
       }
       if (!response.ok || !payload.ok) {
-        throw new Error(payload.description || 'Telegram sendMediaGroup failed');
+        throw new TelegramApiError(
+          'sendMediaGroup',
+          payload.description || 'Telegram sendMediaGroup failed',
+          {
+            errorCode: payload.error_code,
+            parameters: payload.parameters,
+          }
+        );
       }
       return payload.result;
     } finally {
