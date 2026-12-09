@@ -45,6 +45,8 @@ export const BTN = {
   features: 'تایبەتمەندییەکان',
   /** Info-bot: per-employee 16:00 afternoon attendance days. */
   afternoonShift: 'دەوامی ٤:٠٠',
+  /** Info-bot: weekly lateness chart. */
+  latenessChart: 'خشتەی دواکەوتن',
   /** Plain text — bot answers with a fresh Mini App URL at click time (never embeds a stale tunnel). */
   openCamera: '📷 کردنەوەی کامێرا',
   refreshCamera: '🔄 نوێکردنەوەی کامێرا',
@@ -64,8 +66,8 @@ export function controlHomeKeyboard() {
     keyboard: [
       [BTN.branches, BTN.erakekan],
       [BTN.points, BTN.pointMembers],
-      [BTN.afternoonShift, BTN.features],
-      [BTN.help],
+      [BTN.afternoonShift, BTN.latenessChart],
+      [BTN.features, BTN.help],
     ],
     resize_keyboard: true,
   };
@@ -165,6 +167,10 @@ export const CONTROL_CB = {
   shiftConfirm: 'c:ssk',
   shiftClearAsk: (userId: number) => `c:ssx:${userId}`,
   shiftClearConfirm: (userId: number) => `c:ssz:${userId}`,
+  /** Weekly lateness chart — weekStart is Saturday YYYY-MM-DD. */
+  latenessWeek: (weekStart: string) => `c:lw:${weekStart}`,
+  latenessPrev: (weekStart: string) => `c:lwp:${weekStart}`,
+  latenessNext: (weekStart: string) => `c:lwn:${weekStart}`,
 } as const;
 
 function parseBranchWork(rest: string): { branchId: string; workId: string } | null {
@@ -217,6 +223,9 @@ export function parseControlCallback(data: string):
   | { kind: 'shift_confirm' }
   | { kind: 'shift_clear_ask'; userId: number }
   | { kind: 'shift_clear_confirm'; userId: number }
+  | { kind: 'lateness_week'; weekStart: string }
+  | { kind: 'lateness_prev'; weekStart: string }
+  | { kind: 'lateness_next'; weekStart: string }
   | null {
   if (data === CONTROL_CB.assignBranches) return { kind: 'assign_branches' };
   if (data === CONTROL_CB.revokeBranches) return { kind: 'revoke_branches' };
@@ -259,6 +268,24 @@ export function parseControlCallback(data: string):
   if (data.startsWith('c:ssz:')) {
     const userId = Number(data.slice('c:ssz:'.length));
     return Number.isFinite(userId) ? { kind: 'shift_clear_confirm', userId } : null;
+  }
+  if (data.startsWith('c:lwp:')) {
+    const weekStart = data.slice('c:lwp:'.length);
+    return /^\d{4}-\d{2}-\d{2}$/.test(weekStart)
+      ? { kind: 'lateness_prev', weekStart }
+      : null;
+  }
+  if (data.startsWith('c:lwn:')) {
+    const weekStart = data.slice('c:lwn:'.length);
+    return /^\d{4}-\d{2}-\d{2}$/.test(weekStart)
+      ? { kind: 'lateness_next', weekStart }
+      : null;
+  }
+  if (data.startsWith('c:lw:')) {
+    const weekStart = data.slice('c:lw:'.length);
+    return /^\d{4}-\d{2}-\d{2}$/.test(weekStart)
+      ? { kind: 'lateness_week', weekStart }
+      : null;
   }
   if (data === 'c:pt:m') return { kind: 'points_type', taskType: 'mandatory' };
   if (data === 'c:pt:o') return { kind: 'points_type', taskType: 'optional' };
@@ -833,6 +860,27 @@ export function controlShiftClearConfirmInlineKeyboard(userId: number) {
         },
       ],
     ],
+  };
+}
+
+export function controlLatenessWeekInlineKeyboard(opts: {
+  weekStart: string;
+  canGoNext: boolean;
+}) {
+  const row: Array<{ text: string; callback_data: string }> = [
+    {
+      text: truncateButtonText('◀ هەفتەی پێشوو'),
+      callback_data: CONTROL_CB.latenessPrev(opts.weekStart),
+    },
+  ];
+  if (opts.canGoNext) {
+    row.push({
+      text: truncateButtonText('هەفتەی دواتر ▶'),
+      callback_data: CONTROL_CB.latenessNext(opts.weekStart),
+    });
+  }
+  return {
+    inline_keyboard: [row, [{ text: BTN.back, callback_data: CONTROL_CB.cancel }]],
   };
 }
 

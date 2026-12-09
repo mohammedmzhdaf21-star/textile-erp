@@ -47,6 +47,7 @@ import {
   controlSendReminderConfirmInlineKeyboard,
   controlSendReminderPickerInlineKeyboard,
   controlSetTaskTypeInlineKeyboard,
+  controlLatenessWeekInlineKeyboard,
   controlShiftClearConfirmInlineKeyboard,
   controlShiftDaysCountInlineKeyboard,
   controlShiftEmployeeActionsInlineKeyboard,
@@ -66,6 +67,13 @@ import {
   setShiftSchedule,
   type WeekdayIndex,
 } from './shiftSchedule.js';
+import { buildLatenessChart } from './latenessChart.js';
+import {
+  buildWeeklyLatenessReport,
+  currentWeekRange,
+  shiftWeek,
+  weekRangeContaining,
+} from './latenessReport.js';
 import {
   canUseTasks,
   ensureTasksFeature,
@@ -140,7 +148,8 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `8) ${BTN.pointMembers} — قبوڵکردن / لابردنی ئەندامانی بۆتی پۆینت`,
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     `10) ${BTN.afternoonShift} — خشتەی دەوامی ٤:٠٠ بۆ کارمەند (بیرخستنەوە ٣:٥٥)`,
-    `11) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
+    `11) ${BTN.latenessChart} — خشتەی دواکەوتنی هەفتەیی (وێنە + خشتە)`,
+    `12) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
     `جۆرەکان: ${BTN.taskTypeMandatory} پێش ئارەزوومەندانە دەردەکەوێت لە پۆینت.`,
     'لە پۆینت: وەرگرتن → وێنەی پێش (قبوڵ) → تەواوبوونی ئەرک → وێنەی دوای (داخستن)',
@@ -335,6 +344,17 @@ export class ControlTelegramBot {
     ) {
       clearControlSession(userId);
       await this.showShiftScheduleHome(chatId);
+      return;
+    }
+
+    if (
+      text === BTN.latenessChart ||
+      text === '/lateness' ||
+      text === '/late_chart' ||
+      text === '/دواکەوتن'
+    ) {
+      clearControlSession(userId);
+      await this.showLatenessChart(chatId);
       return;
     }
 
@@ -947,6 +967,49 @@ export class ControlTelegramBot {
       '',
       'ڕۆژەکان دابگرە بۆ هەڵبژاردن/لابردن، پاشان پاشەکەوت بکە.',
     ].join('\n');
+  }
+
+  private async showLatenessChart(chatId: number, weekStart?: string) {
+    const current = currentWeekRange();
+    const week = weekStart ? weekRangeContaining(weekStart) : current;
+    const chart = buildLatenessChart(buildWeeklyLatenessReport({ week }));
+    const canGoNext = week.startDate < current.startDate;
+    const markup = controlLatenessWeekInlineKeyboard({
+      weekStart: week.startDate,
+      canGoNext,
+    });
+
+    if (chart.imagePng) {
+      try {
+        await this.api.sendPhoto(chatId, chart.imagePng, {
+          caption: chart.caption,
+          filename: `lateness-${week.startDate}.png`,
+          reply_markup: markup,
+        });
+        await this.api.sendMessage(chatId, chart.text, {
+          reply_markup: controlHomeKeyboard(),
+        });
+        return;
+      } catch (error) {
+        console.error('[control] lateness chart photo failed', error);
+      }
+    } else if (chart.imageError) {
+      console.warn('[control] lateness chart image unavailable:', chart.imageError);
+    }
+
+    await this.api.sendMessage(
+      chatId,
+      [
+        chart.text,
+        '',
+        chart.imageError
+          ? `(وێنە بەردەست نەبوو — خشتەی دەقی نیشان درا: ${chart.imageError})`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      { reply_markup: markup }
+    );
   }
 
   private async startSendReminderFlow(chatId: number, ownerUserId: number) {
@@ -2010,6 +2073,36 @@ export class ControlTelegramBot {
       await this.api.sendMessage(chatId, 'حسابی خاڵەکان:', {
         reply_markup: controlPointsKeyboard(),
       });
+      return;
+    }
+
+    if (
+      parsed.kind === 'lateness_week' ||
+      parsed.kind === 'lateness_prev' ||
+      parsed.kind === 'lateness_next'
+    ) {
+      await answer();
+      clearControlSession(user.id);
+      const base = weekRangeContaining(parsed.weekStart);
+      const week =
+        parsed.kind === 'lateness_prev'
+          ? shiftWeek(base, -1)
+          : parsed.kind === 'lateness_next'
+            ? shiftWeek(base, 1)
+            : base;
+      const current = currentWeekRange();
+      if (week.startDate > current.startDate) {
+        await this.api.sendMessage(chatId, 'ناتوانیت بچیتە هەفتەی داهاتوو.', {
+          reply_markup: controlHomeKeyboard(),
+        });
+        return;
+      }
+      try {
+        await this.api.editMessageText(chatId, messageId, 'خشتە ئامادە دەکرێت…');
+      } catch {
+        // ignore — may be a photo message
+      }
+      await this.showLatenessChart(chatId, week.startDate);
       return;
     }
 

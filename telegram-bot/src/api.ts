@@ -223,6 +223,11 @@ export class TelegramApi {
     }
   ) {
     const filename = options?.filename || 'photo.jpg';
+    const contentType = /\.png$/i.test(filename)
+      ? 'image/png'
+      : /\.webp$/i.test(filename)
+        ? 'image/webp'
+        : 'image/jpeg';
     const boundary = `----TextileBotBoundary${Date.now()}${Math.random().toString(16).slice(2)}`;
     const chunks: Buffer[] = [];
     const push = (value: string | Buffer) => {
@@ -241,7 +246,7 @@ export class TelegramApi {
       );
     }
     push(
-      `--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="${filename}"\r\nContent-Type: image/jpeg\r\n\r\n`
+      `--${boundary}\r\nContent-Disposition: form-data; name="photo"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`
     );
     push(photo);
     push(`\r\n--${boundary}--\r\n`);
