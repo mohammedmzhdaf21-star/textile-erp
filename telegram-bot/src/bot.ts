@@ -346,8 +346,9 @@ export class StandaloneTelegramBot {
     );
     const intro = note || `ئامادەبوونی ئەمڕۆ: ${title}`;
     const fallbackLines = [
-      'ئەگەر کامێرای ناو تێلێگرام نەکرایەوە (ئایفۆنی کۆن / ئاگاداری ngrok):',
-      '→ لەم چاتە سێڵفی وەک وێنە بنێرە (📷 Photo).',
+      'ئەگەر کامێرا نەکرایەوە:',
+      '→ مۆڵەتی کامێرا: Settings → Telegram → Camera',
+      '→ یان لەم چاتە سێڵفی وەک وێنە بنێرە (📷 Photo).',
     ];
     if (!url) {
       await this.api.sendMessage(

@@ -155,6 +155,24 @@
       #fatal.show {
         display: block;
       }
+      #fatalText {
+        margin: 0 0 12px;
+        white-space: pre-wrap;
+      }
+      #chatFallback {
+        display: none;
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 14px 16px;
+        font-size: 1rem;
+        font-weight: 700;
+        background: #c45c26;
+        color: #fff;
+      }
+      #chatFallback.show {
+        display: block;
+      }
     </style>
   </head>
   <body>
@@ -172,24 +190,87 @@
       <button id="capture" class="action" type="button">📷 گرتنی وێنە</button>
       <button id="send" class="action" type="button">📤 ناردن بۆ چاتی تێلێگرام</button>
       <button id="retake" class="action" type="button">دووبارە بگرە</button>
+      <button id="chatFallback" type="button">📤 داخستنی پەڕە + ناردنی سێڵفی لە چات</button>
     </div>
     <div id="status" hidden></div>
-    <div id="fatal" role="alert"></div>
+    <div id="fatal" role="alert">
+      <div id="fatalText"></div>
+    </div>
 
     <script>
       /* Old-iOS friendly: avoid optional chaining / nullish coalescing / replaceAll in this file. */
-      function showFatalError(reason) {
+      function isCameraPermissionError(err) {
+        var name = String((err && err.name) || '');
+        var msg = String((err && err.message) || '').toLowerCase();
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+          return true;
+        }
+        return (
+          msg.indexOf('permission') !== -1 ||
+          msg.indexOf('not allowed') !== -1 ||
+          msg.indexOf('denied') !== -1 ||
+          msg.indexOf('secure') !== -1
+        );
+      }
+
+      function permissionHelpKu() {
+        return (
+          'مۆڵەتی کامێرا بۆ تێلێگرام بکەرەوە:\n' +
+          'Settings → Telegram → Camera (یاخود Settings → Privacy & Security → Camera → Telegram).\n' +
+          'پاشان بۆت دابخە و دووبارە بکەرەوە، یان سێڵفی وەک وێنە لە چات بنێرە.'
+        );
+      }
+
+      function showChatFallbackButton() {
+        var btn = document.getElementById('chatFallback');
+        if (!btn) return;
+        btn.className = 'show';
+      }
+
+      function closeToChatForPhotoFallback() {
+        var t = window.Telegram && window.Telegram.WebApp;
+        var msg = 'پەڕەکە دادەخرێت. لە چاتی بۆتی پۆینت سێڵفی وەک وێنە (📷 Photo) بنێرە.';
+        function doClose() {
+          try {
+            if (t && t.close) t.close();
+            else window.close();
+          } catch (_) {
+            try {
+              window.close();
+            } catch (_) {}
+          }
+        }
+        try {
+          if (t && t.showAlert) {
+            var maybe = t.showAlert(msg);
+            if (maybe && typeof maybe.then === 'function') {
+              maybe.then(doClose, doClose);
+              return;
+            }
+          }
+        } catch (_) {}
+        doClose();
+      }
+
+      function showFatalError(reason, err) {
         var el = document.getElementById('fatal');
-        if (!el) return;
+        var textEl = document.getElementById('fatalText');
+        if (!el || !textEl) return;
         el.className = 'show';
-        el.textContent =
+        var perm = isCameraPermissionError(err) || isCameraPermissionError({ message: reason });
+        var detail = String(reason || 'هۆکاری نەزانراو');
+        textEl.textContent =
           '⚠️ نەتوانرا کامێرا بکرێتەوە.\n\n' +
-          String(reason || 'هۆکاری نەزانراو') +
-          '\n\nچی بکەیت:\n' +
-          '1) ئەم پەڕەیە دابخە و بگەڕێوە بۆ چاتی بۆتی پۆینت.\n' +
-          '2) سێڵفی وەک وێنە (📷 Photo) لە چات بنێرە.\n' +
-          '3) مۆڵەتی کامێرا بۆ تێلێگرام چالاک بکە (Settings → Telegram → Camera).\n' +
-          '4) ئەگەر دەتوانیت iOS نوێ بکەرەوە (ئایفۆن ٨ پڵەس: تا iOS 16).';
+          detail +
+          '\n\n' +
+          (perm ? permissionHelpKu() + '\n\n' : '') +
+          'چی بکەیت:\n' +
+          '1) دوگمەی نارنجی خوارەوە دابگرە → پەڕە دادەخرێت.\n' +
+          '2) لە چاتی بۆتی پۆینت سێڵفی وەک وێنە (📷 Photo) بنێرە.\n' +
+          (perm
+            ? ''
+            : '3) مۆڵەتی کامێرا: Settings → Telegram → Camera.\n');
+        showChatFallbackButton();
         try {
           var st = document.getElementById('status');
           if (st) {
@@ -587,9 +668,14 @@
         } catch (err) {
           startCamBtn.style.display = 'block';
           var detail = (err && (err.name || '') + ' ' + (err.message || '')) || '';
-          showFatalError(
-            'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە یان سێڵفی لە چات بنێرە.\n' + detail
-          );
+          if (isCameraPermissionError(err)) {
+            showFatalError(permissionHelpKu() + '\n\n' + detail, err);
+          } else {
+            showFatalError(
+              'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە یان سێڵفی لە چات بنێرە.\n' + detail,
+              err
+            );
+          }
           return false;
         }
       }
@@ -942,6 +1028,15 @@
         startCamBtn.style.display = 'none';
         await startCamera({ facing: preferredFacing, forceDevicePick: true });
       });
+      var chatFallbackBtn = document.getElementById('chatFallback');
+      if (chatFallbackBtn) {
+        chatFallbackBtn.addEventListener('click', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          closeToChatForPhotoFallback();
+        });
+      }
+      // Attendance always offers chat-photo escape hatch (modern iOS permission denials too).
+      if (isAttendance) showChatFallbackButton();
 
       if (tg && tg.MainButton) {
         try {
@@ -953,15 +1048,15 @@
       }
 
       applyMirrorClass();
-      // Try auto-start; if iOS blocks, startCam overlay appears.
+      // Try auto-start; if iOS blocks without gesture / permission, startCam + fatal + chat fallback.
       try {
         Promise.resolve(startCamera({ facing: preferredFacing, forceDevicePick: isAttendance })).catch(
           function (err) {
-            showFatalError((err && err.message) || 'boot failed');
+            showFatalError((err && err.message) || 'boot failed', err);
           }
         );
       } catch (bootErr) {
-        showFatalError((bootErr && bootErr.message) || 'script boot failed');
+        showFatalError((bootErr && bootErr.message) || 'script boot failed', bootErr);
       }
     </script>
   </body>

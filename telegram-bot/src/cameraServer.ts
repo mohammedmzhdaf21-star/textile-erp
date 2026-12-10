@@ -209,6 +209,28 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         pathname === '/telegram-camera' ||
         pathname === '/telegram-camera/index.html')
     ) {
+      const ua = String(req.headers['user-agent'] || '').slice(0, 160);
+      const cam = url.searchParams.get('cam') || '';
+      let camUserId: number | null = null;
+      let camKind: string | null = null;
+      if (cam) {
+        const peeked = validateCameraToken(cam, options.botToken);
+        if (peeked.ok) {
+          camUserId = peeked.userId;
+          try {
+            const encoded = cam.split('.')[0] || '';
+            const payload = JSON.parse(
+              Buffer.from(encoded, 'base64url').toString('utf8')
+            ) as { kind?: string };
+            camKind = payload.kind || null;
+          } catch {
+            camKind = null;
+          }
+        }
+      }
+      console.log(
+        `[camera] GET ${pathname} ua=${ua || '-'} userId=${camUserId ?? '-'} kind=${camKind ?? '-'} cam=${cam ? 'yes' : 'no'}`
+      );
       const filePath = path.join(publicDir, 'index.html');
       const html = fs.readFileSync(filePath);
       res.writeHead(200, {
@@ -274,6 +296,7 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
         }
 
         if (!isApprovedPointMember(auth.userId)) {
+          console.warn(`[camera] POST upload forbidden userId=${auth.userId} kind=${kind}`);
           sendJson(res, 403, {
             ok: false,
             error:
@@ -281,6 +304,10 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           });
           return;
         }
+
+        console.log(
+          `[camera] POST upload userId=${auth.userId} kind=${kind} branch=${body.branchId} work=${body.workId} bytes≈${Math.round((body.imageBase64.length * 3) / 4)}`
+        );
 
         const buffer = Buffer.from(body.imageBase64, 'base64');
         if (buffer.length < 1000) {
