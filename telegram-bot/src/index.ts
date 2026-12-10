@@ -18,8 +18,10 @@ import {
 } from './erakekan.js';
 import { buildStartGroupUrl } from './link.js';
 import {
+  ensureAttendanceChatPhotoFeature,
   ensureTasksFeature,
   ensureTasksTestersDefaults,
+  isAttendanceChatPhotoEnabled,
   isTasksEnabled,
   listTasksTesters,
 } from './features.js';
@@ -227,8 +229,9 @@ async function main() {
 
   ensureTasksFeature();
   ensureTasksTestersDefaults();
+  ensureAttendanceChatPhotoFeature();
   console.log(
-    `[features] tasks_enabled=${isTasksEnabled() ? 'ON' : 'OFF'} testers=${listTasksTesters().join(',') || '(none)'}`
+    `[features] tasks_enabled=${isTasksEnabled() ? 'ON' : 'OFF'} testers=${listTasksTesters().join(',') || '(none)'} attendance_chat_photo=${isAttendanceChatPhotoEnabled() ? 'ON' : 'OFF'}`
   );
 
   const grandfather = ensurePointMembersGrandfathered();

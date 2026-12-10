@@ -22,6 +22,12 @@ const defaultStorePath = path.join(dataDir, 'features.json');
 /** Feature name: employee Point-bot task UI + global points settlement. Default OFF. */
 export const TASKS_FEATURE_NAME = 'tasks_enabled';
 
+/**
+ * Feature name: accept attendance selfie as a normal chat Photo/Document.
+ * Default OFF — owner requires live camera / Mini App capture only.
+ */
+export const ATTENDANCE_CHAT_PHOTO_FEATURE_NAME = 'attendance_chat_photo';
+
 /** Owner / QA allowlist default (Mohammed Mzhda). */
 export const DEFAULT_TASKS_TESTERS = [8122970338] as const;
 
@@ -150,6 +156,35 @@ export function ensureTasksFeature(): Feature {
 export function setTasksEnabled(enabled: boolean): Feature {
   ensureTasksFeature();
   return setFeatureEnabled(TASKS_FEATURE_NAME, enabled);
+}
+
+/** Missing flag ⇒ OFF (chat Photo / Document cannot check in). */
+export function isAttendanceChatPhotoEnabled(): boolean {
+  const feature = getFeature(ATTENDANCE_CHAT_PHOTO_FEATURE_NAME);
+  return Boolean(feature?.enabled);
+}
+
+export function ensureAttendanceChatPhotoFeature(): Feature {
+  const existing = getFeature(ATTENDANCE_CHAT_PHOTO_FEATURE_NAME);
+  if (existing) return existing;
+  return addFeature(
+    ATTENDANCE_CHAT_PHOTO_FEATURE_NAME,
+    'قبوڵکردنی سێڵفی ئامادەبوون وەک وێنەی ئاسایی لە چات (Photo/Document). کوژاوە = تەنها کامێرای Mini App / کامێرای ئایفۆن.',
+    { enabled: false }
+  );
+}
+
+export function setAttendanceChatPhotoEnabled(enabled: boolean): Feature {
+  ensureAttendanceChatPhotoFeature();
+  return setFeatureEnabled(ATTENDANCE_CHAT_PHOTO_FEATURE_NAME, enabled);
+}
+
+export function attendanceChatPhotoDisabledMessage(): string {
+  return [
+    '❌ سێڵفی ئامادەبوون لە چات (Photo/Document) قبوڵ نییە.',
+    'تەنها لە ڕێگەی دوگمەی کامێرا / Mini App — یان «کردنەوەی کامێرای ئایفۆن» ناو پەڕەکە.',
+    'گەلەری و وێنەی کۆن قبوڵ نین.',
+  ].join('\n');
 }
 
 export function listTasksTesters(): number[] {

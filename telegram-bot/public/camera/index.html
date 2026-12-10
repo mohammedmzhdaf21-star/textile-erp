@@ -48,6 +48,7 @@
       .stage > #preview,
       .stage > #startCam,
       .stage > #flip,
+      .stage > #retryCamLive,
       .stage > #canvas {
         position: absolute;
         left: 0;
@@ -55,7 +56,8 @@
         width: 100%;
         height: 100%;
       }
-      .stage > #flip {
+      .stage > #flip,
+      .stage > #retryCamLive {
         width: auto;
         height: auto;
         right: auto;
@@ -92,6 +94,33 @@
         font-weight: 600;
         background: rgba(0, 0, 0, 0.55);
         color: #fff;
+      }
+      #retryCamLive {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        z-index: 2;
+        border: 0;
+        border-radius: 999px;
+        padding: 10px 12px;
+        font-size: 0.85rem;
+        font-weight: 700;
+        background: rgba(0, 0, 0, 0.55);
+        color: #fff;
+      }
+      #retryCamBtn {
+        display: none;
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 14px 16px;
+        font-size: 1rem;
+        font-weight: 700;
+        background: #2a6fbb;
+        color: #fff;
+      }
+      #retryCamBtn.show {
+        display: block;
       }
       #startCam {
         position: absolute;
@@ -159,19 +188,32 @@
         margin: 0 0 12px;
         white-space: pre-wrap;
       }
-      #chatFallback {
+      #nativeCamBtn {
         display: none;
         width: 100%;
         border: 0;
         border-radius: 10px;
-        padding: 14px 16px;
-        font-size: 1rem;
-        font-weight: 700;
-        background: #c45c26;
+        padding: 16px 16px;
+        font-size: 1.05rem;
+        font-weight: 800;
+        background: #0b7a45;
         color: #fff;
       }
-      #chatFallback.show {
+      #nativeCamBtn.show {
         display: block;
+      }
+      #nativeCamBtn.primary {
+        box-shadow: 0 0 0 3px rgba(11, 122, 69, 0.35);
+        font-size: 1.12rem;
+        padding: 18px 16px;
+      }
+      #nativeCamInput {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
       }
     </style>
   </head>
@@ -180,6 +222,7 @@
     <p id="subtitle">١) وێنە بگرە تا پیشان بدرێت  ٢) ناردن بۆ چات — وێنەکە لە تێلێگرام دەبینیت.</p>
     <div class="stage">
       <button id="flip" type="button" hidden>🔄 گۆڕینی کامێرا</button>
+      <button id="retryCamLive" type="button">🔄 دووبارە هەوڵ</button>
       <button id="startCam" type="button">📷 کردنەوەی کامێرا (دەستی)</button>
       <!-- playsinline + muted required for iOS Safari / Telegram WebView autoplay -->
       <video id="video" playsinline webkit-playsinline muted autoplay></video>
@@ -187,10 +230,20 @@
       <canvas id="canvas" hidden></canvas>
     </div>
     <div class="actions">
+      <button id="retryCamBtn" type="button">🔄 دووبارە کردنەوەی کامێرا</button>
+      <button id="nativeCamBtn" type="button">📷 کردنەوەی کامێرای ئایفۆن</button>
+      <!-- capture=user prefers front camera; iOS may still offer Photo Library — stale files are rejected. -->
+      <input
+        id="nativeCamInput"
+        type="file"
+        accept="image/*"
+        capture="user"
+        tabindex="-1"
+        aria-hidden="true"
+      />
       <button id="capture" class="action" type="button">📷 گرتنی وێنە</button>
       <button id="send" class="action" type="button">📤 ناردن بۆ چاتی تێلێگرام</button>
       <button id="retake" class="action" type="button">دووبارە بگرە</button>
-      <button id="chatFallback" type="button">📤 داخستنی پەڕە + ناردنی سێڵفی لە چات</button>
     </div>
     <div id="status" hidden></div>
     <div id="fatal" role="alert">
@@ -199,57 +252,60 @@
 
     <script>
       /* Old-iOS friendly: avoid optional chaining / nullish coalescing / replaceAll in this file. */
+      var CAPTURE_MAX_AGE_MS = 2 * 60 * 1000;
+
       function isCameraPermissionError(err) {
         var name = String((err && err.name) || '');
         var msg = String((err && err.message) || '').toLowerCase();
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        if (
+          name === 'NotAllowedError' ||
+          name === 'PermissionDeniedError' ||
+          name === 'SecurityError' ||
+          name === 'NotFoundError'
+        ) {
           return true;
         }
         return (
           msg.indexOf('permission') !== -1 ||
           msg.indexOf('not allowed') !== -1 ||
           msg.indexOf('denied') !== -1 ||
-          msg.indexOf('secure') !== -1
+          msg.indexOf('secure') !== -1 ||
+          msg.indexOf('user agent') !== -1 ||
+          msg.indexOf('current context') !== -1
         );
+      }
+
+      function isLikelyIos() {
+        var ua = String(navigator.userAgent || '');
+        if (/iPad|iPhone|iPod/i.test(ua)) return true;
+        return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
       }
 
       function permissionHelpKu() {
         return (
           'مۆڵەتی کامێرا بۆ تێلێگرام بکەرەوە:\n' +
           'Settings → Telegram → Camera (یاخود Settings → Privacy & Security → Camera → Telegram).\n' +
-          'پاشان بۆت دابخە و دووبارە بکەرەوە، یان سێڵفی وەک وێنە لە چات بنێرە.'
+          'ئەگەر هێشتا NotAllowedError دەبینیت: Screen Time → Content & Privacy Restrictions → Camera.\n' +
+          'پاشان بۆت دابخە و دووبارە بکەرەوە.\n' +
+          'یان دوگمەی سەوز: «کردنەوەی کامێرای ئایفۆن» (بەبێ getUserMedia).'
         );
       }
 
-      function showChatFallbackButton() {
-        var btn = document.getElementById('chatFallback');
+      function showNativeCameraButton(asPrimary) {
+        var btn = document.getElementById('nativeCamBtn');
         if (!btn) return;
-        btn.className = 'show';
+        btn.className = asPrimary ? 'show primary' : 'show';
       }
 
-      function closeToChatForPhotoFallback() {
-        var t = window.Telegram && window.Telegram.WebApp;
-        var msg = 'پەڕەکە دادەخرێت. لە چاتی بۆتی پۆینت سێڵفی وەک وێنە (📷 Photo) بنێرە.';
-        function doClose() {
-          try {
-            if (t && t.close) t.close();
-            else window.close();
-          } catch (_) {
-            try {
-              window.close();
-            } catch (_) {}
-          }
-        }
+      function openNativeCameraPicker() {
+        var input = document.getElementById('nativeCamInput');
+        if (!input) return;
         try {
-          if (t && t.showAlert) {
-            var maybe = t.showAlert(msg);
-            if (maybe && typeof maybe.then === 'function') {
-              maybe.then(doClose, doClose);
-              return;
-            }
-          }
+          input.value = '';
         } catch (_) {}
-        doClose();
+        try {
+          input.click();
+        } catch (_) {}
       }
 
       function showFatalError(reason, err) {
@@ -259,26 +315,43 @@
         el.className = 'show';
         var perm = isCameraPermissionError(err) || isCameraPermissionError({ message: reason });
         var detail = String(reason || 'هۆکاری نەزانراو');
+        var insecure = typeof window.isSecureContext === 'boolean' && !window.isSecureContext;
         textEl.textContent =
-          '⚠️ نەتوانرا کامێرا بکرێتەوە.\n\n' +
+          '⚠️ نەتوانرا کامێرای وێب (getUserMedia) بکرێتەوە.\n\n' +
           detail +
           '\n\n' +
+          (insecure ? '⚠️ پەڕەکە secure context نییە (HTTPS پێویستە).\n\n' : '') +
           (perm ? permissionHelpKu() + '\n\n' : '') +
           'چی بکەیت:\n' +
-          '1) دوگمەی نارنجی خوارەوە دابگرە → پەڕە دادەخرێت.\n' +
-          '2) لە چاتی بۆتی پۆینت سێڵفی وەک وێنە (📷 Photo) بنێرە.\n' +
-          (perm
-            ? ''
-            : '3) مۆڵەتی کامێرا: Settings → Telegram → Camera.\n');
-        showChatFallbackButton();
+          '1) «🔄 دووبارە کردنەوەی کامێرا» دابگرە.\n' +
+          '2) دوگمەی سەوزی «کردنەوەی کامێرای ئایفۆن» — کامێرای سیستەم (بەبێ getUserMedia).\n' +
+          '3) سێڵفی ئێستا بگرە (گەلەری/وێنەی کۆن قبوڵ نییە).\n' +
+          '4) Settings → Telegram → Camera / Screen Time ئەگەر پێویست بوو.\n';
+        showRetryCameraButton(true);
+        showNativeCameraButton(true);
         try {
           var st = document.getElementById('status');
           if (st) {
             st.hidden = false;
             st.className = 'error';
-            st.textContent = 'کامێرا سەرنەکەوت — سێڵفی لە چات بنێرە.';
+            st.textContent =
+              'getUserMedia سەرنەکەوت — دووبارە هەوڵ بدە یان «کردنەوەی کامێرای ئایفۆن».';
           }
         } catch (_) {}
+      }
+
+      function showRetryCameraButton(visible) {
+        var btn = document.getElementById('retryCamBtn');
+        if (!btn) return;
+        btn.className = visible ? 'show' : '';
+      }
+
+      function clearFatalError() {
+        var el = document.getElementById('fatal');
+        var textEl = document.getElementById('fatalText');
+        if (el) el.className = '';
+        if (textEl) textEl.textContent = '';
+        showRetryCameraButton(false);
       }
 
       var tg = window.Telegram && window.Telegram.WebApp;
@@ -305,7 +378,7 @@
         ? {
             title: 'سێڵفی ئامادەبوون',
             subtitle:
-              'کامێرای پێشەوە (سێڵفی). گەلەری/فایل قەدەغەیە. ئەگەر پشتەوەیە: «گۆڕینی کامێرا».',
+              'کامێرای پێشەوە (سێڵفی). گەلەری قەدەغەیە. ئەگەر getUserMedia کار نەکات: «کردنەوەی کامێرای ئایفۆن» یان «دووبارە کردنەوەی کامێرا».',
             success: '✅ سێڵفی نێردرا. دەتوانیت چاتەکە دابخەیت.',
             mainCapture: '📷 گرتنی سێڵفی',
             mainSend: '📤 ناردن',
@@ -349,6 +422,9 @@
       let stream = null;
       let imageBase64 = null;
       let clientUploadId = null;
+      let captureSource = 'live'; // live | native
+      let fileLastModified = null;
+      let exifDateTimeOriginal = null;
       let busy = false;
       let switchingCam = false;
       let flipLockUntil = 0;
@@ -630,7 +706,22 @@
           const deviceId =
             options.deviceId ||
             (options.forceDevicePick ? pickDeviceIdForFacing(facing) : currentDeviceId);
-          stream = await getStreamForFacing(facing, deviceId || null);
+          if (options.lowRes) {
+            stream = await getUserMediaExclusive({
+              audio: false,
+              video: options.anyCamera
+                ? { width: { ideal: 640 }, height: { ideal: 480 } }
+                : {
+                    facingMode: { ideal: facing },
+                    width: { ideal: 640 },
+                    height: { ideal: 480 },
+                  },
+            });
+          } else {
+            stream = await getStreamForFacing(facing, deviceId || null, {
+              allowAnyFallback: options.allowAnyFallback !== false,
+            });
+          }
           video.srcObject = stream;
           video.muted = true;
           try {
@@ -643,7 +734,7 @@
           await refreshVideoInputs();
           updateMirrorFromStream(stream, facing);
           // If attendance but we landed on back camera, try once more with exact user / front device.
-          if (isAttendance && preferredFacing !== 'user' && !options.skipFrontRetry) {
+          if (isAttendance && preferredFacing !== 'user' && !options.skipFrontRetry && !options.lowRes) {
             const frontId = pickDeviceIdForFacing('user');
             if (frontId && frontId !== currentDeviceId) {
               return startCamera({ facing: 'user', deviceId: frontId, skipFrontRetry: true });
@@ -659,6 +750,14 @@
               // keep whatever we have; flip button available
             }
           }
+          clearFatalError();
+          if (!(isLikelyIos() && !stream)) {
+            var nativeBtn = document.getElementById('nativeCamBtn');
+            if (nativeBtn && nativeBtn.className.indexOf('primary') === -1) {
+              // Keep a secondary native escape on iOS even when live works.
+              if (isLikelyIos()) showNativeCameraButton(false);
+            }
+          }
           syncMainButton();
           showStatus(
             preferredFacing === 'user' ? 'کامێرای پێشەوە چالاکە.' : 'کامێرای پشتەوە چالاکە.',
@@ -672,11 +771,71 @@
             showFatalError(permissionHelpKu() + '\n\n' + detail, err);
           } else {
             showFatalError(
-              'نەتوانرا کامێرا بکرێتەوە. مۆڵەتی کامێرا بدە یان سێڵفی لە چات بنێرە.\n' + detail,
+              'نەتوانرا کامێرا بکرێتەوە. دووبارە هەوڵبدە یان «کردنەوەی کامێرای ئایفۆن».\n' +
+                detail,
               err
             );
           }
           return false;
+        }
+      }
+
+      async function retryCameraFull() {
+        if (busy || switchingCam) return;
+        busy = true;
+        clearFatalError();
+        showStatus('🔄 دووبارە کردنەوەی کامێرا…', true);
+        stopCamera();
+        currentDeviceId = null;
+        imageBase64 = null;
+        clientUploadId = null;
+        captureSource = 'live';
+        fileLastModified = null;
+        exifDateTimeOriginal = null;
+        preferredFacing = isAttendance ? 'user' : preferredFacing;
+        showLive();
+        var ok = false;
+        try {
+          // 1) Front / preferred, normal constraints
+          ok = await startCamera({
+            facing: preferredFacing,
+            forceDevicePick: true,
+            skipFrontRetry: false,
+          });
+          if (!ok) {
+            // 2) Front, lower resolution
+            ok = await startCamera({
+              facing: isAttendance ? 'user' : preferredFacing,
+              lowRes: true,
+              skipFrontRetry: true,
+            });
+          }
+          if (!ok) {
+            // 3) Any camera, lower resolution
+            ok = await startCamera({
+              facing: preferredFacing,
+              lowRes: true,
+              anyCamera: true,
+              skipFrontRetry: true,
+              allowAnyFallback: true,
+            });
+          }
+          await refreshVideoInputs();
+          if (!ok) {
+            showFatalError(
+              'دووبارە هەوڵ سەرنەکەوت. تکایە «کردنەوەی کامێرای ئایفۆن» دابگرە.',
+              { name: 'NotAllowedError', message: 'retry exhausted' }
+            );
+          } else {
+            showStatus(
+              preferredFacing === 'user' ? 'کامێرای پێشەوە چالاکە.' : 'کامێرای پشتەوە چالاکە.',
+              true
+            );
+          }
+        } catch (err) {
+          showFatalError((err && err.message) || 'retry failed', err);
+        } finally {
+          busy = false;
         }
       }
 
@@ -700,7 +859,7 @@
 
       function captureJpegBase64() {
         if (!stream || !video.srcObject) {
-          throw new Error('کامێرای ڕاستەوخۆ ناکاراە — فایل/گەلەری قەدەغەیە.');
+          throw new Error('کامێرای ڕاستەوخۆ ناکاراە — گەلەری قەدەغەیە.');
         }
         if (!fitCanvasFromVideo()) {
           throw new Error('کامێرا ئامادە نییە — چاوەڕوان بە تا وێنە دەرکەوێت.');
@@ -718,7 +877,237 @@
         if (parts.length < 2 || !parts[1]) {
           throw new Error('گرتنی وێنە سەرنەکەوت (base64).');
         }
+        captureSource = 'live';
+        fileLastModified = null;
+        exifDateTimeOriginal = null;
         return { dataUrl: dataUrl, base64: parts[1] };
+      }
+
+      function parseExifAsciiDateClient(raw) {
+        var m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(
+          String(raw || '').trim()
+        );
+        if (!m) return null;
+        var dt = new Date(
+          Number(m[1]),
+          Number(m[2]) - 1,
+          Number(m[3]),
+          Number(m[4]),
+          Number(m[5]),
+          Number(m[6])
+        );
+        return Number.isNaN(dt.getTime()) ? null : dt;
+      }
+
+      function readExifDateTimeOriginalFromArrayBuffer(ab) {
+        try {
+          var view = new DataView(ab);
+          if (view.byteLength < 12 || view.getUint16(0) !== 0xffd8) return null;
+          var offset = 2;
+          while (offset + 4 < view.byteLength) {
+            if (view.getUint8(offset) !== 0xff) break;
+            var marker = view.getUint8(offset + 1);
+            var size = view.getUint16(offset + 2);
+            if (size < 2 || offset + 2 + size > view.byteLength) break;
+            if (marker === 0xe1) {
+              var start = offset + 4;
+              var segLen = size - 2;
+              if (start + 14 > view.byteLength) break;
+              var head = String.fromCharCode(
+                view.getUint8(start),
+                view.getUint8(start + 1),
+                view.getUint8(start + 2),
+                view.getUint8(start + 3)
+              );
+              if (head !== 'Exif' || view.getUint8(start + 4) !== 0 || view.getUint8(start + 5) !== 0) {
+                offset += 2 + size;
+                continue;
+              }
+              var tiffStart = start + 6;
+              var le = view.getUint8(tiffStart) === 0x49 && view.getUint8(tiffStart + 1) === 0x49;
+              var be = view.getUint8(tiffStart) === 0x4d && view.getUint8(tiffStart + 1) === 0x4d;
+              if (!le && !be) {
+                offset += 2 + size;
+                continue;
+              }
+              function u16(p) {
+                return le ? view.getUint16(tiffStart + p, true) : view.getUint16(tiffStart + p, false);
+              }
+              function u32(p) {
+                return le ? view.getUint32(tiffStart + p, true) : view.getUint32(tiffStart + p, false);
+              }
+              if (u16(2) !== 42) {
+                offset += 2 + size;
+                continue;
+              }
+              function findTag(ifd, tagId, asPointer) {
+                if (ifd < 0 || tiffStart + ifd + 2 > view.byteLength) return null;
+                var count = u16(ifd);
+                for (var i = 0; i < count; i += 1) {
+                  var entry = ifd + 2 + i * 12;
+                  if (tiffStart + entry + 12 > view.byteLength) break;
+                  if (u16(entry) !== tagId) continue;
+                  if (asPointer) return u32(entry + 8);
+                  var type = u16(entry + 2);
+                  var components = u32(entry + 4);
+                  if (type !== 2 || components < 1) return null;
+                  var valueOffset = components <= 4 ? entry + 8 : u32(entry + 8);
+                  var out = '';
+                  for (var c = 0; c < components; c += 1) {
+                    var ch = view.getUint8(tiffStart + valueOffset + c);
+                    if (ch === 0) break;
+                    out += String.fromCharCode(ch);
+                  }
+                  return out;
+                }
+                return null;
+              }
+              var ifd0 = u32(4);
+              var exifPtr = findTag(ifd0, 0x8769, true);
+              var raw =
+                (exifPtr != null ? findTag(exifPtr, 0x9003, false) : null) ||
+                findTag(ifd0, 0x0132, false);
+              if (raw) return parseExifAsciiDateClient(raw);
+            }
+            if (marker === 0xda) break;
+            offset += 2 + size;
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      function assertClientCaptureFresh(lastMod, exifDate) {
+        var now = Date.now();
+        if (lastMod != null && isFinite(lastMod)) {
+          var age = now - Number(lastMod);
+          if (age > CAPTURE_MAX_AGE_MS || age < -60000) {
+            return {
+              ok: false,
+              error:
+                'ئەم وێنەیە کۆنە (گەلەری). تکایە «کردنەوەی کامێرای ئایفۆن» دابگرە و سێڵفی ئێستا بگرە.',
+            };
+          }
+        }
+        if (exifDate) {
+          var exifAge = now - exifDate.getTime();
+          if (exifAge > CAPTURE_MAX_AGE_MS) {
+            return {
+              ok: false,
+              error: 'کاتی وێنەکە (EXIF) کۆنە. گەلەری قبوڵ نییە — سێڵفی نوێ بگرە.',
+            };
+          }
+        }
+        return { ok: true };
+      }
+
+      function fileToJpegBase64(file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onerror = function () {
+            reject(new Error('خوێندنەوەی وێنە سەرنەکەوت'));
+          };
+          reader.onload = function () {
+            var dataUrl = String(reader.result || '');
+            if (dataUrl.indexOf('data:image/') !== 0) {
+              reject(new Error('فایلی وێنە نادروستە'));
+              return;
+            }
+            // Re-encode via canvas to JPEG when needed (and to normalize size).
+            var img = new Image();
+            img.onload = function () {
+              try {
+                var maxSide = 960;
+                var w = img.naturalWidth || img.width || 0;
+                var h = img.naturalHeight || img.height || 0;
+                if (!w || !h) {
+                  reject(new Error('قەبارەی وێنە نادروستە'));
+                  return;
+                }
+                var scale = Math.min(1, maxSide / Math.max(w, h));
+                canvas.width = Math.max(1, Math.round(w * scale));
+                canvas.height = Math.max(1, Math.round(h * scale));
+                var ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                var out = canvas.toDataURL('image/jpeg', 0.62);
+                var parts = out.split(',');
+                if (parts.length < 2 || !parts[1]) {
+                  reject(new Error('گرتنی وێنە سەرنەکەوت (base64)'));
+                  return;
+                }
+                resolve({ dataUrl: out, base64: parts[1] });
+              } catch (err) {
+                reject(err);
+              }
+            };
+            img.onerror = function () {
+              reject(new Error('کردنەوەی وێنە سەرنەکەوت'));
+            };
+            img.src = dataUrl;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function handleNativeCameraFile(file) {
+        if (!file) return;
+        var lastMod = typeof file.lastModified === 'number' ? file.lastModified : null;
+        var exifDate = null;
+        try {
+          var ab = await file.arrayBuffer();
+          exifDate = readExifDateTimeOriginalFromArrayBuffer(ab);
+        } catch (_) {}
+        var fresh = assertClientCaptureFresh(lastMod, exifDate);
+        if (!fresh.ok) {
+          alertError(fresh.error);
+          showNativeCameraButton(true);
+          showRetryCameraButton(true);
+          return;
+        }
+        if (lastMod == null && !exifDate) {
+          alertError(
+            'نەتوانرا نوێیی وێنەکە پشتڕاست بکرێتەوە. سێڵفی ئێستا لە کامێرا بگرە (گەلەری قبوڵ نییە).'
+          );
+          showNativeCameraButton(true);
+          return;
+        }
+        busy = true;
+        showStatus('ئامادەکردنی سێڵفی…', true);
+        try {
+          stopCamera();
+          var shot = await fileToJpegBase64(file);
+          imageBase64 = shot.base64;
+          clientUploadId = newUploadId();
+          captureSource = 'native';
+          fileLastModified = lastMod;
+          if (exifDate) {
+            function pad2(n) {
+              var s = String(n);
+              return s.length < 2 ? '0' + s : s;
+            }
+            exifDateTimeOriginal =
+              exifDate.getFullYear() +
+              ':' +
+              pad2(exifDate.getMonth() + 1) +
+              ':' +
+              pad2(exifDate.getDate()) +
+              ' ' +
+              pad2(exifDate.getHours()) +
+              ':' +
+              pad2(exifDate.getMinutes()) +
+              ':' +
+              pad2(exifDate.getSeconds());
+          } else {
+            exifDateTimeOriginal = null;
+          }
+          clearFatalError();
+          showPreview(shot.dataUrl);
+          showStatus('وێنەکە ئامادەیە — «ناردن» دابگرە.', true);
+        } catch (err) {
+          alertError((err && err.message) || 'کردنەوەی کامێرای ئایفۆن سەرنەکەوت');
+          showNativeCameraButton(true);
+        } finally {
+          busy = false;
+        }
       }
 
       function showPreview(dataUrl) {
@@ -728,6 +1117,8 @@
         preview.style.display = 'block';
         video.style.display = 'none';
         flipBtn.hidden = true;
+        var retryLive = document.getElementById('retryCamLive');
+        if (retryLive) retryLive.hidden = true;
         captureBtn.style.display = 'none';
         sendBtn.style.display = 'block';
         retakeBtn.style.display = 'block';
@@ -746,6 +1137,8 @@
         sendBtn.disabled = false;
         retakeBtn.style.display = 'none';
         if (isAttendance || videoInputs.length > 1) flipBtn.hidden = false;
+        var retryLive = document.getElementById('retryCamLive');
+        if (retryLive) retryLive.hidden = false;
         phase = 'live';
         applyMirrorClass();
         syncMainButton();
@@ -918,18 +1311,24 @@
             'ngrok-skip-browser-warning': '1',
           };
           if (initData) headers['X-Telegram-Init-Data'] = initData;
+          const payload = {
+            branchId: branchId,
+            workId: workId,
+            kind: kind,
+            imageBase64: imageBase64,
+            camToken: camToken,
+            initData: initData,
+            clientUploadId: clientUploadId,
+            captureSource: captureSource || 'live',
+          };
+          if (captureSource === 'native') {
+            if (fileLastModified != null) payload.fileLastModified = fileLastModified;
+            if (exifDateTimeOriginal) payload.exifDateTimeOriginal = exifDateTimeOriginal;
+          }
           const res = await fetch(uploadUrl(), {
             method: 'POST',
             headers: headers,
-            body: JSON.stringify({
-              branchId: branchId,
-              workId: workId,
-              kind: kind,
-              imageBase64: imageBase64,
-              camToken: camToken,
-              initData: initData,
-              clientUploadId: clientUploadId,
-            }),
+            body: JSON.stringify(payload),
             signal: controller.signal,
           });
           clearTimeout(timer);
@@ -1016,8 +1415,11 @@
       });
       retakeBtn.addEventListener('click', async function () {
         if (busy) return;
+        captureSource = 'live';
+        fileLastModified = null;
+        exifDateTimeOriginal = null;
         showLive();
-        await startCamera();
+        await retryCameraFull();
       });
       flipBtn.addEventListener('click', function (ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
@@ -1026,17 +1428,36 @@
       });
       startCamBtn.addEventListener('click', async function () {
         startCamBtn.style.display = 'none';
-        await startCamera({ facing: preferredFacing, forceDevicePick: true });
+        await retryCameraFull();
       });
-      var chatFallbackBtn = document.getElementById('chatFallback');
-      if (chatFallbackBtn) {
-        chatFallbackBtn.addEventListener('click', function (ev) {
+      var retryCamBtn = document.getElementById('retryCamBtn');
+      if (retryCamBtn) {
+        retryCamBtn.addEventListener('click', function (ev) {
           if (ev && ev.preventDefault) ev.preventDefault();
-          closeToChatForPhotoFallback();
+          retryCameraFull();
         });
       }
-      // Attendance always offers chat-photo escape hatch (modern iOS permission denials too).
-      if (isAttendance) showChatFallbackButton();
+      var retryCamLive = document.getElementById('retryCamLive');
+      if (retryCamLive) {
+        retryCamLive.addEventListener('click', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          if (phase !== 'live') return;
+          retryCameraFull();
+        });
+      }
+      var nativeCamBtn = document.getElementById('nativeCamBtn');
+      var nativeCamInput = document.getElementById('nativeCamInput');
+      if (nativeCamBtn && nativeCamInput) {
+        nativeCamBtn.addEventListener('click', function (ev) {
+          if (ev && ev.preventDefault) ev.preventDefault();
+          openNativeCameraPicker();
+        });
+        nativeCamInput.addEventListener('change', function () {
+          var file =
+            nativeCamInput.files && nativeCamInput.files[0] ? nativeCamInput.files[0] : null;
+          handleNativeCameraFile(file);
+        });
+      }
 
       if (tg && tg.MainButton) {
         try {
@@ -1047,8 +1468,38 @@
         } catch (_) {}
       }
 
+      // Optional Telegram WebApp camera permission hook (newer clients).
+      try {
+        if (tg && typeof tg.requestWriteAccess === 'function') {
+          /* no-op: keep for future camera permission APIs */
+        }
+        if (tg && typeof tg.requestCameraAccess === 'function') {
+          tg.requestCameraAccess();
+        }
+      } catch (_) {}
+
       applyMirrorClass();
-      // Try auto-start; if iOS blocks without gesture / permission, startCam + fatal + chat fallback.
+      // On iOS Telegram WebView, surface native capture early as a visible option.
+      if (isLikelyIos()) showNativeCameraButton(false);
+
+      // Probe Permissions API — if already denied, prefer native capture CTA.
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          navigator.permissions.query({ name: 'camera' }).then(
+            function (status) {
+              if (status && status.state === 'denied') {
+                showFatalError(
+                  'مۆڵەتی کامێرا ڕەتکراوەتەوە لەلایەن وێبڤیوەوە.',
+                  { name: 'NotAllowedError', message: status.state }
+                );
+              }
+            },
+            function () {}
+          );
+        }
+      } catch (_) {}
+
+      // Try auto-start; if iOS blocks without gesture / permission, retry + native fallback.
       try {
         Promise.resolve(startCamera({ facing: preferredFacing, forceDevicePick: isAttendance })).catch(
           function (err) {

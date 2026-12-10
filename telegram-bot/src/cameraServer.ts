@@ -26,6 +26,11 @@ import {
 } from './erakekan.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
 import { loadEnvKey } from './env.js';
+import {
+  assertCaptureFreshness,
+  parseExifDateTimeOriginal,
+  parseExifAsciiDate,
+} from './captureFreshness.js';
 import { canUseTasks, tasksDisabledEmployeeMessage } from './features.js';
 import {
   pointAfterCameraKeyboard,
@@ -59,6 +64,12 @@ type UploadBody = {
   camToken?: string;
   /** Stable per-capture id so retries replace the same photo slot. */
   clientUploadId?: string;
+  /** `live` = getUserMedia canvas; `native` = `<input capture="user">`. */
+  captureSource?: string;
+  /** File.lastModified (ms) from native capture. */
+  fileLastModified?: number;
+  /** ISO or EXIF ascii datetime from client, if parsed. */
+  exifDateTimeOriginal?: string;
 };
 
 function normalizePhotoKind(value: unknown): PhotoKind | null {
@@ -140,6 +151,8 @@ export function buildCameraUrl(
   url.searchParams.set('branchId', branchId);
   url.searchParams.set('workId', workId);
   url.searchParams.set('kind', kind);
+  // Cache-bust so Telegram WebView / iOS reopen a fresh Mini App document.
+  url.searchParams.set('_t', String(Date.now()));
   if (auth?.userId && auth.botToken) {
     url.searchParams.set(
       'cam',
@@ -179,7 +192,9 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       'Content-Type, X-Telegram-Init-Data, ngrok-skip-browser-warning'
     );
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    // `camera=*` — Telegram iOS WKWebView sometimes treats framed/Mini App origins
+    // more strictly than `(self)` alone; native <input capture> does not need this.
+    res.setHeader('Permissions-Policy', 'camera=*, microphone=(), geolocation=()');
     // Telegram WebView friendly CSP (must allow framing by Telegram)
     res.setHeader(
       'Content-Security-Policy',
@@ -319,6 +334,10 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           typeof body.clientUploadId === 'string' && body.clientUploadId.trim()
             ? body.clientUploadId.trim().slice(0, 80)
             : null;
+        const captureSource =
+          body.captureSource === 'native' || body.captureSource === 'live'
+            ? body.captureSource
+            : null;
         const dir = ensurePhotosDir();
         const stamp = Date.now();
         const slotHint = clientUploadId ? clientUploadId.replace(/[^\w.-]/g, '').slice(0, 24) : String(stamp);
@@ -352,6 +371,45 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             sendJson(res, 400, { ok: false, error: 'ناسنامەی ئامادەبوون نادروستە' });
             return;
           }
+
+          // Native <input capture> must prove the file is fresh — never accept gallery silently.
+          if (captureSource === 'native') {
+            const exifFromFile = parseExifDateTimeOriginal(buffer);
+            const exifFromClient =
+              typeof body.exifDateTimeOriginal === 'string' && body.exifDateTimeOriginal.trim()
+                ? parseExifAsciiDate(body.exifDateTimeOriginal.trim()) ||
+                  (() => {
+                    const d = new Date(body.exifDateTimeOriginal!);
+                    return Number.isNaN(d.getTime()) ? null : d;
+                  })()
+                : null;
+            const freshness = assertCaptureFreshness({
+              fileLastModified:
+                typeof body.fileLastModified === 'number' ? body.fileLastModified : null,
+              exifTakenAt: exifFromFile || exifFromClient,
+            });
+            if (!freshness.ok) {
+              console.warn(
+                `[camera] rejected stale native attendance upload userId=${auth.userId} reason=${freshness.reason}`
+              );
+              sendJson(res, 400, { ok: false, error: freshness.error });
+              return;
+            }
+            if (
+              body.fileLastModified == null &&
+              !exifFromFile &&
+              !exifFromClient
+            ) {
+              // No freshness signal at all — refuse rather than accept a possible gallery pick.
+              sendJson(res, 400, {
+                ok: false,
+                error:
+                  'نەتوانرا نوێیی وێنەکە پشتڕاست بکرێتەوە. دوگمەی «کردنەوەی کامێرای ئایفۆن» دابگرە و سێڵفی ئێستا بگرە.',
+              });
+              return;
+            }
+          }
+
           clearPointSession(auth.userId);
           // Name/username from the registered employee store (Telegram id), not the
           // camera token / Mini App body (token auth always had name "user").
@@ -360,12 +418,14 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             // initData may carry a real first+last; token auth leaves name empty.
             name: auth.name,
           });
+          // Attendance time is always stamped by the server at upload (not EXIF / client clock).
           const recorded = recordAttendanceSelfie({
             userId: auth.userId,
             username: identity.username,
             name: identity.name,
             photoPath: localPath,
             clientUploadId,
+            at: new Date(),
           });
           if (recorded.created || recorded.replaced) {
             void deliverAttendanceSelfie(options.api, recorded.completion).catch((error) => {

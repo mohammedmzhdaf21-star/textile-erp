@@ -77,4 +77,19 @@ describe('feature store', () => {
       assert.equal(features.canUseTasks(8122970338), false);
     });
   });
+
+  it('defaults attendance_chat_photo OFF and can toggle', async () => {
+    await withTempFeatures((features) => {
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+      const ensured = features.ensureAttendanceChatPhotoFeature();
+      assert.equal(ensured.enabled, false);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+      assert.match(features.attendanceChatPhotoDisabledMessage(), /کامێرا/);
+      features.setAttendanceChatPhotoEnabled(true);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), true);
+      features.setAttendanceChatPhotoEnabled(false);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+    });
+  });
 });
+

@@ -65,6 +65,10 @@ import {
   pointOpenWorkBlockedKeyboard,
   pointWorksInlineKeyboard,
 } from './keyboards.js';
+import {
+  attendanceChatPhotoDisabledMessage,
+  isAttendanceChatPhotoEnabled,
+} from './features.js';
 import { downloadWorkPhoto, pickLargestPhoto } from './photos.js';
 import {
   LINK_PAYLOAD,
@@ -345,15 +349,16 @@ export class StandaloneTelegramBot {
       userId
     );
     const intro = note || `ئامادەبوونی ئەمڕۆ: ${title}`;
-    const fallbackLines = [
+    const helpLines = [
       'ئەگەر کامێرا نەکرایەوە:',
-      '→ مۆڵەتی کامێرا: Settings → Telegram → Camera',
-      '→ یان لەم چاتە سێڵفی وەک وێنە بنێرە (📷 Photo).',
+      '→ Settings → Telegram → Camera بکەرەوە، بۆت دابخە و دووبارە بکەرەوە',
+      '→ لە ناو پەڕەکە دوگمەی «کردنەوەی کامێرای ئایفۆن» دابگرە (سێڵفی ڕاستەوخۆ)',
+      '→ وێنەی ئاسایی/گەلەری لە چات قبوڵ نییە',
     ];
     if (!url) {
       await this.api.sendMessage(
         chatId,
-        [intro, '', 'بەستەری کامێرا ئامادە نییە.', ...fallbackLines].join('\n'),
+        [intro, '', 'بەستەری کامێرا ئامادە نییە.', ...helpLines].join('\n'),
         {
           reply_markup: pointCameraKeyboard('attendance', { userId }),
           track: { kind: 'attendance' },
@@ -367,7 +372,8 @@ export class StandaloneTelegramBot {
         intro,
         '',
         '١) دوگمەی کامێرا دابگرە (سێڵفی پێشەوە).',
-        '٢) ئەگەر پەڕەکە نەکرانەوە یان «Visit Site» دەرکەوت — داخستی بکە و سێڵفی لەم چاتە بنێرە.',
+        '٢) ئەگەر getUserMedia کار نەکات — لە ناو پەڕەکە «کردنەوەی کامێرای ئایفۆن» دابگرە.',
+        '٣) وێنەی چات/گەلەری قبوڵ نییە — تەنها کامێرا.',
         'ئەم ئەرکە «وەرگرتن» و ئەرکی چالاک ناگرێتەوە.',
       ].join('\n'),
       {
@@ -375,7 +381,7 @@ export class StandaloneTelegramBot {
         track: { kind: 'attendance' },
       }
     );
-    await this.api.sendMessage(chatId, fallbackLines.join('\n'), {
+    await this.api.sendMessage(chatId, helpLines.join('\n'), {
       reply_markup: pointCameraKeyboard('attendance', { userId }),
       track: { kind: 'attendance' },
     });
@@ -1343,8 +1349,7 @@ export class StandaloneTelegramBot {
 
     const session = getPointSession(user.id);
 
-    // Attendance chat-photo fallback (old iOS / ngrok interstitial blocking Mini App).
-    // Accept compressed Photo OR image Document (some phones send as file).
+    // Attendance chat Photo/Document: gated by attendance_chat_photo (default OFF).
     if (session.kind === 'await_attendance') {
       const doc = (
         message as {
@@ -1360,14 +1365,25 @@ export class StandaloneTelegramBot {
           (doc?.file_name ? /\.(jpe?g|png|webp|heic|heif)$/i.test(doc.file_name) : false));
       const docFileId = docLooksLikeImage ? doc!.file_id! : null;
       const fileId = photoFileId || docFileId;
-      if (fileId) {
+      const looksLikeMedia =
+        Boolean(fileId) || Boolean(doc) || Boolean((message as { video?: unknown }).video);
+
+      if (looksLikeMedia && !isAttendanceChatPhotoEnabled()) {
+        await this.api.sendMessage(message.chat.id, attendanceChatPhotoDisabledMessage(), {
+          reply_markup: pointCameraKeyboard('attendance', { userId: user.id }),
+          track: { kind: 'attendance' },
+        });
+        return true;
+      }
+
+      if (fileId && isAttendanceChatPhotoEnabled()) {
         try {
           await this.acceptAttendanceChatPhoto(message.chat.id, user, fileId);
         } catch (error: any) {
           console.error('[attendance] chat photo fallback failed', error);
           await this.api.sendMessage(
             message.chat.id,
-            `نەتوانرا سێڵفی لە چات وەربگیرێت.\n${error?.message || ''}\nدووبارە بنێرە یان دوگمەی کامێرا تاقی بکەرەوە.`,
+            `نەتوانرا سێڵفی لە چات وەربگیرێت.\n${error?.message || ''}\nدوگمەی کامێرا تاقی بکەرەوە.`,
             { reply_markup: this.homeKb(user.id), track: { kind: 'attendance' } }
           );
         }
@@ -1376,7 +1392,9 @@ export class StandaloneTelegramBot {
       if (doc || (message as { video?: unknown }).video) {
         await this.api.sendMessage(
           message.chat.id,
-          'بۆ ئامادەبوون تەنها وێنە (📷 Photo) بنێرە — ڤیدیۆ/فایلی تر قبوڵ نییە.\nئەگەر کامێرای ناو تێلێگرام نەکرایەوە، سێڵفی وەک وێنە لەم چاتە بنێرە.',
+          isAttendanceChatPhotoEnabled()
+            ? 'بۆ ئامادەبوون تەنها وێنە (📷 Photo) بنێرە — ڤیدیۆ/فایلی تر قبوڵ نییە.'
+            : attendanceChatPhotoDisabledMessage(),
           {
             reply_markup: pointCameraKeyboard('attendance', { userId: user.id }),
             track: { kind: 'attendance' },
