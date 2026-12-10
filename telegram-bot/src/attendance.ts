@@ -8,6 +8,7 @@ import {
   AFTERNOON_DEADLINE,
   AFTERNOON_REMINDER,
   ATTENDANCE_TITLE_AFTERNOON,
+  getShiftSchedule,
   hasAnyAfternoonShiftToday,
   isAfternoonShiftDay,
 } from './shiftSchedule.js';
@@ -401,12 +402,19 @@ function minutesInWindow(
 /**
  * Reminder window for one employee: morning (8:55–9:00 / Fri 9:25–9:30) or
  * afternoon (15:55–16:00) when that weekday is configured for them.
+ *
+ * Employees with a shift-schedule entry are afternoon-only workers: remind only
+ * on their configured weekdays at 15:55 (never morning on other days).
  */
 export function isReminderDueForEmployee(
   userId: number,
   now: Date = new Date(),
   timeZone = getAttendanceTimezone()
 ): boolean {
+  const schedule = getShiftSchedule(userId);
+  if (schedule && schedule.weekdays.length > 0 && !isAfternoonShiftDay(userId, now, timeZone)) {
+    return false;
+  }
   const parts = getZonedParts(now, timeZone);
   const nowMinutes = parts.hour * 60 + parts.minute;
   const slot = reminderSlotParts(now, timeZone, userId);

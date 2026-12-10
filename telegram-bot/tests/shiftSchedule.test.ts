@@ -162,6 +162,20 @@ describe('afternoon shift schedule', () => {
         assert.equal(ok.sent, true);
         assert.match(sent[0]!, /بیرخستنەوەی ئامادەبوون/);
         assert.match(sent[0]!, /4:00/);
+
+        // Thursday morning must also stay quiet (afternoon-only schedule).
+        const thuMorning = new Date('2026-12-10T05:55:00.000Z');
+        const thu = await sched.sendAttendanceReminderToUser(
+          { api, botToken: 'x', resolvePublicCameraUrl: () => null },
+          7,
+          { force: false, markSent: true, now: thuMorning }
+        );
+        assert.equal(thu.sent, false);
+        assert.equal(thu.reason, 'not_due');
+        assert.equal(
+          att.isReminderDueForEmployee(7, thuMorning, 'Asia/Baghdad'),
+          false
+        );
       } finally {
         members.setPointMembersStorePathForTests(null);
         if (fs.existsSync(tmpMem)) fs.unlinkSync(tmpMem);
