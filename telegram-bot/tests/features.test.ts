@@ -4,31 +4,30 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 
-async function withTempFeaturesModule(run: (mod: typeof import('../src/features.js')) => void | Promise<void>) {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-features-'));
-  const originalCwd = process.cwd();
-  // features.ts resolves data/ relative to the package root via import.meta.url,
-  // so exercise the API against the real module and clean the store afterward.
+async function withTempFeatures(
+  run: (mod: typeof import('../src/features.js')) => void | Promise<void>
+) {
   const mod = await import('../src/features.js');
-  const storePath = mod.getFeaturesPath();
-  const backup = fs.existsSync(storePath) ? fs.readFileSync(storePath, 'utf8') : null;
+  const tmp = path.join(
+    os.tmpdir(),
+    `features-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`
+  );
+  mod.setFeaturesStorePathForTests(tmp);
   try {
-    if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
     await run(mod);
   } finally {
-    if (backup == null) {
-      if (fs.existsSync(storePath)) fs.unlinkSync(storePath);
-    } else {
-      fs.writeFileSync(storePath, backup);
+    mod.setFeaturesStorePathForTests(null);
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // ignore
     }
-    process.chdir(originalCwd);
-    fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 }
 
 describe('feature store', () => {
   it('adds, updates info, disables, and removes features', async () => {
-    await withTempFeaturesModule((features) => {
+    await withTempFeatures((features) => {
       const created = features.addFeature('Welcome Message');
       assert.equal(created.name, 'welcome_message');
       assert.equal(created.enabled, true);
@@ -47,4 +46,50 @@ describe('feature store', () => {
       assert.equal(features.listFeatures().length, 0);
     });
   });
+
+  it('defaults tasks_enabled off and includes Mohammed as tasks tester', async () => {
+    await withTempFeatures((features) => {
+      assert.equal(features.isTasksEnabled(), false);
+      const ensured = features.ensureTasksFeature();
+      assert.equal(ensured.enabled, false);
+      assert.equal(features.isTasksEnabled(), false);
+
+      const testers = features.ensureTasksTestersDefaults();
+      assert.ok(testers.includes(8122970338));
+      assert.equal(features.isTasksTester(8122970338), true);
+      assert.equal(features.canUseTasks(8122970338), true);
+      assert.equal(features.canUseTasks(999999), false);
+
+      features.setTasksEnabled(true);
+      assert.equal(features.isTasksEnabled(), true);
+      assert.equal(features.canUseTasks(999999), true);
+
+      features.setTasksEnabled(false);
+      assert.equal(features.canUseTasks(8122970338), true);
+      assert.equal(features.canUseTasks(111), false);
+    });
+  });
+
+  it('preserves empty tasksTesters when explicitly set to []', async () => {
+    await withTempFeatures((features) => {
+      features.setTasksTesters([]);
+      assert.deepEqual(features.listTasksTesters(), []);
+      assert.equal(features.canUseTasks(8122970338), false);
+    });
+  });
+
+  it('defaults attendance_chat_photo OFF and can toggle', async () => {
+    await withTempFeatures((features) => {
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+      const ensured = features.ensureAttendanceChatPhotoFeature();
+      assert.equal(ensured.enabled, false);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+      assert.match(features.attendanceChatPhotoDisabledMessage(), /کامێرا/);
+      features.setAttendanceChatPhotoEnabled(true);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), true);
+      features.setAttendanceChatPhotoEnabled(false);
+      assert.equal(features.isAttendanceChatPhotoEnabled(), false);
+    });
+  });
 });
+

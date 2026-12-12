@@ -32,19 +32,51 @@ CAMERA_PORT=3099
 The bot serves the camera app on `:3099`; the ERP proxies `/telegram-camera` to it over HTTPS.
 The Mini App uses `getUserMedia` only (no gallery file picker). Chat photo/document uploads are rejected for the before step.
 
-If Cloudflare shows **Error 1033** (tunnel down), run:
+**Preferred permanent HTTPS:** ngrok free static domain (fixed URL).
 
 ```bash
-bash scripts/ensure-camera-https.sh
+# In repo-root .env on the server (never paste secrets in chat):
+# NGROK_AUTHTOKEN=…
+# NGROK_DOMAIN=your-name.ngrok-free.app
+npm run setup:ngrok
+```
+
+Full steps: [`deploy/ngrok/README.md`](../deploy/ngrok/README.md).
+
+**Automatic:**
+
+- PM2 `textile-ngrok-camera` + `textile-camera-https-guard` (ngrok → named CF → quick tunnel fallback).
+- Alerts the linked report group when the tunnel is down/replaced.
+- Camera reply keyboard issues a **fresh** Mini App link at click time (**📷 کردنەوەی کامێرا**).
+
+```bash
+npm run ensure:camera-https
 # or: npm run ensure:telegram-bot
 ```
 
-That prefers the named domain when healthy, otherwise starts a temporary quick tunnel and updates `CAMERA_WEBAPP_URL`. Then tap **🔄 نوێکردنەوەی کامێرا** in the point bot (old camera buttons still point at the dead URL). For a stable production URL, set `CLOUDFLARE_TUNNEL_TOKEN` in root `.env` and run `npm run rebuild:tunnel`.
-
 ## Bots
 
-1. **Point bot** — take / complete works with photos
+1. **Point bot** — take / complete works with photos; posts completion albums to the linked report group
 2. **Info bot** — add/remove branches and works
+
+## Report group (completion albums)
+
+Before+after albums go to one linked Telegram group (point bot only).
+
+Bots **cannot** join via invite links such as `https://t.me/+…`. A human must add the bot.
+
+1. Open the target group.
+2. Add **`@Kutalimzhdapoint_bot`** (point bot) as a member.
+3. In that group, send **`/link`** (or just adding the bot auto-binds on `my_chat_member`).
+4. Confirm with **`/status`** — it should show the group title and chat id.
+5. Complete any task with before+after photos; the album posts there.
+
+Permissions:
+
+- Privacy mode can stay **ON** (`/link` still works).
+- Admin is **not** required unless the group only allows admins to send media — then grant the bot permission to post photos/messages.
+
+Optional env fallback (if you already know the numeric chat id): `TELEGRAM_REPORT_GROUP_CHAT_ID` in `.env` (see `.env.example`). `/link` still preferred.
 
 ## Setup (tokens)
 
