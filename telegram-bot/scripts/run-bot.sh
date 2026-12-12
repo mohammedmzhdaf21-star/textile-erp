@@ -26,6 +26,9 @@ if [[ -x "$REPO_ROOT/scripts/ensure-camera-https.sh" ]]; then
   fi
 fi
 
+# Prefer IPv4 — this VPS has no working IPv6 route to Telegram.
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first"
+
 # Prefer local tsx binary.
 if [[ -x "$ROOT/node_modules/.bin/tsx" ]]; then
   exec "$ROOT/node_modules/.bin/tsx" src/index.ts

@@ -13,8 +13,54 @@ mkdir -p "$(dirname "$LOG")"
 ts() { date -u +'%Y-%m-%dT%H:%M:%SZ'; }
 log() { echo "$(ts) $*" >>"$LOG"; }
 
+heartbeat_age() {
+  python3 -c '
+import json, time
+from datetime import datetime
+from pathlib import Path
+p = Path("'"$HEARTBEAT"'")
+try:
+  d = json.loads(p.read_text())
+  stamps = []
+  for k in ("main", "control"):
+    at = (d.get(k) or {}).get("at")
+    if at:
+      stamps.append(at)
+  if d.get("updatedAt"):
+    stamps.append(d["updatedAt"])
+  if not stamps:
+    print(999999)
+    raise SystemExit
+  # Use the oldest bot stamp so a live Point poller cannot hide a dead Info poller.
+  oldest = min(stamps)
+  t = datetime.fromisoformat(oldest.replace("Z", "+00:00")).timestamp()
+  print(int(time.time() - t))
+except Exception:
+  print(999999)
+'
+}
+
+systemd_unit_active() {
+  systemctl is-active --quiet textile-bots 2>/dev/null
+}
+
+restart_systemd_bots() {
+  log "restart textile-bots via systemd ($1)"
+  systemctl restart textile-bots >>"$LOG" 2>&1 || true
+}
+
+# Vultr production runs systemd (no PM2). Restart the unit when polls go stale.
 if [[ ! -x "$PM2" ]]; then
-  log "ERROR: pm2 missing at $PM2"
+  if systemd_unit_active && [[ -f "$HEARTBEAT" ]]; then
+    age="$(heartbeat_age)"
+    if [[ "$age" =~ ^[0-9]+$ ]] && (( age > STALE_SEC )); then
+      restart_systemd_bots "poll heartbeat stale age=${age}s"
+    fi
+  elif systemd_unit_active; then
+    log "systemd textile-bots active but no heartbeat yet"
+  else
+    log "ERROR: pm2 missing at $PM2 and textile-bots systemd unit inactive"
+  fi
   exit 0
 fi
 
@@ -36,32 +82,6 @@ except Exception:
 bot=next((a for a in apps if a.get("name")=="textile-telegram-bot"), None)
 print("online" if bot and bot.get("pm2_env",{}).get("status")=="online" else "down")
 ' 2>/dev/null || echo down
-}
-
-heartbeat_age() {
-  python3 -c '
-import json, time
-from datetime import datetime
-from pathlib import Path
-p = Path("'"$HEARTBEAT"'")
-try:
-  d = json.loads(p.read_text())
-  stamps = []
-  for k in ("main", "control"):
-    at = (d.get(k) or {}).get("at")
-    if at:
-      stamps.append(at)
-  if d.get("updatedAt"):
-    stamps.append(d["updatedAt"])
-  if not stamps:
-    print(999999)
-    raise SystemExit
-  newest = max(stamps)
-  t = datetime.fromisoformat(newest.replace("Z", "+00:00")).timestamp()
-  print(int(time.time() - t))
-except Exception:
-  print(999999)
-'
 }
 
 bot_uptime_sec() {

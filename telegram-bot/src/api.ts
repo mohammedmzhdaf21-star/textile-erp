@@ -1,9 +1,20 @@
+import net from 'node:net';
 import { Agent, setGlobalDispatcher } from 'undici';
 import {
   recordOutboundFromSendResult,
   type OutboundKind,
 } from './outboundMessages.js';
 import type { TelegramMessage, TelegramUpdate, TelegramUser } from './types.js';
+
+/**
+ * Node Happy Eyeballs defaults to a 250ms per-family attempt timeout.
+ * Vultr → api.telegram.org RTT is ~270ms and IPv6 is unreachable, so the
+ * default aborts a working IPv4 connect and both bots stop polling.
+ */
+export const TELEGRAM_AUTOSELECT_ATTEMPT_TIMEOUT_MS = 3000;
+if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+  net.setDefaultAutoSelectFamilyAttemptTimeout(TELEGRAM_AUTOSELECT_ATTEMPT_TIMEOUT_MS);
+}
 
 type ApiResponse<T> = {
   ok: boolean;
@@ -34,7 +45,7 @@ export class TelegramApiError extends Error {
 
 /** Longer connect timeout than undici's 10s default — Cloud VMs often hit ConnectTimeout to api.telegram.org. */
 const telegramAgent = new Agent({
-  connect: { timeout: 30_000 },
+  connect: { timeout: 30_000, family: 4 },
   headersTimeout: 120_000,
   bodyTimeout: 120_000,
   keepAliveTimeout: 30_000,

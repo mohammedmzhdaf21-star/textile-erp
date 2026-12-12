@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import { TELEGRAM_AUTOSELECT_ATTEMPT_TIMEOUT_MS } from '../src/api.js';
+
+const apiSrc = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/api.ts'),
+  'utf8'
+);
+const watchdogSrc = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/bot-poll-watchdog.sh'),
+  'utf8'
+);
+
+describe('Telegram IPv4 / Happy Eyeballs connect', () => {
+  it('raises Node autoSelectFamily attempt timeout above Telegram RTT', () => {
+    assert.ok(TELEGRAM_AUTOSELECT_ATTEMPT_TIMEOUT_MS >= 1000);
+    if (typeof net.getDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+      assert.ok(
+        net.getDefaultAutoSelectFamilyAttemptTimeout() >= TELEGRAM_AUTOSELECT_ATTEMPT_TIMEOUT_MS
+      );
+    }
+    assert.match(apiSrc, /setDefaultAutoSelectFamilyAttemptTimeout/);
+    assert.match(apiSrc, /family:\s*4/);
+  });
+
+  it('systemd watchdog restarts textile-bots when PM2 is absent and heartbeat is stale', () => {
+    assert.match(watchdogSrc, /systemctl restart textile-bots/);
+    assert.match(watchdogSrc, /poll heartbeat stale/);
+    assert.doesNotMatch(
+      watchdogSrc,
+      /if \[\[ ! -x "\$PM2" \]\]; then\n  log "ERROR: pm2 missing/
+    );
+  });
+});
