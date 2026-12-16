@@ -9,6 +9,7 @@ import { resolveCameraPublicUrl, startCameraServer } from './cameraServer.js';
 import { ControlTelegramBot } from './controlBot.js';
 import { loadEnvKey } from './env.js';
 import { startPointsScheduler } from './pointsScheduler.js';
+import { startTaskCountdownScheduler } from './taskCountdownScheduler.js';
 import {
   countStats,
   findWork,
@@ -245,6 +246,7 @@ async function main() {
     resolvePublicCameraUrl: () => resolveCameraPublicUrl(loadEnvKey),
   });
   startPointsScheduler();
+  startTaskCountdownScheduler(mainApi);
 
   const pollers: Array<Promise<void>> = [
     pollBot('main', mainApi, (update) => mainBot.handleUpdate(update)),

@@ -64,6 +64,8 @@ describe('points account', () => {
           clientUploadId: `b-${i}`,
         });
       }
+      erakekan.setWorkDuration('A', added.work.id, 600);
+      erakekan.activateWork('A', added.work.id, 7);
       erakekan.checkWorkDone('A', added.work.id, 7);
       for (let i = 0; i < 3; i += 1) {
         erakekan.setAfterPhoto('A', added.work.id, 7, {
@@ -128,6 +130,8 @@ describe('points account', () => {
           clientUploadId: `db-${i}`,
         });
       }
+      erakekan.setWorkDuration('B', done.work.id, 600);
+      erakekan.activateWork('B', done.work.id, 12);
       erakekan.checkWorkDone('B', done.work.id, 12);
       for (let i = 0; i < 3; i += 1) {
         erakekan.setAfterPhoto('B', done.work.id, 12, {

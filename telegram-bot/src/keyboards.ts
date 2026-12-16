@@ -1263,6 +1263,7 @@ export const POINT_CB = {
   work: (branchId: string, workId: string) => `p:w:${branchId}:${workId}`,
   take: (branchId: string, workId: string) => `p:t:${branchId}:${workId}`,
   done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
+  activate: (branchId: string, workId: string) => `p:act:${branchId}:${workId}`,
   /** Confirm after-photo set (≥3) and complete the task. */
   completeAfter: (branchId: string, workId: string) => `p:ca:${branchId}:${workId}`,
   attendance: 'p:att',
@@ -1283,6 +1284,7 @@ export function parsePointCallback(data: string):
   | { kind: 'work'; branchId: string; workId: string }
   | { kind: 'take'; branchId: string; workId: string }
   | { kind: 'done'; branchId: string; workId: string }
+  | { kind: 'activate'; branchId: string; workId: string }
   | { kind: 'complete_after'; branchId: string; workId: string }
   | null {
   if (data === POINT_CB.home) return { kind: 'home' };
@@ -1306,7 +1308,7 @@ export function parsePointCallback(data: string):
   }
   const pair = (
     prefix: string,
-    kind: 'work' | 'take' | 'done' | 'complete_after'
+    kind: 'work' | 'take' | 'done' | 'activate' | 'complete_after'
   ) => {
     if (!data.startsWith(prefix)) return null;
     const rest = data.slice(prefix.length);
@@ -1320,6 +1322,7 @@ export function parsePointCallback(data: string):
     pair('p:w:', 'work') ||
     pair('p:t:', 'take') ||
     pair('p:d:', 'done') ||
+    pair('p:act:', 'activate') ||
     pair('p:ca:', 'complete_after')
   );
 }
@@ -1443,7 +1446,14 @@ export function pointCheckDoneKeyboard(branchId: string, workId: string) {
 /** Inline actions while collecting before photos. */
 export function pointBeforeProgressKeyboard(work: WorkItem, branchId: string) {
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
-  if (canConfirmBeforePhotos(work)) {
+  if (canConfirmBeforePhotos(work) && !work.activatedAt) {
+    rows.push([
+      {
+        text: `چالاککردن (${photoProgressLabel(work.beforePhotos.length)})`,
+        callback_data: POINT_CB.activate(branchId, work.id),
+      },
+    ]);
+  } else if (work.activatedAt && work.status === 'before') {
     rows.push([
       {
         text: `✔️ تەواوبوونی ئەرک (${photoProgressLabel(work.beforePhotos.length)})`,

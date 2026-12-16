@@ -76,6 +76,11 @@ export type WorkItem = {
   revokedAt: string | null;
   /** How long the task should take, in seconds. Null until the owner sets it. */
   durationSeconds: number | null;
+  /** When the taker pressed activate after before photos. */
+  activatedAt: string | null;
+  /** Chat/message the live countdown edits. */
+  countdownChatId: number | null;
+  countdownMessageId: number | null;
 };
 
 export type Branch = {
@@ -234,6 +239,12 @@ function parsePhoto(raw: unknown): WorkPhoto | null {
   };
 }
 
+function parseOptionalId(raw: unknown): number | null {
+  if (raw == null || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
 /** Prefer `beforePhotos`/`afterPhotos` arrays; fall back to legacy single photo fields. */
 function parsePhotoList(rawList: unknown, legacySingle: unknown): WorkPhoto[] {
   if (Array.isArray(rawList)) {
@@ -319,6 +330,9 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
         : String(raw.groupAlbumPostedAt),
     revokedAt: raw.revokedAt == null || raw.revokedAt === '' ? null : String(raw.revokedAt),
     durationSeconds: parseStoredDurationSeconds(raw.durationSeconds),
+    activatedAt: raw.activatedAt == null || raw.activatedAt === '' ? null : String(raw.activatedAt),
+    countdownChatId: parseOptionalId(raw.countdownChatId),
+    countdownMessageId: parseOptionalId(raw.countdownMessageId),
   };
 }
 
@@ -377,6 +391,9 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         groupAlbumPostedAt: null,
         revokedAt: null,
         durationSeconds: null,
+        activatedAt: null,
+        countdownChatId: null,
+        countdownMessageId: null,
       });
     }
   }
@@ -584,6 +601,9 @@ export function addWork(
     groupAlbumPostedAt: null,
     revokedAt: null,
     durationSeconds: parseStoredDurationSeconds(durationSeconds),
+    activatedAt: null,
+    countdownChatId: null,
+    countdownMessageId: null,
   };
   branch.works.push(work);
   writeStore(store);
@@ -770,6 +790,9 @@ function resetPointCycle(_work: WorkItem): Pick<
   | 'completedAt'
   | 'groupAlbumPostedAt'
   | 'revokedAt'
+  | 'activatedAt'
+  | 'countdownChatId'
+  | 'countdownMessageId'
 > {
   return {
     takenBy: null,
@@ -780,6 +803,9 @@ function resetPointCycle(_work: WorkItem): Pick<
     completedAt: null,
     groupAlbumPostedAt: null,
     revokedAt: null,
+    activatedAt: null,
+    countdownChatId: null,
+    countdownMessageId: null,
   };
 }
 
@@ -1129,6 +1155,9 @@ export function takeWork(
       afterPhotos: [],
       completedAt: null,
       groupAlbumPostedAt: null,
+      activatedAt: null,
+      countdownChatId: null,
+      countdownMessageId: null,
     };
   });
 }
@@ -1174,6 +1203,64 @@ export function setBeforePhoto(
 }
 
 /** Finished must happen after ≥3 before photos and before after photos. */
+/** Start the expected-duration countdown after before photos are in. */
+export function activateWork(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت ئەرک چالاک بکات.');
+    }
+    if (work.activatedAt && (work.status === 'before' || work.status === 'done_checked')) {
+      return work;
+    }
+    if (work.status !== 'before') {
+      throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان «چالاککردن» دابگرە.');
+    }
+    if (!canConfirmBeforePhotos(work)) {
+      throw new Error(
+        `هێشتا وێنەی پێش بەس نییە — ${photoProgressLabel(work.beforePhotos.length)}. لانیکەم ${TASK_PHOTO_MIN} وێنە بنێرە.`
+      );
+    }
+    if (work.durationSeconds == null || work.durationSeconds <= 0) {
+      throw new Error(
+        'ماوەی ئەم ئەرکە دانەنراوە. خاوەن دەبێت ماوە دابنێت پێش چالاککردن.'
+      );
+    }
+    return {
+      ...work,
+      activatedAt: new Date().toISOString(),
+    };
+  });
+}
+
+export function bindTaskCountdownMessage(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  chatId: number,
+  messageId: number
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => ({
+    ...work,
+    countdownChatId: chatId,
+    countdownMessageId: messageId,
+  }));
+}
+
+export function listActiveTaskCountdowns(): Array<{ branch: Branch; work: WorkItem }> {
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of listBranches()) {
+    for (const work of branch.works) {
+      if (!work.activatedAt || work.status !== 'before') continue;
+      if (work.countdownChatId == null || work.countdownMessageId == null) continue;
+      rows.push({ branch, work });
+    }
+  }
+  return rows;
+}
+
 export function checkWorkDone(
   branchNameOrId: string,
   workIdOrTitle: string,
@@ -1188,13 +1275,16 @@ export function checkWorkDone(
     }
     if (work.status !== 'before') {
       throw new Error(
-        `سەرەتا وێنەی پێش بنێرە (${photoProgressLabel(work.beforePhotos.length)})، پاشان «تەواوبوونی ئەرک» دابگرە.`
+        `سەرەتا وێنەی پێش بنێرە (${photoProgressLabel(work.beforePhotos.length)})، پاشان «چالاککردن» دابگرە.`
       );
     }
     if (!canConfirmBeforePhotos(work)) {
       throw new Error(
         `هێشتا وێنەی پێش بەس نییە — ${photoProgressLabel(work.beforePhotos.length)}. لانیکەم ${TASK_PHOTO_MIN} وێنە بنێرە.`
       );
+    }
+    if (!work.activatedAt) {
+      throw new Error('سەرەتا «چالاککردن» دابگرە تا ژمێریاری ماوە دەست پێ بکات.');
     }
     return {
       ...work,

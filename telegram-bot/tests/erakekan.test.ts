@@ -172,6 +172,8 @@ describe('ئەرکەکان + لقەکان store', () => {
         name: 'W',
       });
       addBefore(erakekan, 'Resend', first.id, 7, 3);
+      erakekan.setWorkDuration('Resend', first.id, 600);
+      erakekan.activateWork('Resend', first.id, 7);
       erakekan.checkWorkDone('Resend', first.id, 7);
       addAfter(erakekan, 'Resend', first.id, 7, 3);
       erakekan.confirmAfterPhotos('Resend', first.id, 7);
@@ -243,12 +245,16 @@ describe('ئەرکەکان + لقەکان store', () => {
       for (let i = 9; i <= 11; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
         addBefore(erakekan, 'C', ids[i]!, 100 + i, 3, `db${i}`);
+        erakekan.setWorkDuration('C', ids[i]!, 600);
+        erakekan.activateWork('C', ids[i]!, 100 + i);
         erakekan.checkWorkDone('C', ids[i]!, 100 + i);
       }
       // completed: 12,13,14
       for (let i = 12; i <= 14; i += 1) {
         erakekan.takeWork('C', ids[i]!, taker(i));
         addBefore(erakekan, 'C', ids[i]!, 100 + i, 3, `cb${i}`);
+        erakekan.setWorkDuration('C', ids[i]!, 600);
+        erakekan.activateWork('C', ids[i]!, 100 + i);
         erakekan.checkWorkDone('C', ids[i]!, 100 + i);
         addAfter(erakekan, 'C', ids[i]!, 100 + i, 3, `ca${i}`);
         erakekan.confirmAfterPhotos('C', ids[i]!, 100 + i);
@@ -331,6 +337,8 @@ describe('ئەرکەکان + لقەکان store', () => {
         /ئەرکی چالاک: ئەرکی یەکەم/
       );
 
+      erakekan.setWorkDuration('One', first.work.id, 600);
+      erakekan.activateWork('One', first.work.id, 99);
       erakekan.checkWorkDone('One', first.work.id, 99);
       assert.throws(
         () => erakekan.takeWork('One', second.work.id, taker),
@@ -398,6 +406,11 @@ describe('ئەرکەکان + لقەکان store', () => {
 
       addBefore(erakekan, 'C', created.work.id, 42, 2, 'before-more');
       assert.equal(erakekan.findWork('C', created.work.id)?.work.beforePhotos.length, 3);
+      assert.throws(() => erakekan.activateWork('C', created.work.id, 42), /ماوە/);
+      erakekan.setWorkDuration('C', created.work.id, 600);
+      const activated = erakekan.activateWork('C', created.work.id, 42);
+      assert.ok(activated.work.activatedAt);
+      assert.throws(() => erakekan.checkWorkDone('C', created.work.id, 99));
 
       const done = erakekan.checkWorkDone('C', created.work.id, 42);
       assert.equal(done.work.status, 'done_checked');
@@ -448,6 +461,8 @@ describe('ئەرکەکان + لقەکان store', () => {
         /زۆرترین/
       );
 
+      erakekan.setWorkDuration('R', created.work.id, 600);
+      erakekan.activateWork('R', created.work.id, 7);
       erakekan.checkWorkDone('R', created.work.id, 7);
       erakekan.setAfterPhoto('R', created.work.id, 7, photo('a1', 'same-after'));
       const afterRetry = erakekan.setAfterPhoto('R', created.work.id, 7, photo('a1-retry', 'same-after'));

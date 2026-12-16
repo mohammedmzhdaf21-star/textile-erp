@@ -78,6 +78,8 @@ describe('linked group completion album', () => {
           clientUploadId: `gb-${i}`,
         });
       }
+      erakekan.setWorkDuration('G', created.work.id, 600);
+      erakekan.activateWork('G', created.work.id, 5);
       erakekan.checkWorkDone('G', created.work.id, 5);
       for (let i = 0; i < 3; i += 1) {
         const afterPath = `/tmp/group-after-test-${i}.jpg`;
@@ -146,6 +148,8 @@ describe('linked group completion album', () => {
           clientUploadId: `ab-${i}`,
         });
       }
+      erakekan.setWorkDuration('A', created.work.id, 600);
+      erakekan.activateWork('A', created.work.id, 3);
       erakekan.checkWorkDone('A', created.work.id, 3);
       for (let i = 0; i < 4; i += 1) {
         const p = `/tmp/album-a-${i}.jpg`;
@@ -224,6 +228,8 @@ describe('linked group completion album', () => {
           clientUploadId: `fb-${i}`,
         });
       }
+      erakekan.setWorkDuration('F', created.work.id, 600);
+      erakekan.activateWork('F', created.work.id, 9);
       erakekan.checkWorkDone('F', created.work.id, 9);
       for (let i = 0; i < 3; i += 1) {
         const afterPath = `/tmp/group-fail-after-${i}.jpg`;

@@ -1,6 +1,10 @@
 import { TelegramApi } from './api.js';
 import { formatTaskDurationLabel } from './taskDuration.js';
 import {
+  formatTaskCountdownMessage,
+  missingDurationActivateMessage,
+} from './taskCountdown.js';
+import {
   attendanceCameraBranchId,
   attendanceCameraWorkId,
   attendanceDayClosedMessage,
@@ -28,6 +32,8 @@ import {
   TASK_PHOTO_MIN,
   activeTaskBlockMessage,
   canConfirmBeforePhotos,
+  activateWork,
+  bindTaskCountdownMessage,
   checkWorkDone,
   confirmAfterPhotos,
   findBranch,
@@ -640,12 +646,18 @@ export class StandaloneTelegramBot {
       'branch',
       'work',
       'take',
+      'activate',
       'done',
       'complete_after',
     ]);
     if (taskKinds.has(parsed.kind)) {
       // Attendance titles still route into selfie via take/done/complete_after handlers.
-      if (parsed.kind === 'take' || parsed.kind === 'done' || parsed.kind === 'complete_after') {
+      if (
+        parsed.kind === 'take' ||
+        parsed.kind === 'activate' ||
+        parsed.kind === 'done' ||
+        parsed.kind === 'complete_after'
+      ) {
         const existing = findWork(parsed.branchId, parsed.workId);
         if (existing && isAttendanceWorkTitle(existing.work.title)) {
           // fall through to attendance selfie path
@@ -759,8 +771,10 @@ export class StandaloneTelegramBot {
               : []),
             '',
             `١) وێنەی پێش بنێرە (کامێرا) — لانیکەم ${TASK_PHOTO_MIN}، زۆرترین ${TASK_PHOTO_MAX}.`,
-            '٢) کاتێک لانیکەم ٣ وێنەت هەبوو «تەواوبوونی ئەرک» دابگرە.',
-            `٣) وێنەی دوای بنێرە (هەمان ${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX}) بۆ داخستن.`,
+            '٢) کاتێک لانیکەم ٣ وێنەت هەبوو «چالاککردن» دابگرە.',
+            '٣) ژمێریاری ماوە دەست پێ دەکات و لەم چاتەدا نوێ دەبێتەوە.',
+            '٤) کاتێک کار تەواو بوو «تەواوبوونی ئەرک» دابگرە.',
+            `٥) وێنەی دوای بنێرە (هەمان ${TASK_PHOTO_MIN}–${TASK_PHOTO_MAX}) بۆ داخستن.`,
             '',
             'تا ئەم ئەرکە تەواو نەبێت ناتوانیت ئەرکێکی تر وەربگریت.',
           ].join('\n'),
@@ -786,6 +800,48 @@ export class StandaloneTelegramBot {
             ? pointOpenWorkBlockedKeyboard(active.branch.id)
             : this.homeKb(userId),
         });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'activate') {
+      try {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          await this.openAttendanceSelfie(chatId, user.id, `ئامادەبوون: ${existing.work.title}`);
+          return;
+        }
+        if (!canUseTasks(user.id)) {
+          await this.refuseTasksIfDisabled(chatId, user.id, messageId);
+          return;
+        }
+        if (!existing?.work.durationSeconds) {
+          await this.api.sendMessage(chatId, missingDurationActivateMessage(), {
+            reply_markup: this.homeKb(user.id),
+          });
+          return;
+        }
+        const result = activateWork(parsed.branchId, parsed.workId, user.id);
+        const text = formatTaskCountdownMessage(result.work);
+        const delivered = await this.api.editCallbackMessage(chatId, messageId, text, {
+          reply_markup: pointBeforeProgressKeyboard(result.work, result.branch.id),
+          sourceMessage: query.message,
+        });
+        const boundId =
+          delivered &&
+          typeof delivered === 'object' &&
+          'message_id' in delivered &&
+          Number.isFinite(Number((delivered as { message_id: number }).message_id))
+            ? Number((delivered as { message_id: number }).message_id)
+            : messageId;
+        bindTaskCountdownMessage(result.branch.id, result.work.id, Number(chatId), boundId);
+      } catch (error: any) {
+        const detail = error?.message || 'چالاککردن سەرنەکەوت';
+        await this.api.sendMessage(
+          chatId,
+          /ماوەی ئەم ئەرکە دانەنراوە/.test(detail) ? missingDurationActivateMessage() : detail,
+          { reply_markup: this.homeKb(user.id) }
+        );
       }
       return;
     }
@@ -1224,19 +1280,24 @@ export class StandaloneTelegramBot {
     if (work.takenBy?.userId === userId && work.status === 'before') {
       setPointSession(userId, { kind: 'await_before', branchId: branch.id, workId: work.id });
       const ready = canConfirmBeforePhotos(work);
+      const countdownText = work.activatedAt ? formatTaskCountdownMessage(work) : null;
       await this.api.editMessageText(
         chatId,
         messageId,
-        [
-          header,
-          '',
-          `وێنەی پێش: ${photoProgressLabel(work.beforePhotos.length)}`,
-          ready
-            ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوبوونی ئەرک» دابگرە.'
-            : `هێشتا لانیکەم ${TASK_PHOTO_MIN} وێنەی پێش پێویستە.`,
-        ].join('\n'),
+        countdownText ||
+          [
+            header,
+            '',
+            `وێنەی پێش: ${photoProgressLabel(work.beforePhotos.length)}`,
+            ready
+              ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «چالاککردن» دابگرە.'
+              : `هێشتا لانیکەم ${TASK_PHOTO_MIN} وێنەی پێش پێویستە.`,
+          ].join('\n'),
         { reply_markup: pointBeforeProgressKeyboard(work, branch.id) }
       );
+      if (work.activatedAt) {
+        bindTaskCountdownMessage(branch.id, work.id, Number(chatId), messageId);
+      }
       if (work.beforePhotos.length < TASK_PHOTO_MAX) {
         await this.sendLiveCameraOpen(chatId, branch.id, work.id, 'before', userId);
       }

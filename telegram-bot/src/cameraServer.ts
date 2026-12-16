@@ -554,10 +554,12 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 `ئەرک: ${result.work.title}`,
                 '',
                 count < TASK_PHOTO_MIN
-                  ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش «تەواوبوونی ئەرک».`
-                  : count < TASK_PHOTO_MAX
-                    ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «تەواوبوونی ئەرک» دابگرە.'
-                    : 'گەیشتیتە زۆرترین — «تەواوبوونی ئەرک» دابگرە.',
+                  ? `هێشتا ${TASK_PHOTO_MIN - count} وێنەی تر پێویستە پێش «چالاککردن».`
+                  : result.work.activatedAt
+                    ? 'ژمێریار چالاکە. کاتێک کار تەواو بوو «تەواوبوونی ئەرک» دابگرە.'
+                    : count < TASK_PHOTO_MAX
+                      ? 'دەتوانیت وێنەی تر زیاد بکەیت، یان «چالاککردن» دابگرە.'
+                      : 'گەیشتیتە زۆرترین — «چالاککردن» دابگرە.',
               ].join('\n')
             : completed
               ? [
@@ -601,10 +603,12 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
             auth.userId,
             needMore
               ? 'یان «📷 کردنەوەی کامێرا» بۆ بەستەری نوێ:'
-              : completed
+                : completed
                 ? 'ئەرک تەواوکرا.'
                 : kind === 'before'
-                  ? 'ئێستا دەتوانیت «تەواوبوونی ئەرک» دابگرە.'
+                  ? result.work.activatedAt
+                    ? 'ژمێریار چالاکە. کاتێک کار تەواو بوو «تەواوبوونی ئەرک» دابگرە.'
+                    : 'ئێستا دەتوانیت «چالاککردن» دابگرە.'
                   : 'ئێستا دەتوانیت «تەواوکردن / داخستن» دابگرە.',
             { reply_markup: replyKeyboard, track: { kind: 'task' } }
           );
