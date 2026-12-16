@@ -5,6 +5,7 @@ import {
   formatOvertimeClock,
   formatTaskCountdownMessage,
   formatTaskElapsedLines,
+  formatTaskPauseLines,
   remainingCountdownSeconds,
   taskElapsedSeconds,
 } from '../src/taskCountdown.js';
@@ -35,6 +36,7 @@ function work(partial: Partial<WorkItem>): WorkItem {
     countdownUsesCaption: false,
     pausedAt: null,
     pausedSeconds: 0,
+    countdownPauses: [],
     ...partial,
   };
 }
@@ -161,6 +163,31 @@ describe('task countdown', () => {
       remainingCountdownSeconds(finishedWhilePaused, new Date('2026-12-16T10:12:00.000Z')),
       360
     );
+  });
+
+  it('lists each pause and resume on the group caption', () => {
+    const item = work({
+      doneCheckedAt: '2026-12-16T10:20:00.000Z',
+      countdownPauses: [
+        { pausedAt: '2026-12-16T10:04:12.000Z', resumedAt: '2026-12-16T10:06:40.000Z' },
+        { pausedAt: '2026-12-16T10:10:01.000Z', resumedAt: '2026-12-16T10:11:15.000Z' },
+      ],
+    });
+    assert.deepEqual(formatTaskPauseLines(item), [
+      'ژمارەی وەستان: 2 جار',
+      '1) وەستا: 13:04:12 — دەستی پێکردەوە: 13:06:40',
+      '2) وەستا: 13:10:01 — دەستی پێکردەوە: 13:11:15',
+    ]);
+
+    const one = work({
+      doneCheckedAt: '2026-12-16T10:20:00.000Z',
+      countdownPauses: [{ pausedAt: '2026-12-16T10:04:12.000Z', resumedAt: null }],
+    });
+    assert.deepEqual(formatTaskPauseLines(one), [
+      'ژمارەی وەستان: 1 جار',
+      '1) وەستا: 13:04:12 — تا تەواوبوونی ئەرک نەگەڕایەوە',
+    ]);
+    assert.deepEqual(formatTaskPauseLines(work({})), []);
   });
 
   it('parses pause and resume callbacks', () => {

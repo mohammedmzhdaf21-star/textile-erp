@@ -82,6 +82,7 @@ describe('linked group completion album', () => {
       countdownUsesCaption: false,
       pausedAt: null,
       pausedSeconds: 0,
+      countdownPauses: [],
     };
     const branch = {
       id: 'b1',
@@ -119,6 +120,25 @@ describe('linked group completion album', () => {
     );
     assert.match(pausedOut, /کاتی کارکردن: 11:00/);
     assert.match(pausedOut, /🔴 کاتی زیادە: 01:00/);
+    assert.match(pausedOut, /ژمارەی وەستان: تۆمار نەکراوە/);
+
+    const withPauses = buildCompletionAlbumCaption(
+      {
+        ...base,
+        durationSeconds: 600,
+        doneCheckedAt: '2026-12-16T10:14:00.000Z',
+        pausedSeconds: 180,
+        countdownPauses: [
+          { pausedAt: '2026-12-16T10:02:00.000Z', resumedAt: '2026-12-16T10:03:00.000Z' },
+          { pausedAt: '2026-12-16T10:08:00.000Z', resumedAt: '2026-12-16T10:10:00.000Z' },
+        ],
+      },
+      branch,
+      'Team Group'
+    );
+    assert.match(withPauses, /ژمارەی وەستان: 2 جار/);
+    assert.match(withPauses, /1\) وەستا: 13:02:00 — دەستی پێکردەوە: 13:03:00/);
+    assert.match(withPauses, /2\) وەستا: 13:08:00 — دەستی پێکردەوە: 13:10:00/);
   });
 
   it('marks album posted once and skips retries', async () => {

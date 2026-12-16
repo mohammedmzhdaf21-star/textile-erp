@@ -95,6 +95,59 @@ export function taskElapsedSeconds(work: WorkItem): number | null {
   return workingElapsedSeconds(work, finish);
 }
 
+function shopClock(iso: string): { date: string; time: string } | null {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Baghdad',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const value = (type: string) => parts.find((part) => part.type === type)?.value || '';
+  const date = `${value('year')}-${value('month')}-${value('day')}`;
+  const time = `${value('hour')}:${value('minute')}:${value('second')}`;
+  if (!value('year') || !value('hour')) return null;
+  return { date, time };
+}
+
+function formatPauseMoment(iso: string, finishDate: string | null): string {
+  const clock = shopClock(iso);
+  if (!clock) return iso;
+  if (finishDate && clock.date !== finishDate) return `${clock.date} ${clock.time}`;
+  return clock.time;
+}
+
+/** Pause count and each pause/resume time for the group completion caption. */
+export function formatTaskPauseLines(work: WorkItem): string[] {
+  const pauses = Array.isArray(work.countdownPauses) ? work.countdownPauses : [];
+  if (pauses.length === 0) {
+    if ((work.pausedSeconds || 0) > 0 || work.pausedAt) {
+      return ['ژمارەی وەستان: تۆمار نەکراوە'];
+    }
+    return [];
+  }
+  const finishRaw = work.doneCheckedAt || work.completedAt;
+  const finishDate = finishRaw ? shopClock(finishRaw)?.date || null : null;
+  const count = pauses.length;
+  const lines = [`ژمارەی وەستان: ${count} جار`];
+  pauses.forEach((pause, index) => {
+    const paused = formatPauseMoment(pause.pausedAt, finishDate);
+    if (pause.resumedAt) {
+      lines.push(
+        `${index + 1}) وەستا: ${paused} — دەستی پێکردەوە: ${formatPauseMoment(pause.resumedAt, finishDate)}`
+      );
+    } else {
+      lines.push(`${index + 1}) وەستا: ${paused} — تا تەواوبوونی ئەرک نەگەڕایەوە`);
+    }
+  });
+  return lines;
+}
+
 /** Lines for the group completion caption. Empty when activate/finish times are missing. */
 export function formatTaskElapsedLines(work: WorkItem): string[] {
   const elapsed = taskElapsedSeconds(work);

@@ -12,7 +12,7 @@ import {
 } from './erakekan.js';
 import { withGroupChatMigration } from './chatMigration.js';
 import { readLinkedGroup } from './store.js';
-import { formatTaskElapsedLines } from './taskCountdown.js';
+import { formatTaskElapsedLines, formatTaskPauseLines } from './taskCountdown.js';
 
 const TELEGRAM_ALBUM_MAX = 10;
 
@@ -54,11 +54,14 @@ export function buildCompletionAlbumCaption(
     `کارمەند: ${who}`,
     `لق / خاڵ: ${branch.name}`,
     ...formatTaskElapsedLines(work),
+    ...formatTaskPauseLines(work),
   ];
   if (groupTitle) {
     lines.push(`گرووپ: ${groupTitle}`);
   }
-  return lines.join('\n');
+  const caption = lines.join('\n');
+  if (caption.length <= 1024) return caption;
+  return `${caption.slice(0, 1023)}…`;
 }
 
 export type GroupAlbumResult = 'posted' | 'skipped' | 'failed';

@@ -87,6 +87,14 @@ export type WorkItem = {
   pausedAt: string | null;
   /** Completed pause intervals, in seconds. Open pauses are not included yet. */
   pausedSeconds: number;
+  /** Each pause start, and the resume time when the employee started the clock again. */
+  countdownPauses: CountdownPause[];
+};
+
+export type CountdownPause = {
+  pausedAt: string;
+  /** Null while this pause is still open, including when the task finished paused. */
+  resumedAt: string | null;
 };
 
 export type Branch = {
@@ -342,7 +350,23 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     countdownUsesCaption: raw.countdownUsesCaption === true,
     pausedAt: raw.pausedAt == null || raw.pausedAt === '' ? null : String(raw.pausedAt),
     pausedSeconds: parsePausedSeconds(raw.pausedSeconds),
+    countdownPauses: parseCountdownPauses(raw.countdownPauses),
   };
+}
+
+function parseCountdownPauses(raw: unknown): CountdownPause[] {
+  if (!Array.isArray(raw)) return [];
+  const pauses: CountdownPause[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    if (row.pausedAt == null || row.pausedAt === '') continue;
+    pauses.push({
+      pausedAt: String(row.pausedAt),
+      resumedAt: row.resumedAt == null || row.resumedAt === '' ? null : String(row.resumedAt),
+    });
+  }
+  return pauses;
 }
 
 function parsePausedSeconds(raw: unknown): number {
@@ -412,6 +436,7 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         countdownUsesCaption: false,
         pausedAt: null,
         pausedSeconds: 0,
+        countdownPauses: [],
       });
     }
   }
@@ -625,6 +650,7 @@ export function addWork(
     countdownUsesCaption: false,
     pausedAt: null,
     pausedSeconds: 0,
+    countdownPauses: [],
   };
   branch.works.push(work);
   writeStore(store);
@@ -817,6 +843,7 @@ function resetPointCycle(_work: WorkItem): Pick<
   | 'countdownUsesCaption'
   | 'pausedAt'
   | 'pausedSeconds'
+  | 'countdownPauses'
 > {
   return {
     takenBy: null,
@@ -833,6 +860,7 @@ function resetPointCycle(_work: WorkItem): Pick<
     countdownUsesCaption: false,
     pausedAt: null,
     pausedSeconds: 0,
+    countdownPauses: [],
   };
 }
 
@@ -1188,6 +1216,7 @@ export function takeWork(
       countdownUsesCaption: false,
       pausedAt: null,
       pausedSeconds: 0,
+      countdownPauses: [],
     };
   });
 }
@@ -1264,8 +1293,15 @@ export function activateWork(
       activatedAt: new Date().toISOString(),
       pausedAt: null,
       pausedSeconds: 0,
+      countdownPauses: [],
     };
   });
+}
+
+function pauseHistory(work: WorkItem): CountdownPause[] {
+  const stored = Array.isArray(work.countdownPauses) ? work.countdownPauses : [];
+  if (stored.length > 0 || !work.pausedAt) return stored.map((pause) => ({ ...pause }));
+  return [{ pausedAt: work.pausedAt, resumedAt: null }];
 }
 
 function requireCountdownOwner(work: WorkItem, userId: number): void {
@@ -1295,9 +1331,11 @@ export function pauseWork(
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
     requireCountdownOwner(work, userId);
     if (work.pausedAt) return work;
+    const pausedAt = now.toISOString();
     return {
       ...work,
-      pausedAt: now.toISOString(),
+      pausedAt,
+      countdownPauses: [...pauseHistory(work), { pausedAt, resumedAt: null }],
     };
   });
 }
@@ -1312,10 +1350,15 @@ export function resumeWork(
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
     requireCountdownOwner(work, userId);
     if (!work.pausedAt) return work;
+    const resumedAt = now.toISOString();
+    const countdownPauses = pauseHistory(work);
+    const last = countdownPauses[countdownPauses.length - 1];
+    if (last && last.resumedAt == null) last.resumedAt = resumedAt;
     return {
       ...work,
       pausedAt: null,
       pausedSeconds: closedPausedSeconds(work, now),
+      countdownPauses,
     };
   });
 }
@@ -1379,6 +1422,7 @@ export function checkWorkDone(
       doneCheckedAt: finishedAt.toISOString(),
       pausedAt: null,
       pausedSeconds: closedPausedSeconds(work, finishedAt),
+      countdownPauses: pauseHistory(work),
     };
   });
 }

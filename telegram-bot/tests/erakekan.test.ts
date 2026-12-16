@@ -474,12 +474,18 @@ describe('ئەرکەکان + لقەکان store', () => {
       );
       assert.equal(resumed.work.pausedAt, null);
       assert.equal(resumed.work.pausedSeconds, 120);
+      assert.deepEqual(resumed.work.countdownPauses, [
+        { pausedAt: '2026-12-16T10:01:00.000Z', resumedAt: '2026-12-16T10:03:00.000Z' },
+      ]);
 
       erakekan.pauseWork('C', created.work.id, 42, new Date('2026-12-16T10:04:00.000Z'));
       const done = erakekan.checkWorkDone('C', created.work.id, 42);
       assert.equal(done.work.status, 'done_checked');
       assert.equal(done.work.pausedAt, null);
       assert.ok((done.work.pausedSeconds || 0) >= 120);
+      assert.equal(done.work.countdownPauses.length, 2);
+      assert.equal(done.work.countdownPauses[1]?.pausedAt, '2026-12-16T10:04:00.000Z');
+      assert.equal(done.work.countdownPauses[1]?.resumedAt, null);
       assert.throws(() => erakekan.resumeWork('C', created.work.id, 42), /چالاکە/);
     });
   });
