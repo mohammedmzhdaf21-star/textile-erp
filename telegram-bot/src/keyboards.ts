@@ -1264,6 +1264,8 @@ export const POINT_CB = {
   take: (branchId: string, workId: string) => `p:t:${branchId}:${workId}`,
   done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
   activate: (branchId: string, workId: string) => `p:act:${branchId}:${workId}`,
+  pause: (branchId: string, workId: string) => `p:pz:${branchId}:${workId}`,
+  resume: (branchId: string, workId: string) => `p:rs:${branchId}:${workId}`,
   /** Confirm after-photo set (≥3) and complete the task. */
   completeAfter: (branchId: string, workId: string) => `p:ca:${branchId}:${workId}`,
   attendance: 'p:att',
@@ -1285,6 +1287,8 @@ export function parsePointCallback(data: string):
   | { kind: 'take'; branchId: string; workId: string }
   | { kind: 'done'; branchId: string; workId: string }
   | { kind: 'activate'; branchId: string; workId: string }
+  | { kind: 'pause'; branchId: string; workId: string }
+  | { kind: 'resume'; branchId: string; workId: string }
   | { kind: 'complete_after'; branchId: string; workId: string }
   | null {
   if (data === POINT_CB.home) return { kind: 'home' };
@@ -1308,7 +1312,7 @@ export function parsePointCallback(data: string):
   }
   const pair = (
     prefix: string,
-    kind: 'work' | 'take' | 'done' | 'activate' | 'complete_after'
+    kind: 'work' | 'take' | 'done' | 'activate' | 'pause' | 'resume' | 'complete_after'
   ) => {
     if (!data.startsWith(prefix)) return null;
     const rest = data.slice(prefix.length);
@@ -1323,6 +1327,8 @@ export function parsePointCallback(data: string):
     pair('p:t:', 'take') ||
     pair('p:d:', 'done') ||
     pair('p:act:', 'activate') ||
+    pair('p:pz:', 'pause') ||
+    pair('p:rs:', 'resume') ||
     pair('p:ca:', 'complete_after')
   );
 }
@@ -1454,6 +1460,17 @@ export function pointBeforeProgressKeyboard(work: WorkItem, branchId: string) {
       },
     ]);
   } else if (work.activatedAt && work.status === 'before') {
+    rows.push([
+      work.pausedAt
+        ? {
+            text: '▶️ دەستپێکردنەوەی ژمێریار',
+            callback_data: POINT_CB.resume(branchId, work.id),
+          }
+        : {
+            text: '⏸ وەستاندنی ژمێریار',
+            callback_data: POINT_CB.pause(branchId, work.id),
+          },
+    ]);
     rows.push([
       {
         text: `✔️ تەواوبوونی ئەرک (${photoProgressLabel(work.beforePhotos.length)})`,

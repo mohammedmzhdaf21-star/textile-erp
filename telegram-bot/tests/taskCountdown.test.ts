@@ -32,6 +32,9 @@ function work(partial: Partial<WorkItem>): WorkItem {
     activatedAt: '2026-12-16T10:00:00.000Z',
     countdownChatId: 1,
     countdownMessageId: 2,
+    countdownUsesCaption: false,
+    pausedAt: null,
+    pausedSeconds: 0,
     ...partial,
   };
 }
@@ -99,6 +102,78 @@ describe('task countdown', () => {
     const runningLabels = pointBeforeProgressKeyboard(running, 'b1').inline_keyboard.flat().map((b) => b.text);
     assert.equal(runningLabels.some((text) => text.includes('تەواوبوونی ئەرک')), true);
     assert.equal(runningLabels.some((text) => text.includes('چالاککردن')), false);
+    assert.equal(runningLabels.some((text) => text.includes('وەستاندنی ژمێریار')), true);
+    assert.equal(runningLabels.some((text) => text.includes('دەستپێکردنەوەی ژمێریار')), false);
+
+    const paused = work({ beforePhotos: photos, pausedAt: '2026-12-16T10:00:20.000Z' });
+    const pausedLabels = pointBeforeProgressKeyboard(paused, 'b1').inline_keyboard.flat().map((b) => b.text);
+    assert.equal(pausedLabels.some((text) => text.includes('دەستپێکردنەوەی ژمێریار')), true);
+    assert.equal(pausedLabels.some((text) => text.includes('وەستاندنی ژمێریار')), false);
+    assert.equal(pausedLabels.some((text) => text.includes('تەواوبوونی ئەرک')), true);
+  });
+
+  it('freezes remaining time while paused and excludes paused seconds after resume', () => {
+    const paused = work({
+      durationSeconds: 600,
+      activatedAt: '2026-12-16T10:00:00.000Z',
+      pausedAt: '2026-12-16T10:01:00.000Z',
+    });
+    const duringPause = new Date('2026-12-16T10:03:00.000Z');
+    assert.equal(remainingCountdownSeconds(paused, duringPause), 540);
+    assert.match(formatTaskCountdownMessage(paused, duringPause), /ژمێریار وەستاوە/);
+    assert.match(formatTaskCountdownMessage(paused, duringPause), /ماوەی ماوە: 09:00/);
+
+    const resumed = work({
+      durationSeconds: 600,
+      activatedAt: '2026-12-16T10:00:00.000Z',
+      pausedAt: null,
+      pausedSeconds: 120,
+    });
+    const afterResume = new Date('2026-12-16T10:04:00.000Z');
+    assert.equal(remainingCountdownSeconds(resumed, afterResume), 480);
+  });
+
+  it('does not count paused time toward elapsed time or overtime', () => {
+    const item = work({
+      durationSeconds: 600,
+      activatedAt: '2026-12-16T10:00:00.000Z',
+      pausedAt: null,
+      pausedSeconds: 180,
+      doneCheckedAt: '2026-12-16T10:14:00.000Z',
+    });
+    assert.equal(taskElapsedSeconds(item), 660);
+    assert.deepEqual(formatTaskElapsedLines(item), [
+      'کاتی کارکردن: 11:00',
+      'ماوەی دیاریکراو: 10:00',
+      '🔴 کاتی زیادە: 01:00',
+    ]);
+
+    const finishedWhilePaused = work({
+      durationSeconds: 600,
+      activatedAt: '2026-12-16T10:00:00.000Z',
+      pausedAt: '2026-12-16T10:05:00.000Z',
+      pausedSeconds: 60,
+      doneCheckedAt: '2026-12-16T10:12:00.000Z',
+    });
+    // Wall time is 12:00. Closed pause 01:00 plus open pause 07:00 leaves 04:00 of work.
+    assert.equal(taskElapsedSeconds(finishedWhilePaused), 240);
+    assert.equal(
+      remainingCountdownSeconds(finishedWhilePaused, new Date('2026-12-16T10:12:00.000Z')),
+      360
+    );
+  });
+
+  it('parses pause and resume callbacks', () => {
+    assert.deepEqual(parsePointCallback('p:pz:b1:w9'), {
+      kind: 'pause',
+      branchId: 'b1',
+      workId: 'w9',
+    });
+    assert.deepEqual(parsePointCallback('p:rs:b1:w9'), {
+      kind: 'resume',
+      branchId: 'b1',
+      workId: 'w9',
+    });
   });
 });
 

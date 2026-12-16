@@ -437,6 +437,53 @@ describe('ئەرکەکان + لقەکان store', () => {
     });
   });
 
+  it('pauses the countdown, resumes it, and closes an open pause at finish', async () => {
+    await withCleanStore((erakekan) => {
+      erakekan.addBranch('C');
+      const created = erakekan.addWork('C', 'وەستان', '', 'optional', 600);
+      erakekan.assignWorksToPoint('C', [created.work.id]);
+      erakekan.takeWork('C', created.work.id, { userId: 42, username: null, name: 'Worker' });
+      for (let i = 0; i < 3; i += 1) {
+        erakekan.setBeforePhoto('C', created.work.id, 42, photo(`pause-${i}`, `up-p${i}`));
+      }
+      erakekan.activateWork('C', created.work.id, 42);
+      assert.throws(() => erakekan.pauseWork('C', created.work.id, 99), /وەرگر/);
+
+      const paused = erakekan.pauseWork(
+        'C',
+        created.work.id,
+        42,
+        new Date('2026-12-16T10:01:00.000Z')
+      );
+      assert.equal(paused.work.pausedAt, '2026-12-16T10:01:00.000Z');
+      assert.equal(paused.work.pausedSeconds, 0);
+
+      const again = erakekan.pauseWork(
+        'C',
+        created.work.id,
+        42,
+        new Date('2026-12-16T10:02:00.000Z')
+      );
+      assert.equal(again.work.pausedAt, '2026-12-16T10:01:00.000Z');
+
+      const resumed = erakekan.resumeWork(
+        'C',
+        created.work.id,
+        42,
+        new Date('2026-12-16T10:03:00.000Z')
+      );
+      assert.equal(resumed.work.pausedAt, null);
+      assert.equal(resumed.work.pausedSeconds, 120);
+
+      erakekan.pauseWork('C', created.work.id, 42, new Date('2026-12-16T10:04:00.000Z'));
+      const done = erakekan.checkWorkDone('C', created.work.id, 42);
+      assert.equal(done.work.status, 'done_checked');
+      assert.equal(done.work.pausedAt, null);
+      assert.ok((done.work.pausedSeconds || 0) >= 120);
+      assert.throws(() => erakekan.resumeWork('C', created.work.id, 42), /چالاکە/);
+    });
+  });
+
   it('keeps camera retries idempotent via clientUploadId and caps at 5', async () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('R');

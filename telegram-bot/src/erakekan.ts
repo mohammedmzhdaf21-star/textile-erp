@@ -83,6 +83,10 @@ export type WorkItem = {
   countdownMessageId: number | null;
   /** True when the bound countdown message is a photo caption, not plain text. */
   countdownUsesCaption: boolean;
+  /** When the current pause started. Null while the countdown is running. */
+  pausedAt: string | null;
+  /** Completed pause intervals, in seconds. Open pauses are not included yet. */
+  pausedSeconds: number;
 };
 
 export type Branch = {
@@ -336,7 +340,15 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     countdownChatId: parseOptionalId(raw.countdownChatId),
     countdownMessageId: parseOptionalId(raw.countdownMessageId),
     countdownUsesCaption: raw.countdownUsesCaption === true,
+    pausedAt: raw.pausedAt == null || raw.pausedAt === '' ? null : String(raw.pausedAt),
+    pausedSeconds: parsePausedSeconds(raw.pausedSeconds),
   };
+}
+
+function parsePausedSeconds(raw: unknown): number {
+  const value = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.floor(value);
 }
 
 /** True when the on-disk row lacked an explicit taskType (needs persist). */
@@ -398,6 +410,8 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         countdownChatId: null,
         countdownMessageId: null,
         countdownUsesCaption: false,
+        pausedAt: null,
+        pausedSeconds: 0,
       });
     }
   }
@@ -609,6 +623,8 @@ export function addWork(
     countdownChatId: null,
     countdownMessageId: null,
     countdownUsesCaption: false,
+    pausedAt: null,
+    pausedSeconds: 0,
   };
   branch.works.push(work);
   writeStore(store);
@@ -799,6 +815,8 @@ function resetPointCycle(_work: WorkItem): Pick<
   | 'countdownChatId'
   | 'countdownMessageId'
   | 'countdownUsesCaption'
+  | 'pausedAt'
+  | 'pausedSeconds'
 > {
   return {
     takenBy: null,
@@ -813,6 +831,8 @@ function resetPointCycle(_work: WorkItem): Pick<
     countdownChatId: null,
     countdownMessageId: null,
     countdownUsesCaption: false,
+    pausedAt: null,
+    pausedSeconds: 0,
   };
 }
 
@@ -1166,6 +1186,8 @@ export function takeWork(
       countdownChatId: null,
       countdownMessageId: null,
       countdownUsesCaption: false,
+      pausedAt: null,
+      pausedSeconds: 0,
     };
   });
 }
@@ -1240,6 +1262,60 @@ export function activateWork(
     return {
       ...work,
       activatedAt: new Date().toISOString(),
+      pausedAt: null,
+      pausedSeconds: 0,
+    };
+  });
+}
+
+function requireCountdownOwner(work: WorkItem, userId: number): void {
+  if (work.takenBy?.userId !== userId) {
+    throw new Error('تەنها کەسی وەرگر دەتوانێت ژمێریار بگۆڕێت.');
+  }
+  if (work.status !== 'before' || !work.activatedAt) {
+    throw new Error('ژمێریار تەنها کاتێک چالاکە دەوەستێت یان دەست پێدەکاتەوە.');
+  }
+}
+
+function closedPausedSeconds(work: WorkItem, at: Date): number {
+  const base = Math.max(0, Math.floor(work.pausedSeconds || 0));
+  if (!work.pausedAt) return base;
+  const started = Date.parse(work.pausedAt);
+  if (!Number.isFinite(started)) return base;
+  return base + Math.max(0, Math.floor((at.getTime() - started) / 1000));
+}
+
+/** Pause the live countdown. Paused time is not counted. */
+export function pauseWork(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number,
+  now = new Date()
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    requireCountdownOwner(work, userId);
+    if (work.pausedAt) return work;
+    return {
+      ...work,
+      pausedAt: now.toISOString(),
+    };
+  });
+}
+
+/** Resume a paused countdown. The open pause is added to pausedSeconds. */
+export function resumeWork(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number,
+  now = new Date()
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    requireCountdownOwner(work, userId);
+    if (!work.pausedAt) return work;
+    return {
+      ...work,
+      pausedAt: null,
+      pausedSeconds: closedPausedSeconds(work, now),
     };
   });
 }
@@ -1296,10 +1372,13 @@ export function checkWorkDone(
     if (!work.activatedAt) {
       throw new Error('سەرەتا «چالاککردن» دابگرە تا ژمێریاری ماوە دەست پێ بکات.');
     }
+    const finishedAt = new Date();
     return {
       ...work,
       status: 'done_checked',
-      doneCheckedAt: new Date().toISOString(),
+      doneCheckedAt: finishedAt.toISOString(),
+      pausedAt: null,
+      pausedSeconds: closedPausedSeconds(work, finishedAt),
     };
   });
 }

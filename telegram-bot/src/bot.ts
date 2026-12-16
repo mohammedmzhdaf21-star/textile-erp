@@ -34,6 +34,8 @@ import {
   canConfirmBeforePhotos,
   activateWork,
   bindTaskCountdownMessage,
+  pauseWork,
+  resumeWork,
   checkWorkDone,
   confirmAfterPhotos,
   findBranch,
@@ -647,6 +649,8 @@ export class StandaloneTelegramBot {
       'work',
       'take',
       'activate',
+      'pause',
+      'resume',
       'done',
       'complete_after',
     ]);
@@ -655,6 +659,8 @@ export class StandaloneTelegramBot {
       if (
         parsed.kind === 'take' ||
         parsed.kind === 'activate' ||
+        parsed.kind === 'pause' ||
+        parsed.kind === 'resume' ||
         parsed.kind === 'done' ||
         parsed.kind === 'complete_after'
       ) {
@@ -853,6 +859,53 @@ export class StandaloneTelegramBot {
           /ماوەی ئەم ئەرکە دانەنراوە/.test(detail) ? missingDurationActivateMessage() : detail,
           { reply_markup: this.homeKb(user.id) }
         );
+      }
+      return;
+    }
+
+    if (parsed.kind === 'pause' || parsed.kind === 'resume') {
+      try {
+        const existing = findWork(parsed.branchId, parsed.workId);
+        if (existing && isAttendanceWorkTitle(existing.work.title)) {
+          await this.openAttendanceSelfie(chatId, user.id, `ئامادەبوون: ${existing.work.title}`);
+          return;
+        }
+        if (!canUseTasks(user.id)) {
+          await this.refuseTasksIfDisabled(chatId, user.id, messageId);
+          return;
+        }
+        const result =
+          parsed.kind === 'pause'
+            ? pauseWork(parsed.branchId, parsed.workId, user.id)
+            : resumeWork(parsed.branchId, parsed.workId, user.id);
+        const text = formatTaskCountdownMessage(result.work);
+        const delivered = await this.api.editCallbackMessage(chatId, messageId, text, {
+          reply_markup: pointBeforeProgressKeyboard(result.work, result.branch.id),
+          sourceMessage: query.message,
+        });
+        const boundId =
+          delivered &&
+          typeof delivered === 'object' &&
+          'message_id' in delivered &&
+          Number.isFinite(Number((delivered as { message_id: number }).message_id))
+            ? Number((delivered as { message_id: number }).message_id)
+            : messageId;
+        const source = query.message;
+        const onPhoto = Boolean(
+          boundId === messageId &&
+            (source?.photo?.length || (!source?.text && source?.caption != null))
+        );
+        bindTaskCountdownMessage(
+          result.branch.id,
+          result.work.id,
+          Number(chatId),
+          boundId,
+          onPhoto || result.work.countdownUsesCaption
+        );
+      } catch (error: any) {
+        await this.api.sendMessage(chatId, error?.message || 'گۆڕینی ژمێریار سەرنەکەوت', {
+          reply_markup: this.homeKb(user.id),
+        });
       }
       return;
     }

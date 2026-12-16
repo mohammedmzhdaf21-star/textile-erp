@@ -72,6 +72,16 @@ describe('point bot inline keyboards', () => {
       branchId: 'abc123',
       workId: 'def456',
     });
+    assert.deepEqual(parsePointCallback(POINT_CB.pause('abc123', 'def456')), {
+      kind: 'pause',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
+    assert.deepEqual(parsePointCallback(POINT_CB.resume('abc123', 'def456')), {
+      kind: 'resume',
+      branchId: 'abc123',
+      workId: 'def456',
+    });
     assert.deepEqual(parsePointCallback(POINT_CB.completeAfter('abc123', 'def456')), {
       kind: 'complete_after',
       branchId: 'abc123',
