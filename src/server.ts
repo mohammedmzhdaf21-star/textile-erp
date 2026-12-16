@@ -55,19 +55,19 @@ const httpsSite = (process.env.ERP_PUBLIC_URL || '').startsWith('https://');
 // ============================================================
 // GLOBAL MIDDLEWARE
 // ============================================================
-// Plain HTTP (a server IP with no Cloudflare tunnel) must not upgrade the
-// page's scripts to HTTPS, or the browser loads a blank screen.
+// Plain HTTP (a server IP with no Cloudflare tunnel) must not send the
+// browser security rules that keep the scripts from loading. Those rules
+// leave the page blank.
 app.use(
-  helmet({
-    strictTransportSecurity: httpsSite,
-    contentSecurityPolicy: httpsSite
-      ? undefined
-      : {
-          directives: {
-            'upgrade-insecure-requests': null,
-          },
-        },
-  })
+  httpsSite
+    ? helmet()
+    : helmet({
+        contentSecurityPolicy: false,
+        strictTransportSecurity: false,
+        crossOriginOpenerPolicy: false,
+        crossOriginResourcePolicy: false,
+        originAgentCluster: false,
+      })
 );
 
 app.use(
@@ -86,7 +86,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   const time = new Date().toISOString();
-  console.log(`[${time}] ${req.method} ${req.path}`);
+  console.log(`[${time}] ${req.method} ${req.path} ${req.get('user-agent') || ''}`);
   next();
 });
 
@@ -196,11 +196,15 @@ if (serveFrontend) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(path.join(frontendDist, 'index.html'), (err) => {
-      if (err && !res.headersSent) {
-        res.status(500).json({ error: 'Frontend unavailable' });
+    res.sendFile(
+      path.join(frontendDist, 'index.html'),
+      { etag: false, lastModified: false },
+      (err) => {
+        if (err && !res.headersSent) {
+          res.status(500).json({ error: 'Frontend unavailable' });
+        }
       }
-    });
+    );
   };
 
   app.use(express.static(frontendDist, { index: false, maxAge: '7d' }));
