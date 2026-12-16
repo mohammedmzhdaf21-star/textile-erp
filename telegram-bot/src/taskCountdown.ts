@@ -66,6 +66,32 @@ export function formatTaskCountdownMessage(work: WorkItem, now = new Date()): st
   return lines.join('\n');
 }
 
+/** Seconds from activate to finish. Finish is doneCheckedAt, else completedAt. */
+export function taskElapsedSeconds(work: WorkItem): number | null {
+  if (!work.activatedAt) return null;
+  const finishRaw = work.doneCheckedAt || work.completedAt;
+  if (!finishRaw) return null;
+  const start = Date.parse(work.activatedAt);
+  const finish = Date.parse(finishRaw);
+  if (!Number.isFinite(start) || !Number.isFinite(finish)) return null;
+  return Math.max(0, Math.floor((finish - start) / 1000));
+}
+
+/** Lines for the group completion caption. Empty when activate/finish times are missing. */
+export function formatTaskElapsedLines(work: WorkItem): string[] {
+  const elapsed = taskElapsedSeconds(work);
+  if (elapsed == null) return [];
+  const lines = [`کاتی کارکردن: ${formatCountdownClock(elapsed)}`];
+  if (work.durationSeconds != null && work.durationSeconds > 0) {
+    lines.push(`ماوەی دیاریکراو: ${formatCountdownClock(work.durationSeconds)}`);
+    const overtime = elapsed - work.durationSeconds;
+    if (overtime > 0) {
+      lines.push(`🔴 کاتی زیادە: ${formatCountdownClock(overtime)}`);
+    }
+  }
+  return lines;
+}
+
 export function missingDurationActivateMessage(): string {
   return [
     'ناتوانرێت ئەرک چالاک بکرێت.',

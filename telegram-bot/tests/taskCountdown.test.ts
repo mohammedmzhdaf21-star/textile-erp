@@ -4,7 +4,9 @@ import {
   formatCountdownClock,
   formatOvertimeClock,
   formatTaskCountdownMessage,
+  formatTaskElapsedLines,
   remainingCountdownSeconds,
+  taskElapsedSeconds,
 } from '../src/taskCountdown.js';
 import { parsePointCallback, pointBeforeProgressKeyboard } from '../src/keyboards.js';
 import type { WorkItem } from '../src/erakekan.js';
@@ -60,6 +62,18 @@ describe('task countdown', () => {
     assert.match(text, /🔴 کاتی زیادە: -00:10/);
     assert.match(text, /ژمێریار بە نەرێنی بەردەوامە/);
     assert.doesNotMatch(text, /ماوەی ماوە: 00:00/);
+  });
+
+  it('measures elapsed time from activatedAt to doneCheckedAt', () => {
+    const item = work({
+      doneCheckedAt: '2026-12-16T10:08:12.400Z',
+      completedAt: '2026-12-16T10:20:00.000Z',
+    });
+    assert.equal(taskElapsedSeconds(item), 492);
+    assert.deepEqual(formatTaskElapsedLines(item), [
+      'کاتی کارکردن: 08:12',
+      'ماوەی دیاریکراو: 10:00',
+    ]);
   });
 
   it('parses the activate callback', () => {

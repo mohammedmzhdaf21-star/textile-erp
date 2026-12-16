@@ -56,6 +56,54 @@ describe('linked group completion album', () => {
     assert.match(caption, /خاڵی سەرەکی/);
     assert.match(caption, /Team Group/);
     assert.match(caption, /ئارەزوومەندانە/);
+    assert.doesNotMatch(caption, /کاتی کارکردن/);
+  });
+
+  it('shows elapsed time from activate to finish, and overtime when late', () => {
+    const base = {
+      id: 'w1',
+      title: 'تەکاندن',
+      note: '',
+      createdAt: '2026-12-16T10:00:00.000Z',
+      status: 'completed' as const,
+      taskType: 'optional' as const,
+      assignedAt: null,
+      takenBy: { userId: 1, username: 'worker', name: 'Ali' },
+      takenAt: null,
+      beforePhotos: [],
+      afterPhotos: [],
+      completedAt: '2026-12-16T10:20:00.000Z',
+      groupAlbumPostedAt: null,
+      revokedAt: null,
+      durationSeconds: 600,
+      activatedAt: '2026-12-16T10:00:00.000Z',
+      countdownChatId: null,
+      countdownMessageId: null,
+      countdownUsesCaption: false,
+    };
+    const branch = {
+      id: 'b1',
+      name: 'C',
+      works: [],
+      createdAt: '2026-12-16T10:00:00.000Z',
+    };
+    const onTime = buildCompletionAlbumCaption(
+      { ...base, doneCheckedAt: '2026-12-16T10:08:12.000Z' },
+      branch,
+      'Team Group'
+    );
+    assert.match(onTime, /کاتی کارکردن: 08:12/);
+    assert.match(onTime, /ماوەی دیاریکراو: 10:00/);
+    assert.doesNotMatch(onTime, /کاتی زیادە/);
+
+    const late = buildCompletionAlbumCaption(
+      { ...base, durationSeconds: 900, doneCheckedAt: '2026-12-16T10:17:04.000Z' },
+      branch,
+      'Team Group'
+    );
+    assert.match(late, /کاتی کارکردن: 17:04/);
+    assert.match(late, /ماوەی دیاریکراو: 15:00/);
+    assert.match(late, /🔴 کاتی زیادە: 02:04/);
   });
 
   it('marks album posted once and skips retries', async () => {

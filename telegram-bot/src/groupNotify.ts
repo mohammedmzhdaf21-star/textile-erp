@@ -12,6 +12,7 @@ import {
 } from './erakekan.js';
 import { withGroupChatMigration } from './chatMigration.js';
 import { readLinkedGroup } from './store.js';
+import { formatTaskElapsedLines } from './taskCountdown.js';
 
 const TELEGRAM_ALBUM_MAX = 10;
 
@@ -52,6 +53,7 @@ export function buildCompletionAlbumCaption(
     `جۆر: ${taskTypeLabel(work.taskType || 'optional')}`,
     `کارمەند: ${who}`,
     `لق / خاڵ: ${branch.name}`,
+    ...formatTaskElapsedLines(work),
   ];
   if (groupTitle) {
     lines.push(`گرووپ: ${groupTitle}`);
