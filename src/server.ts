@@ -50,11 +50,25 @@ const corsOrigins = process.env.CORS_ORIGIN
   .filter(Boolean);
 const frontendDist = path.resolve(__dirname, '../frontend/dist');
 const serveFrontend = fs.existsSync(path.join(frontendDist, 'index.html'));
+const httpsSite = (process.env.ERP_PUBLIC_URL || '').startsWith('https://');
 
 // ============================================================
 // GLOBAL MIDDLEWARE
 // ============================================================
-app.use(helmet());
+// Plain HTTP (a server IP with no Cloudflare tunnel) must not upgrade the
+// page's scripts to HTTPS, or the browser loads a blank screen.
+app.use(
+  helmet({
+    strictTransportSecurity: httpsSite,
+    contentSecurityPolicy: httpsSite
+      ? undefined
+      : {
+          directives: {
+            'upgrade-insecure-requests': null,
+          },
+        },
+  })
+);
 
 app.use(
   cors({
