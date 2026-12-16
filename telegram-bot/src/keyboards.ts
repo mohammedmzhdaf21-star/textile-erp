@@ -176,6 +176,9 @@ export const CONTROL_CB = {
   latenessWeek: (weekStart: string) => `c:lw:${weekStart}`,
   latenessPrev: (weekStart: string) => `c:lwp:${weekStart}`,
   latenessNext: (weekStart: string) => `c:lwn:${weekStart}`,
+  /** Absent history month windows — startDate is the inclusive window start. */
+  absentHistoryPrev: (startDate: string) => `c:ahp:${startDate}`,
+  absentHistoryNext: (startDate: string) => `c:ahn:${startDate}`,
   /** Owner adjust attendance time. */
   adjustHome: 'c:adjh',
   adjustEmployee: (userId: number) => `c:adje:${userId}`,
@@ -237,6 +240,8 @@ export function parseControlCallback(data: string):
   | { kind: 'lateness_week'; weekStart: string }
   | { kind: 'lateness_prev'; weekStart: string }
   | { kind: 'lateness_next'; weekStart: string }
+  | { kind: 'absent_history_prev'; startDate: string }
+  | { kind: 'absent_history_next'; startDate: string }
   | { kind: 'adjust_home' }
   | { kind: 'adjust_employee'; userId: number }
   | { kind: 'adjust_date'; userId: number; localDate: string }
@@ -294,6 +299,18 @@ export function parseControlCallback(data: string):
     const weekStart = data.slice('c:lwn:'.length);
     return /^\d{4}-\d{2}-\d{2}$/.test(weekStart)
       ? { kind: 'lateness_next', weekStart }
+      : null;
+  }
+  if (data.startsWith('c:ahp:')) {
+    const startDate = data.slice('c:ahp:'.length);
+    return /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+      ? { kind: 'absent_history_prev', startDate }
+      : null;
+  }
+  if (data.startsWith('c:ahn:')) {
+    const startDate = data.slice('c:ahn:'.length);
+    return /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+      ? { kind: 'absent_history_next', startDate }
       : null;
   }
   if (data.startsWith('c:lw:')) {
@@ -908,6 +925,30 @@ export function controlShiftClearConfirmInlineKeyboard(userId: number) {
       ],
     ],
   };
+}
+
+export function controlAbsentHistoryInlineKeyboard(opts: {
+  startDate: string;
+  canGoPrev: boolean;
+  canGoNext: boolean;
+}) {
+  const row: Array<{ text: string; callback_data: string }> = [];
+  if (opts.canGoPrev) {
+    row.push({
+      text: truncateButtonText('◀ مانگی پێشوو'),
+      callback_data: CONTROL_CB.absentHistoryPrev(opts.startDate),
+    });
+  }
+  if (opts.canGoNext) {
+    row.push({
+      text: truncateButtonText('مانگی داهاتوو ▶'),
+      callback_data: CONTROL_CB.absentHistoryNext(opts.startDate),
+    });
+  }
+  const keyboard: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (row.length > 0) keyboard.push(row);
+  keyboard.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: keyboard };
 }
 
 export function controlLatenessWeekInlineKeyboard(opts: {

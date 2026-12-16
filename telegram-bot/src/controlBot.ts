@@ -50,6 +50,7 @@ import {
   controlAdjustBranchesInlineKeyboard,
   controlAdjustDatesInlineKeyboard,
   controlAdjustEmployeesInlineKeyboard,
+  controlAbsentHistoryInlineKeyboard,
   controlLatenessWeekInlineKeyboard,
   controlShiftClearConfirmInlineKeyboard,
   controlShiftDaysCountInlineKeyboard,
@@ -83,7 +84,17 @@ import {
   shiftWeek,
   weekRangeContaining,
 } from './latenessReport.js';
-import { formatAbsentReportsList, listAbsentReports } from './absentReports.js';
+import {
+  absentHistoryWindowByStart,
+  currentAbsentHistoryWindow,
+  firstAbsentHistoryWindow,
+  formatAbsentHistoryMessages,
+  formatAbsentReportsList,
+  listAbsentReports,
+  listAbsentReportsForWindow,
+  shiftAbsentHistoryWindow,
+  type AbsentHistoryWindow,
+} from './absentReports.js';
 import { ABSENT_TRACKING_START } from './attendanceAbsent.js';
 import {
   canUseTasks,
@@ -161,7 +172,7 @@ function controlHelp(controlUsername: string, mainUsername: string | null): stri
     `9) ${BTN.points} — دانانی خاڵ / بینینی خاڵی کارمەندان`,
     `10) ${BTN.afternoonShift} — خشتەی دەوامی ٤:٠٠ بۆ کارمەند (بیرخستنەوە ٣:٥٥)`,
     `11) ${BTN.latenessChart} — خشتەی دواکەوتنی هەفتەیی (وێنە + خشتە)`,
-    `12) ${BTN.absenteesHistory} — مێژووی غایبانی ڕۆژانە (لە ${ABSENT_TRACKING_START}ەوە)`,
+    `12) ${BTN.absenteesHistory} — مێژووی غایبان، یەک مانگ لە جارێک (یەکەم ماوە ${ABSENT_TRACKING_START} تا ١ی مانگی داهاتوو)`,
     `13) ${BTN.adjustAttendance} — ڕێکخستنی کاتی ئامادەبوون (سێڵفی لەبیرچوو)`,
     `14) ${BTN.features} — کردنەوە/کوژاندنەوەی ئەرکەکانی پۆینت بۆ کارمەندان (پێشوەخت کوژاوە)`,
     '',
@@ -1026,11 +1037,57 @@ export class ControlTelegramBot {
     ].join('\n');
   }
 
-  private async showAbsenteesHistory(chatId: number) {
-    const reports = listAbsentReports({ sinceDate: ABSENT_TRACKING_START, limit: 21 });
-    await this.api.sendMessage(chatId, formatAbsentReportsList(reports), {
-      reply_markup: controlHomeKeyboard(),
+  private absentHistoryNav(window: AbsentHistoryWindow, today: string) {
+    const first = firstAbsentHistoryWindow();
+    const next = shiftAbsentHistoryWindow(window, 1);
+    return {
+      canGoPrev: window.startDate > first.startDate,
+      canGoNext: Boolean(next && next.startDate <= today),
+    };
+  }
+
+  private async showAbsenteesHistory(
+    chatId: number,
+    opts?: { startDate?: string; messageId?: number }
+  ) {
+    const today = getZonedParts().localDate;
+    const current = currentAbsentHistoryWindow(today);
+    const requested = opts?.startDate
+      ? absentHistoryWindowByStart(opts.startDate)
+      : current;
+    const window = requested || current;
+    if (window.startDate > current.startDate) {
+      await this.api.sendMessage(chatId, 'ناتوانیت بچیتە مانگی داهاتوو.', {
+        reply_markup: controlHomeKeyboard(),
+      });
+      return;
+    }
+    const reports = listAbsentReportsForWindow(window);
+    const messages = formatAbsentHistoryMessages(reports, window);
+    const nav = this.absentHistoryNav(window, today);
+    const markup = controlAbsentHistoryInlineKeyboard({
+      startDate: window.startDate,
+      canGoPrev: nav.canGoPrev,
+      canGoNext: nav.canGoNext,
     });
+
+    if (opts?.messageId != null && messages.length === 1) {
+      try {
+        await this.api.editMessageText(chatId, opts.messageId, messages[0]!, {
+          reply_markup: markup,
+        });
+        return;
+      } catch {
+        // fall through to a fresh message
+      }
+    }
+
+    for (let i = 0; i < messages.length; i += 1) {
+      const isLast = i === messages.length - 1;
+      await this.api.sendMessage(chatId, messages[i]!, {
+        reply_markup: isLast ? markup : undefined,
+      });
+    }
   }
 
   private async showLatenessChart(chatId: number, weekStart?: string) {
@@ -2424,6 +2481,28 @@ export class ControlTelegramBot {
         branchId: branch.id,
         branchName: branch.name,
         creating: true,
+        messageId,
+      });
+      return;
+    }
+
+    if (parsed.kind === 'absent_history_prev' || parsed.kind === 'absent_history_next') {
+      await answer();
+      clearControlSession(user.id);
+      const base = absentHistoryWindowByStart(parsed.startDate) || currentAbsentHistoryWindow(getZonedParts().localDate);
+      const next = shiftAbsentHistoryWindow(
+        base,
+        parsed.kind === 'absent_history_prev' ? -1 : 1
+      );
+      if (!next) {
+        await this.showAbsenteesHistory(chatId, {
+          startDate: base.startDate,
+          messageId,
+        });
+        return;
+      }
+      await this.showAbsenteesHistory(chatId, {
+        startDate: next.startDate,
         messageId,
       });
       return;
