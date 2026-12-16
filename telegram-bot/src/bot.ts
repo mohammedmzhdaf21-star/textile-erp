@@ -834,7 +834,18 @@ export class StandaloneTelegramBot {
           Number.isFinite(Number((delivered as { message_id: number }).message_id))
             ? Number((delivered as { message_id: number }).message_id)
             : messageId;
-        bindTaskCountdownMessage(result.branch.id, result.work.id, Number(chatId), boundId);
+        const source = query.message;
+        const activatedOnPhoto = Boolean(
+          boundId === messageId &&
+            (source?.photo?.length || (!source?.text && source?.caption != null))
+        );
+        bindTaskCountdownMessage(
+          result.branch.id,
+          result.work.id,
+          Number(chatId),
+          boundId,
+          activatedOnPhoto
+        );
       } catch (error: any) {
         const detail = error?.message || 'چالاککردن سەرنەکەوت';
         await this.api.sendMessage(
@@ -1296,7 +1307,7 @@ export class StandaloneTelegramBot {
         { reply_markup: pointBeforeProgressKeyboard(work, branch.id) }
       );
       if (work.activatedAt) {
-        bindTaskCountdownMessage(branch.id, work.id, Number(chatId), messageId);
+        bindTaskCountdownMessage(branch.id, work.id, Number(chatId), messageId, false);
       }
       if (work.beforePhotos.length < TASK_PHOTO_MAX) {
         await this.sendLiveCameraOpen(chatId, branch.id, work.id, 'before', userId);

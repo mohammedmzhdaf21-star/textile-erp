@@ -21,19 +21,19 @@ type ApiResponse<T> = {
   description?: string;
   result?: T;
   error_code?: number;
-  parameters?: { migrate_to_chat_id?: number };
+  parameters?: { migrate_to_chat_id?: number; retry_after?: number };
 };
 
 /** Telegram API failure that preserves `parameters` (e.g. migrate_to_chat_id). */
 export class TelegramApiError extends Error {
   readonly method: string;
   readonly errorCode: number | null;
-  readonly parameters: { migrate_to_chat_id?: number } | undefined;
+  readonly parameters: { migrate_to_chat_id?: number; retry_after?: number } | undefined;
 
   constructor(
     method: string,
     description: string,
-    opts?: { errorCode?: number; parameters?: { migrate_to_chat_id?: number } }
+    opts?: { errorCode?: number; parameters?: { migrate_to_chat_id?: number; retry_after?: number } }
   ) {
     super(description);
     this.name = 'TelegramApiError';

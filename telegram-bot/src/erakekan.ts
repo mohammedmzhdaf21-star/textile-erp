@@ -81,6 +81,8 @@ export type WorkItem = {
   /** Chat/message the live countdown edits. */
   countdownChatId: number | null;
   countdownMessageId: number | null;
+  /** True when the bound countdown message is a photo caption, not plain text. */
+  countdownUsesCaption: boolean;
 };
 
 export type Branch = {
@@ -333,6 +335,7 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     activatedAt: raw.activatedAt == null || raw.activatedAt === '' ? null : String(raw.activatedAt),
     countdownChatId: parseOptionalId(raw.countdownChatId),
     countdownMessageId: parseOptionalId(raw.countdownMessageId),
+    countdownUsesCaption: raw.countdownUsesCaption === true,
   };
 }
 
@@ -394,6 +397,7 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         activatedAt: null,
         countdownChatId: null,
         countdownMessageId: null,
+        countdownUsesCaption: false,
       });
     }
   }
@@ -604,6 +608,7 @@ export function addWork(
     activatedAt: null,
     countdownChatId: null,
     countdownMessageId: null,
+    countdownUsesCaption: false,
   };
   branch.works.push(work);
   writeStore(store);
@@ -793,6 +798,7 @@ function resetPointCycle(_work: WorkItem): Pick<
   | 'activatedAt'
   | 'countdownChatId'
   | 'countdownMessageId'
+  | 'countdownUsesCaption'
 > {
   return {
     takenBy: null,
@@ -806,6 +812,7 @@ function resetPointCycle(_work: WorkItem): Pick<
     activatedAt: null,
     countdownChatId: null,
     countdownMessageId: null,
+    countdownUsesCaption: false,
   };
 }
 
@@ -1158,6 +1165,7 @@ export function takeWork(
       activatedAt: null,
       countdownChatId: null,
       countdownMessageId: null,
+      countdownUsesCaption: false,
     };
   });
 }
@@ -1240,12 +1248,14 @@ export function bindTaskCountdownMessage(
   branchNameOrId: string,
   workIdOrTitle: string,
   chatId: number,
-  messageId: number
+  messageId: number,
+  usesCaption = false
 ): { branch: Branch; work: WorkItem } {
   return mutateWork(branchNameOrId, workIdOrTitle, (work) => ({
     ...work,
     countdownChatId: chatId,
     countdownMessageId: messageId,
+    countdownUsesCaption: usesCaption,
   }));
 }
 
