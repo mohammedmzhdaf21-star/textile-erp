@@ -1,219 +1,303 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import WorkCamera from '../components/WorkCamera';
+import { statusText, WorkKeyboard, WorkPhoto, WorkTimes } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
-import { isAutoManagedCuttingTask } from '../lib/cuttingTasks';
-import { BRANCH_CODE_BY_ID, getSalesBranches } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
-  getScheduleLabel,
-  getTaskDisplayTitle,
-  isTaskComplete,
-  type BranchCode,
-  type BranchTask,
-} from '../lib/taskSettings';
-import { completeTaskApi, fetchTasks, notifyTasksUpdated } from '../lib/tasksApi';
+  afterPhotoApi,
+  beforePhotoApi,
+  fetchBranchWorks,
+  finishBranchWorkApi,
+  takeBranchWorkApi,
+  workErrorMessage,
+  type BranchWork,
+} from '../lib/branchWorksApi';
 
-const defaultBranchForUser = (branchIds?: string[]): BranchCode => {
-  if (branchIds?.length) {
-    const code = BRANCH_CODE_BY_ID[branchIds[0]];
-    if (code && getSalesBranches().some((entry) => entry.code === code)) {
-      return code;
-    }
-  }
-  return 'A';
-};
+type Screen = 'home' | 'branches' | 'open' | 'mine' | 'detail';
 
 const TaskEmployee: React.FC = () => {
   const { t } = useTranslation();
   const branches = useShopBranches();
   const user = getCurrentUser();
-  const [selectedBranch, setSelectedBranch] = useState<BranchCode>(() =>
-    defaultBranchForUser(user?.branchIds)
-  );
-  const [tasks, setTasks] = useState<BranchTask[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [screen, setScreen] = useState<Screen>('home');
+  const [openWorks, setOpenWorks] = useState<BranchWork[]>([]);
+  const [mine, setMine] = useState<BranchWork[]>([]);
+  const [branchCode, setBranchCode] = useState<string | null>(null);
+  const [detail, setDetail] = useState<BranchWork | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const employeeName = user?.name || user?.email || t('common.employeeRole');
-  const employeeEmail = user?.email || employeeName;
+  const load = useCallback(async () => {
+    const [openRows, mineRows] = await Promise.all([
+      fetchBranchWorks({ scope: 'open' }),
+      fetchBranchWorks({ scope: 'mine' }),
+    ]);
+    setOpenWorks(openRows);
+    setMine(mineRows);
+    return { openRows, mineRows };
+  }, []);
 
-  const formatDateTime = (dateString?: string) =>
-    dateString
-      ? new Date(dateString).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-      : t('common.notCheckedYet');
+  useEffect(() => {
+    void load().catch((loadError) => setError(workErrorMessage(loadError, t)));
+  }, [load, t]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const branchName = (code: string | null) =>
+    branches.find((branch) => branch.code === code)?.name || code || '';
+
+  const openByBranch = (code: string) => openWorks.filter((work) => work.branch === code);
+
+  const showOpen = async (code?: string | null) => {
+    setMessage(null);
     setError(null);
+    let rows = openWorks;
     try {
-      const rows = await fetchTasks({ branch: selectedBranch, mine: true });
-      setTasks(rows);
-    } catch (loadError: unknown) {
-      setError(loadError instanceof Error ? loadError.message : t('taskEmployee.loadFailed'));
-    } finally {
-      setLoading(false);
+      rows = (await load()).openRows;
+    } catch (loadError) {
+      setError(workErrorMessage(loadError, t));
+      return;
     }
-  }, [selectedBranch, t]);
+    if (code) {
+      setBranchCode(code);
+      setScreen('open');
+      return;
+    }
+    if (rows.length === 0) {
+      setScreen('home');
+      setError(t('works.point.noneOpen'));
+      return;
+    }
+    const openBranches = branches.filter((branch) => rows.some((work) => work.branch === branch.code));
+    const nextCode = code ?? (openBranches.length === 1 ? openBranches[0].code : null);
+    setBranchCode(nextCode);
+    setScreen(nextCode ? 'open' : 'branches');
+  };
 
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  useEffect(() => {
-    const onTasksUpdated = () => {
-      void loadData();
-    };
-    window.addEventListener('branch-tasks-updated', onTasksUpdated);
-    return () => window.removeEventListener('branch-tasks-updated', onTasksUpdated);
-  }, [loadData]);
-
-  const branchTasks = useMemo(
-    () => tasks.filter((task) => task.branch === selectedBranch),
-    [selectedBranch, tasks]
-  );
-  const openTasks = branchTasks.filter((task) => !isTaskComplete(task));
-  const doneTasks = branchTasks.filter(isTaskComplete);
-
-  const markDone = async (task: BranchTask) => {
-    const checkedBy = `${employeeName} (${employeeEmail})`;
+  const openDetail = (work: BranchWork) => {
+    setDetail(work);
+    setMessage(null);
     setError(null);
+    setScreen('detail');
+  };
+
+  const refreshDetail = async (id: string) => {
+    const latest = await load();
+    const found = [...latest.openRows, ...latest.mineRows].find((work) => work.id === id) || null;
+    setDetail(found);
+    return found;
+  };
+
+  const take = async (work: BranchWork) => {
     try {
-      const updated = await completeTaskApi(task.id, checkedBy);
-      setTasks((current) => current.map((item) => (item.id === task.id ? updated : item)));
-      notifyTasksUpdated();
-      setMessage(
-        t('taskEmployee.checkedDone', {
-          title: getTaskDisplayTitle(t, task),
-          branch: task.branch,
-        })
-      );
-    } catch (completeError: unknown) {
-      setError(completeError instanceof Error ? completeError.message : t('taskEmployee.saveFailed'));
+      const taken = await takeBranchWorkApi(work.id);
+      await load();
+      setDetail(taken);
+      setMessage(t('works.point.taken', { title: taken.title, branch: taken.branchName }));
+      setError(null);
+      setScreen('detail');
+    } catch (takeError) {
+      setError(workErrorMessage(takeError, t));
     }
   };
 
+  const markDone = async (work: BranchWork) => {
+    try {
+      const finished = await finishBranchWorkApi(work.id);
+      await load();
+      setDetail(finished);
+      setMessage(t('works.point.finished', { title: finished.title }));
+      setError(null);
+    } catch (doneError) {
+      setError(workErrorMessage(doneError, t));
+    }
+  };
+
+  const sendPhoto = async (kind: 'before' | 'after', imageBase64: string) => {
+    if (!detail) return;
+    try {
+      const saved = kind === 'before' ? await beforePhotoApi(detail.id, imageBase64) : await afterPhotoApi(detail.id, imageBase64);
+      await refreshDetail(saved.id);
+      setDetail(saved);
+      setMessage(kind === 'before' ? t('works.point.beforeSaved', { title: saved.title }) : t('works.point.afterSaved', { title: saved.title, branch: saved.branchName }));
+      setError(null);
+    } catch (photoError) {
+      throw new Error(workErrorMessage(photoError, t));
+    }
+  };
+
+  const mineUser = detail?.takenBy?.id === user?.id;
+  const homeRows = [
+    [
+      { id: 'tasks', label: t('works.buttons.tasks'), onClick: () => void showOpen() },
+      { id: 'mine', label: t('works.buttons.myTasks'), onClick: () => { setMessage(null); setError(null); void load().then(() => setScreen('mine')).catch((loadError) => setError(workErrorMessage(loadError, t))); } },
+    ],
+    [
+      { id: 'branches', label: t('works.buttons.branches'), onClick: () => { setMessage(null); setError(null); setBranchCode(null); setScreen('branches'); } },
+      { id: 'help', label: t('works.buttons.help'), onClick: () => { setMessage(null); setScreen('home'); } },
+    ],
+  ];
+
   return (
-    <div className="max-w-full overflow-x-hidden p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-black">{t('taskEmployee.title')}</h2>
-          <p className="mt-1 max-w-2xl text-sm text-gray-600">{t('taskEmployee.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            to={`/analytics?branch=${selectedBranch}&focus=tasks`}
-            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-black"
-          >
-            {t('dataAnalysis.analyze')}
-          </Link>
-          <div className="text-sm text-gray-500">{t('taskEmployee.signedInAs', { name: employeeName })}</div>
-        </div>
+    <div className="mx-auto max-w-3xl p-4">
+      <h2 className="text-2xl font-bold text-black">{t('works.point.title')}</h2>
+      <div className="mt-4">
+        <WorkKeyboard rows={screen === 'detail' ? [] : homeRows} />
       </div>
 
-      <section className="mt-6 grid grid-cols-5 gap-3">
-        {branches.map((branch) => (
-          <button
-            key={branch.id}
-            type="button"
-            onClick={() => setSelectedBranch(branch.code)}
-            className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-              selectedBranch === branch.code
-                ? 'border-magenta-500 bg-magenta-500 text-white shadow-lg'
-                : 'border-gray-200 bg-white text-gray-800 hover:border-magenta-300 hover:bg-magenta-50'
-            }`}
-          >
-            {branch.name}
-          </button>
-        ))}
-      </section>
+      {message ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{message}</pre>
+      ) : null}
+      {error ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</pre>
+      ) : null}
 
-      {message && <div className="mt-4 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">{message}</div>}
-      {error && <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {screen === 'home' ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-3xl border border-gray-200 bg-white p-5 text-sm leading-6 text-gray-800 shadow-sm">
+          {t('works.point.help')}
+        </pre>
+      ) : null}
 
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        <div className="rounded-3xl border border-red-200 bg-red-50 p-5">
-          <div className="text-sm text-red-700">{t('taskEmployee.openTasks')}</div>
-          <div className="mt-1 text-3xl font-bold text-black">{openTasks.length}</div>
-        </div>
-        <div className="rounded-3xl border border-green-200 bg-green-50 p-5">
-          <div className="text-sm text-green-700">{t('taskEmployee.doneTasks')}</div>
-          <div className="mt-1 text-3xl font-bold text-black">{doneTasks.length}</div>
-        </div>
-      </div>
+      {screen === 'branches' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          <p className="text-sm">{t('works.point.pickBranch')}</p>
+          {branches.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-600">{t('works.point.noBranchOpen')}</p>
+          ) : (
+            <div className="mt-3 grid gap-2">
+              {branches.map((branch) => (
+                <button
+                  key={branch.id}
+                  type="button"
+                  className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                  onClick={() => void showOpen(branch.code)}
+                >
+                  {t('works.point.openButton', { name: branch.name, count: openByBranch(branch.code).length })}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
 
-      <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
-        <h3 className="text-xl font-semibold text-black">{t('taskEmployee.checklistTitle', { branch: selectedBranch })}</h3>
-        {loading ? (
-          <p className="mt-4 text-sm text-gray-500">{t('common.loading')}</p>
-        ) : branchTasks.length === 0 ? (
-          <div className="mt-4 rounded-2xl bg-gray-50 p-4 text-sm text-gray-600">{t('taskEmployee.noTasks')}</div>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {branchTasks.map((task) => (
-              <div
-                key={task.id}
-                className={`rounded-2xl border p-4 ${
-                  isTaskComplete(task)
-                    ? 'border-green-500 border-l-8 bg-green-100 shadow-sm'
-                    : task.templateKey === 'CUTTING_FABRIC_ROLL'
-                    ? 'border-amber-300 bg-amber-50'
-                    : 'border-red-300 bg-red-50'
-                }`}
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-black">{getTaskDisplayTitle(t, task)}</span>
-                      {isTaskComplete(task) && (
-                        <span className="rounded-full bg-green-600 px-2 py-1 text-xs font-semibold text-white">
-                          {t('common.done')}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-sm text-gray-600">
-                      {t('taskEmployee.assignedTo', {
-                        schedule: getScheduleLabel(t, task.schedule),
-                        name: task.assignedTo,
-                      })}
-                    </div>
-                    {task.note && <div className="mt-2 text-sm text-gray-700">{task.note}</div>}
-                    {isAutoManagedCuttingTask(task) && !isTaskComplete(task) && (
-                      <div className="mt-2 rounded-xl bg-white px-3 py-2 text-sm text-amber-800">
-                        {t('taskEmployee.autoCompleteHint')}
-                      </div>
-                    )}
-                    {isTaskComplete(task) && (
-                      <div className="mt-2 rounded-xl bg-white px-3 py-2 text-sm text-green-700">
-                        {t('taskEmployee.checkedBy', {
-                          name: task.checkedBy || t('common.unknownEmployee'),
-                          date: formatDateTime(task.checkedAt),
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {!isAutoManagedCuttingTask(task) && (
-                    <button
-                      type="button"
-                      onClick={() => void markDone(task)}
-                      disabled={isTaskComplete(task)}
-                      className={`rounded-xl px-4 py-2 text-sm font-semibold ${
-                        isTaskComplete(task)
-                          ? 'bg-gray-200 text-gray-500'
-                          : 'bg-black text-white hover:bg-gray-800'
-                      }`}
-                    >
-                      {isTaskComplete(task) ? t('common.done') : t('common.checkDone')}
-                    </button>
-                  )}
-                </div>
+      {screen === 'open' && branchCode ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {openByBranch(branchCode).length === 0 ? (
+            <p className="text-sm">{t('works.point.branchNone', { branch: branchName(branchCode) })}</p>
+          ) : (
+            <>
+              <p className="text-sm">{t('works.point.pickWork', { branch: branchName(branchCode) })}</p>
+              <div className="mt-3 grid gap-2">
+                {openByBranch(branchCode).map((work) => (
+                  <button
+                    key={work.id}
+                    type="button"
+                    className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
+                    onClick={() => openDetail(work)}
+                  >
+                    {work.title}
+                  </button>
+                ))}
               </div>
-            ))}
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {screen === 'mine' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {mine.length === 0 ? (
+            <p className="whitespace-pre-wrap text-sm">{t('works.point.noneMine')}</p>
+          ) : (
+            <>
+              <p className="text-sm">{t('works.point.pickMine')}</p>
+              <div className="mt-3 grid gap-2">
+                {mine.map((work) => (
+                  <button
+                    key={work.id}
+                    type="button"
+                    className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
+                    onClick={() => openDetail(work)}
+                  >
+                    {work.title} [{statusText(t, work.status)}]
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {screen === 'detail' && detail ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          <pre className="whitespace-pre-wrap text-sm">
+            {t('works.detail.header', {
+              branch: detail.branchName,
+              title: detail.title,
+              note: detail.note ? `\n${t('works.detail.note', { note: detail.note })}` : '',
+              status: statusText(t, detail.status),
+              who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
+            })}
+          </pre>
+          <WorkTimes work={detail} />
+          {detail.hasBeforePhoto ? <WorkPhoto id={detail.id} kind="before" /> : null}
+          {detail.hasAfterPhoto ? <WorkPhoto id={detail.id} kind="after" /> : null}
+
+          {detail.status === 'open' ? (
+            <div className="mt-4 grid gap-2">
+              <p className="text-sm">{t('works.point.tapTake')}</p>
+              <button
+                type="button"
+                className="rounded-xl bg-magenta-500 px-3 py-3 text-sm font-semibold text-white"
+                onClick={() => void take(detail)}
+              >
+                {t('works.buttons.take')}
+              </button>
+            </div>
+          ) : null}
+
+          {mineUser && detail.status === 'taken' ? (
+            <>
+              <p className="mt-4 text-sm">{t('works.point.beforeOnly')}</p>
+              <WorkCamera kind="before" onSend={(image) => sendPhoto('before', image)} />
+            </>
+          ) : null}
+
+          {mineUser && detail.status === 'before' ? (
+            <div className="mt-4 grid gap-2">
+              <p className="whitespace-pre-wrap text-sm">{t('works.point.accepted')}</p>
+              <button
+                type="button"
+                className="rounded-xl bg-green-700 px-3 py-3 text-sm font-semibold text-white"
+                onClick={() => void markDone(detail)}
+              >
+                {t('works.buttons.done')}
+              </button>
+            </div>
+          ) : null}
+
+          {mineUser && detail.status === 'done_checked' ? (
+            <>
+              <p className="mt-4 text-sm">{t('works.point.afterOnly')}</p>
+              <WorkCamera kind="after" onSend={(image) => sendPhoto('after', image)} />
+            </>
+          ) : null}
+
+          {detail.status === 'completed' ? <p className="mt-4 text-sm">{t('works.point.completed')}</p> : null}
+
+          {detail.status !== 'open' && detail.status !== 'completed' && !mineUser ? (
+            <p className="mt-4 text-sm">{t('works.point.takenByOther')}</p>
+          ) : null}
+
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button type="button" className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold" onClick={() => setScreen('mine')}>
+              {t('works.buttons.myTasks')}
+            </button>
+            <button type="button" className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold" onClick={() => setScreen('home')}>
+              {t('works.buttons.back')}
+            </button>
           </div>
-        )}
-      </section>
+        </section>
+      ) : null}
     </div>
   );
 };

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { canAccessRoute } from '../lib/dashboardSettings';
 import { canManageEmployeeAccounts, getCurrentUser } from '../lib/auth';
-import { fetchOpenTaskCount } from '../lib/tasksApi';
+import { fetchBranchWorkCounts } from '../lib/branchWorksApi';
 import LanguageSwitcher from './LanguageSwitcher';
 
 type NavItem = {
@@ -146,9 +146,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate }) => {
 
   useEffect(() => {
     const refreshCount = () => {
-      const mine = !(user?.role === 'ADMIN' || user?.role === 'MANAGER');
-      void fetchOpenTaskCount(mine)
-        .then(setOpenTaskCount)
+      const manager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+      void fetchBranchWorkCounts()
+        .then((counts) => setOpenTaskCount(manager ? counts.listed + counts.open : counts.open + counts.mine))
         .catch(() => setOpenTaskCount(0));
     };
     refreshCount();

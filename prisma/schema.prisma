@@ -97,6 +97,7 @@ model Branch {
   tasks              Task[]
   branchTaskEntries  BranchTaskEntry[]
   branchTaskAssignments BranchTaskAssignment[]
+  branchWorks        BranchWork[]
   permissions        TrusteePermission[]
   employees          BranchEmployee[]
   notifications      Notification[]
@@ -435,6 +436,32 @@ model BranchTaskAssignment {
   @@map("branch_task_assignments")
 }
 
+/// Shop task copied from the textile Telegram bot.
+/// listed → open → taken → before → done_checked → completed
+model BranchWork {
+  id             String    @id @default(uuid())
+  branchId       String    @db.VarChar(5)
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  title          String    @db.VarChar(200)
+  note           String    @default("") @db.Text
+  status         String    @db.VarChar(20)
+  createdAt      DateTime  @default(now())
+  assignedAt     DateTime?
+  takenById      String?
+  takenBy        Employee? @relation("BranchWorkTaker", fields: [takenById], references: [id], onDelete: SetNull)
+  takenAt        DateTime?
+  beforePhotoPath String?  @db.VarChar(500)
+  beforePhotoAt  DateTime?
+  doneCheckedAt  DateTime?
+  afterPhotoPath String?   @db.VarChar(500)
+  afterPhotoAt   DateTime?
+  completedAt    DateTime?
+
+  @@index([branchId, status])
+  @@index([takenById, status])
+  @@map("branch_works")
+}
+
 model Employee {
   id                  String    @id @default(uuid())
   name                String    @db.VarChar(100)
@@ -471,6 +498,7 @@ model Employee {
   tasksAssigned    Task[]                          @relation("TaskAssignedTo")
   branchTasksAssigned BranchTaskEntry[]            @relation("BranchTaskAssignedTo")
   branchTaskAssignments BranchTaskAssignment[]     @relation("BranchTaskAssignmentAssignee")
+  branchWorksTaken      BranchWork[]               @relation("BranchWorkTaker")
   refundsProcessed Refund[]
   salePaymentsRecorded SalePayment[]
   notifications    Notification[]
