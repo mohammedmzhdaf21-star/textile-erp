@@ -10,9 +10,15 @@
     <div id="root">
       <div style="font-family: sans-serif; max-width: 28rem; margin: 3rem auto; padding: 1.5rem;">
         <h1 style="margin: 0 0 0.5rem;">Textile ERP</h1>
-        <p style="margin: 0;">Loading the sign-in screen.</p>
+        <p id="boot-status" style="margin: 0;">Loading the sign-in screen.</p>
       </div>
     </div>
+    <script>
+      window.addEventListener('error', function (event) {
+        var el = document.getElementById('boot-status');
+        if (el) el.textContent = 'Could not start: ' + (event.message || 'script error');
+      });
+    </script>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>
