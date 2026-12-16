@@ -1,4 +1,5 @@
 import { TelegramApi } from './api.js';
+import { formatTaskDurationLabel } from './taskDuration.js';
 import {
   attendanceCameraBranchId,
   attendanceCameraWorkId,
@@ -753,6 +754,9 @@ export class StandaloneTelegramBot {
           [
             `ئەرکت وەرگرت: ${result.work.title}`,
             `لق: ${result.branch.name}`,
+            ...(canUseTasks(user.id) && formatTaskDurationLabel(result.work.durationSeconds)
+              ? [formatTaskDurationLabel(result.work.durationSeconds)!]
+              : []),
             '',
             `١) وێنەی پێش بنێرە (کامێرا) — لانیکەم ${TASK_PHOTO_MIN}، زۆرترین ${TASK_PHOTO_MAX}.`,
             '٢) کاتێک لانیکەم ٣ وێنەت هەبوو «تەواوبوونی ئەرک» دابگرە.',
@@ -1153,7 +1157,12 @@ export class StandaloneTelegramBot {
     const who = work.takenBy
       ? `\nوەرگر: ${work.takenBy.username ? `@${work.takenBy.username}` : work.takenBy.name}`
       : '';
-    const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nجۆر: ${taskTypeLabel(work.taskType)}\nدۆخ: ${statusLabel(work.status)}${who}`;
+    const durationLabel = formatTaskDurationLabel(work.durationSeconds);
+    const duration =
+      canUseTasks(userId) && !isAttendanceWorkTitle(work.title) && durationLabel
+        ? `\n${durationLabel}`
+        : '';
+    const header = `ئەرک\n\nلق: ${branch.name}\nناو: ${work.title}${note}\nجۆر: ${taskTypeLabel(work.taskType)}${duration}\nدۆخ: ${statusLabel(work.status)}${who}`;
 
     // Attendance = exactly one selfie. Never before/after, take, or 3–5 photos.
     if (isAttendanceWorkTitle(work.title)) {

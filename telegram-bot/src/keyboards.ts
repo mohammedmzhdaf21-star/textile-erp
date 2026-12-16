@@ -12,6 +12,7 @@ import {
   taskTypeListMark,
 } from './erakekan.js';
 import { canUseTasks, isTasksEnabled } from './features.js';
+import { formatTaskDurationButton } from './taskDuration.js';
 
 export const BTN = {
   erakekan: 'ئەرکەکان',
@@ -35,6 +36,7 @@ export const BTN = {
   list: 'لیستی ئەرکەکان',
   removeWork: 'سڕینەوەی ئەرک',
   changeTaskType: 'گۆڕینی جۆری ئەرک',
+  taskDuration: 'ماوەی ئەرک',
   confirmRevoke: 'بەڵێ — هەڵیبوەشێنە',
   cancelRevoke: 'نەخێر',
   taskTypeMandatory: TASK_TYPE_MANDATORY_LABEL,
@@ -97,7 +99,8 @@ export function controlErakekanKeyboard() {
     keyboard: [
       [BTN.addWork, BTN.assign],
       [BTN.revoke, BTN.changeTaskType],
-      [BTN.list, BTN.removeWork],
+      [BTN.taskDuration, BTN.list],
+      [BTN.removeWork],
       [BTN.renewAttendance, BTN.sendAttendanceReminder],
       [BTN.back],
     ],
@@ -136,6 +139,9 @@ export const CONTROL_CB = {
   setType: (branchId: string, workId: string, taskType: WorkTaskType) =>
     `c:st:${taskType === 'mandatory' ? 'm' : 'o'}:${branchId}:${workId}`,
   pickTypeWork: (branchId: string, workId: string) => `c:tw:${branchId}:${workId}`,
+  durationBranch: (branchId: string) => `c:db:${branchId}`,
+  pickDurationWork: (branchId: string, workId: string) => `c:dw:${branchId}:${workId}`,
+  editDuration: (branchId: string, workId: string) => `c:de:${branchId}:${workId}`,
   revokeBranches: 'c:rb',
   revokeBranch: (branchId: string) => `c:rbr:${branchId}`,
   revokePick: (branchId: string, workId: string) => `c:rw:${branchId}:${workId}`,
@@ -204,6 +210,9 @@ export function parseControlCallback(data: string):
   | { kind: 'assign_all'; branchId: string }
   | { kind: 'set_type'; branchId: string; workId: string; taskType: WorkTaskType }
   | { kind: 'pick_type_work'; branchId: string; workId: string }
+  | { kind: 'duration_branch'; branchId: string }
+  | { kind: 'pick_duration_work'; branchId: string; workId: string }
+  | { kind: 'edit_duration'; branchId: string; workId: string }
   | { kind: 'revoke_branches' }
   | { kind: 'revoke_branch'; branchId: string }
   | { kind: 'revoke_pick'; branchId: string; workId: string }
@@ -471,6 +480,18 @@ export function parseControlCallback(data: string):
     const pair = parseBranchWork(data.slice('c:tw:'.length));
     return pair ? { kind: 'pick_type_work', ...pair } : null;
   }
+  if (data.startsWith('c:db:')) {
+    const branchId = data.slice('c:db:'.length);
+    return branchId ? { kind: 'duration_branch', branchId } : null;
+  }
+  if (data.startsWith('c:dw:')) {
+    const pair = parseBranchWork(data.slice('c:dw:'.length));
+    return pair ? { kind: 'pick_duration_work', ...pair } : null;
+  }
+  if (data.startsWith('c:de:')) {
+    const pair = parseBranchWork(data.slice('c:de:'.length));
+    return pair ? { kind: 'edit_duration', ...pair } : null;
+  }
   return null;
 }
 
@@ -478,7 +499,9 @@ export function controlChangeTaskTypeInlineKeyboard(branch: Branch) {
   const ordered = branch.works.slice().sort(compareWorksByTaskType);
   const rows = ordered.map((work) => [
     {
-      text: truncateButtonText(`${taskTypeListMark(work.taskType)} ${work.title}`),
+      text: truncateButtonText(
+        `${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)}`
+      ),
       callback_data: CONTROL_CB.pickTypeWork(branch.id, work.id),
     },
   ]);
@@ -499,9 +522,42 @@ export function controlSetTaskTypeInlineKeyboard(branchId: string, workId: strin
           callback_data: CONTROL_CB.setType(branchId, workId, 'optional'),
         },
       ],
+      [
+        {
+          text: truncateButtonText('گۆڕینی ماوە'),
+          callback_data: CONTROL_CB.editDuration(branchId, workId),
+        },
+      ],
       [{ text: BTN.back, callback_data: CONTROL_CB.cancel }],
     ],
   };
+}
+
+export function controlDurationBranchesInlineKeyboard(branches: Branch[]) {
+  const rows = branches
+    .filter((branch) => branch.works.length > 0)
+    .map((branch) => [
+      {
+        text: truncateButtonText(`${branch.name} (${branch.works.length} ئەرک)`),
+        callback_data: CONTROL_CB.durationBranch(branch.id),
+      },
+    ]);
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
+}
+
+export function controlDurationWorksInlineKeyboard(branch: Branch) {
+  const ordered = branch.works.slice().sort(compareWorksByTaskType);
+  const rows = ordered.map((work) => [
+    {
+      text: truncateButtonText(
+        `${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)}`
+      ),
+      callback_data: CONTROL_CB.pickDurationWork(branch.id, work.id),
+    },
+  ]);
+  rows.push([{ text: BTN.back, callback_data: CONTROL_CB.cancel }]);
+  return { inline_keyboard: rows };
 }
 
 export function controlAssignBranchesInlineKeyboard(branches: Branch[]) {
@@ -540,7 +596,7 @@ export function controlRevokeWorksInlineKeyboard(
   const keyboard = rows.map(({ branch, work }, index) => [
     {
       text: truncateButtonText(
-        `${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title} [${statusLabel(work.status)}]`
+        `${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)} [${statusLabel(work.status)}]`
       ),
       callback_data: CONTROL_CB.revokePick(branch.id, work.id),
     },
@@ -604,7 +660,7 @@ export function controlPointsTasksInlineKeyboard(
   const keyboard = rows.map(({ branchId, work, points }, index) => [
     {
       text: truncateButtonText(
-        `${index + 1}. ${work.title}${points != null ? ` · ${points}` : ''}${
+        `${index + 1}. ${work.title}${formatTaskDurationButton(work.durationSeconds)}${points != null ? ` · ${points}` : ''}${
           work.status === 'revoked' ? ' [هەڵوەشێنراو]' : ''
         }`
       ),
@@ -1051,7 +1107,7 @@ export function controlAssignWorksInlineKeyboard(
     return [
       {
         text: truncateButtonText(
-          `${mark} ${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title}`
+          `${mark} ${index + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)}`
         ),
         callback_data: CONTROL_CB.toggle(branch.id, work.id),
       },
@@ -1306,7 +1362,9 @@ export function pointWorksInlineKeyboard(branch: Branch, works: WorkItem[]) {
   const ordered = works.slice().sort(compareWorksByTaskType);
   const rows = ordered.map((work) => [
     {
-      text: truncateButtonText(`${taskTypeListMark(work.taskType)} ${work.title}`),
+      text: truncateButtonText(
+        `${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)}`
+      ),
       callback_data: POINT_CB.work(branch.id, work.id),
     },
   ]);
@@ -1324,7 +1382,7 @@ export function pointMyWorksInlineKeyboard(
   const keyboard = ordered.map(({ branch, work }) => [
     {
       text: truncateButtonText(
-        `${taskTypeListMark(work.taskType)} ${work.title} [${statusLabel(work.status)}]`
+        `${taskTypeListMark(work.taskType)} ${work.title}${formatTaskDurationButton(work.durationSeconds)} [${statusLabel(work.status)}]`
       ),
       callback_data: POINT_CB.work(branch.id, work.id),
     },

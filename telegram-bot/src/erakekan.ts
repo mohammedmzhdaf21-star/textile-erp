@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hasAnyAfternoonShiftToday } from './shiftSchedule.js';
+import {
+  formatTaskDurationButton,
+  formatTaskDurationLabel,
+  parseStoredDurationSeconds,
+} from './taskDuration.js';
 
 /** listed (info only) → open (point) → taken → before → done_checked → completed
  *  revoked = withdrawn from point after a mistaken send (info master list keeps the row). */
@@ -69,6 +74,8 @@ export type WorkItem = {
   groupAlbumPostedAt: string | null;
   /** Set when an Info-bot manager withdraws a mistaken point send. */
   revokedAt: string | null;
+  /** How long the task should take, in seconds. Null until the owner sets it. */
+  durationSeconds: number | null;
 };
 
 export type Branch = {
@@ -311,6 +318,7 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
         ? null
         : String(raw.groupAlbumPostedAt),
     revokedAt: raw.revokedAt == null || raw.revokedAt === '' ? null : String(raw.revokedAt),
+    durationSeconds: parseStoredDurationSeconds(raw.durationSeconds),
   };
 }
 
@@ -367,6 +375,8 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         afterPhotos: [],
         completedAt: null,
         groupAlbumPostedAt: null,
+        revokedAt: null,
+        durationSeconds: null,
       });
     }
   }
@@ -541,7 +551,8 @@ export function addWork(
   branchNameOrId: string,
   title: string,
   note = '',
-  taskType: WorkTaskType = 'optional'
+  taskType: WorkTaskType = 'optional',
+  durationSeconds: number | null = null
 ): { branch: Branch; work: WorkItem } {
   const cleanedTitle = normalizeName(title);
   if (!cleanedTitle) throw new Error('ناوی ئەرک پێویستە');
@@ -572,10 +583,24 @@ export function addWork(
     completedAt: null,
     groupAlbumPostedAt: null,
     revokedAt: null,
+    durationSeconds: parseStoredDurationSeconds(durationSeconds),
   };
   branch.works.push(work);
   writeStore(store);
   return { branch, work };
+}
+
+export function setWorkDuration(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  durationSeconds: number
+): { branch: Branch; work: WorkItem } {
+  const stored = parseStoredDurationSeconds(durationSeconds);
+  if (stored == null) throw new Error('ماوەی ئەرک دروست نییە');
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => ({
+    ...work,
+    durationSeconds: stored,
+  }));
 }
 
 export function setWorkTaskType(
@@ -1310,8 +1335,14 @@ export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 
 function formatWorkListLine(work: WorkItem, workIndex: number): string {
   const note = work.note ? ` — ${work.note}` : '';
+  const duration = formatTaskDurationLabel(work.durationSeconds);
+  const durationBit = duration ? ` · ${duration}` : ' · ماوە: دانەنراوە';
   const who = work.takenBy ? ` @${work.takenBy.username || work.takenBy.name}` : '';
-  return `   ${workIndex + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${note}\n      [${statusLabel(work.status)}]${who}`;
+  return `   ${workIndex + 1}. ${taskTypeListMark(work.taskType)} ${work.title}${note}${durationBit}\n      [${statusLabel(work.status)}]${who}`;
+}
+
+export function taskDurationButtonSuffix(work: WorkItem): string {
+  return formatTaskDurationButton(work.durationSeconds);
 }
 
 function formatBranchWorkBlock(branch: Branch): string {

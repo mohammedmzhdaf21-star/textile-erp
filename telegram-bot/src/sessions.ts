@@ -9,6 +9,14 @@ export type ControlSession =
   | { kind: 'await_work_branch' }
   | { kind: 'await_work_title'; branchName: string }
   | { kind: 'await_work_type'; branchName: string; title: string }
+  | {
+      kind: 'await_work_duration';
+      branchName: string;
+      title: string;
+      taskType: 'mandatory' | 'optional';
+    }
+  | { kind: 'await_duration_branch' }
+  | { kind: 'await_work_duration_edit'; branchId: string; workId: string }
   | { kind: 'await_remove_work_branch' }
   | { kind: 'await_remove_work_title'; branchName: string }
   | { kind: 'await_change_type_branch' }

@@ -63,16 +63,22 @@ describe('ئەرکەکان + لقەکان store', () => {
       const branch = erakekan.addBranch('A');
       assert.equal(branch.name, 'A');
 
-      const added = erakekan.addWork('A', 'بڕینی قوماش A');
+      const added = erakekan.addWork('A', 'بڕینی قوماش A', '', 'optional', 10 * 60);
       assert.equal(added.work.title, 'بڕینی قوماش A');
       assert.equal(added.work.status, 'listed');
       assert.equal(added.work.taskType, 'optional');
+      assert.equal(added.work.durationSeconds, 600);
       assert.equal(added.branch.works.length, 1);
 
       const all = erakekan.formatErakekanSection();
       assert.match(all, /لق: A/);
       assert.match(all, /بڕینی قوماش A/);
       assert.match(all, /ئارەزوومەندانە/);
+      assert.match(all, /ماوە: 10 خولەک/);
+
+      const updated = erakekan.setWorkDuration('A', added.work.id, 2 * 3600 + 30 * 60);
+      assert.equal(updated.work.durationSeconds, 9000);
+      assert.match(erakekan.formatErakekanSection(), /ماوە: 2:30:00/);
 
       const stats = erakekan.countStats();
       assert.equal(stats.branches, 1);
