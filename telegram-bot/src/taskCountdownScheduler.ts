@@ -3,7 +3,7 @@ import {
   bindTaskCountdownMessage,
   listActiveTaskCountdowns,
 } from './erakekan.js';
-import { formatTaskCountdownMessage, remainingCountdownSeconds } from './taskCountdown.js';
+import { formatTaskCountdownMessage } from './taskCountdown.js';
 import { pointBeforeProgressKeyboard } from './keyboards.js';
 
 const lastText = new Map<string, string>();
@@ -55,9 +55,6 @@ export async function refreshTaskCountdowns(api: TelegramApi, now = new Date()):
       } catch (sendError) {
         console.error('[countdown] refresh failed', branch.id, work.id, sendError);
       }
-    }
-    if (remainingCountdownSeconds(work, now) === 0) {
-      // Final 00:00 frame is stored in lastText; further ticks stay quiet.
     }
   }
   return edited;

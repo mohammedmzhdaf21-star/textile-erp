@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   formatCountdownClock,
+  formatOvertimeClock,
   formatTaskCountdownMessage,
   remainingCountdownSeconds,
 } from '../src/taskCountdown.js';
@@ -45,11 +46,20 @@ describe('task countdown', () => {
     assert.match(text, /ماوە: 10 خولەک/);
   });
 
-  it('stops at 00:00 after the stored duration elapses', () => {
+  it('shows 00:00 at the exact end, then keeps a negative overtime clock', () => {
     const item = work({ durationSeconds: 90 });
-    const now = new Date('2026-12-16T10:01:40.000Z');
-    assert.equal(remainingCountdownSeconds(item, now), 0);
-    assert.match(formatTaskCountdownMessage(item, now), /ماوەی ماوە: 00:00/);
+    const atZero = new Date('2026-12-16T10:01:30.000Z');
+    assert.equal(remainingCountdownSeconds(item, atZero), 0);
+    assert.match(formatTaskCountdownMessage(item, atZero), /ماوەی ماوە: 00:00/);
+
+    const overtime = new Date('2026-12-16T10:01:40.000Z');
+    assert.equal(remainingCountdownSeconds(item, overtime), -10);
+    assert.equal(formatOvertimeClock(-10), '-00:10');
+    assert.equal(formatOvertimeClock(-5400), '-1:30:00');
+    const text = formatTaskCountdownMessage(item, overtime);
+    assert.match(text, /🔴 کاتی زیادە: -00:10/);
+    assert.match(text, /ژمێریار بە نەرێنی بەردەوامە/);
+    assert.doesNotMatch(text, /ماوەی ماوە: 00:00/);
   });
 
   it('parses the activate callback', () => {
