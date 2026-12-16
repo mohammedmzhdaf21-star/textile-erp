@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import QrScanInput from '../components/QrScanInput';
 import api from '../lib/api';
 import { getCurrentUser } from '../lib/auth';
+import { createId } from '../lib/deviceId';
 import { fetchCommissionSettingsFromServer, getCachedItemMinimumPrice } from '../lib/commissionSettingsApi';
 import { baselineForSoldUnit } from '../lib/commissionMath';
 import { allocateCombinedSaleTotal } from '../lib/combinedSalePrice';
@@ -966,10 +967,7 @@ const SalesView: React.FC = () => {
       }
 
       const channelLabel = paymentChannel === 'FIB' ? 'FIB' : 'Cash';
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && 'randomUUID' in crypto
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const idempotencyKey = createId();
       const payload = {
         branchId: resolveBranchId(branch),
         employeeId: currentUser.id,
