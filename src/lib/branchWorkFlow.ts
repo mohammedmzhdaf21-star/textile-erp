@@ -238,6 +238,20 @@ export function listedIds(works: WorkState[]): string[] {
   return works.filter((work) => work.status === 'listed').map((work) => work.id);
 }
 
+const UNFINISHED: WorkStatus[] = ['taken', 'before', 'done_checked'];
+
+/** An employee finishes the task they already hold before taking another. */
+export function assertNoUnfinishedTask(works: WorkState[], takerId: string) {
+  const held = works.find(
+    (work) => work.takenById === takerId && UNFINISHED.includes(work.status)
+  );
+  if (!held) return;
+  throw new WorkFlowError(
+    'BUSY_WITH_TASK',
+    `سەرەتا «${held.title}» تەواو بکە، پاشان ئەرکێکی تر وەربگرە.`
+  );
+}
+
 export function takeWork(work: WorkState, takerId: string, now: string): WorkState {
   if (work.status !== 'open') {
     if (work.takenById === takerId) {

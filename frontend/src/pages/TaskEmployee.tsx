@@ -225,6 +225,11 @@ const TaskEmployee: React.FC = () => {
 
       {screen === 'open' && branchCode ? (
         <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {mine.length > 0 ? (
+            <p className="mb-3 text-sm text-amber-800">
+              {t('works.point.finishCurrent', { title: workHeading(t, mine[0]) })}
+            </p>
+          ) : null}
           {openByBranch(branchCode).length === 0 ? (
             <p className="text-sm">{t('works.point.branchNone', { branch: branchName(branchCode) })}</p>
           ) : (
@@ -290,7 +295,12 @@ const TaskEmployee: React.FC = () => {
           />
           <WorkTimes work={detail} />
 
-          {detail.status === 'open' ? (
+          {detail.status === 'open' && mine.length > 0 ? (
+            <p className="mt-4 text-sm text-amber-800">
+              {t('works.point.finishCurrent', { title: workHeading(t, mine[0]) })}
+            </p>
+          ) : null}
+          {detail.status === 'open' && mine.length === 0 ? (
             <div className="mt-4 grid gap-2">
               <p className="text-sm">{t('works.point.tapTake')}</p>
               <button

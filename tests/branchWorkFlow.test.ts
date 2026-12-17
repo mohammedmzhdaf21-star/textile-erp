@@ -16,6 +16,7 @@ import {
   addBeforePhoto,
   WORK_PHOTO_MAX,
   WORK_PHOTO_MIN,
+  assertNoUnfinishedTask,
   takeWork,
   WorkFlowError,
   type WorkState,
@@ -148,6 +149,12 @@ describe('branch work flow matches the textile bot', () => {
       () => takeWork(taken, '7', '2026-12-17T02:01:00.000Z'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'ALREADY_MINE'
     );
+    assert.throws(
+      () => assertNoUnfinishedTask([taken], '7'),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'BUSY_WITH_TASK'
+    );
+    assert.doesNotThrow(() => assertNoUnfinishedTask([{ ...taken, status: 'completed' }], '7'));
+    assert.doesNotThrow(() => assertNoUnfinishedTask([taken], '8'));
     assert.throws(
       () => addBeforePhoto(taken, '8'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_TAKER_BEFORE'
