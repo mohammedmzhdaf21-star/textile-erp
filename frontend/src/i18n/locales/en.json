@@ -229,6 +229,8 @@
     "empty": "No customer sizes yet.",
     "noResults": "No customers match that search.",
     "code": "Code",
+    "audioForCode": "This recording stays with this code.",
+    "audioReady": "Recorded. It is saved when you save the sizes.",
     "audioRecord": "Record audio",
     "audioStop": "Stop {{time}}",
     "audioPlay": "Play audio",

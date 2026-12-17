@@ -35,12 +35,19 @@ function recorderMime() {
 }
 
 type TailorAudioProps = {
-  measurement: TailorMeasurement;
-  onChange: (item: TailorMeasurement) => void;
+  measurement?: TailorMeasurement | null;
+  onChange?: (item: TailorMeasurement) => void;
+  onPending?: (audioBase64: string | null) => void;
+  pendingAudioBase64?: string | null;
 };
 
 /** Record one voice note for this customer code, then play it back. */
-const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
+const TailorAudio: React.FC<TailorAudioProps> = ({
+  measurement = null,
+  onChange,
+  onPending,
+  pendingAudioBase64 = null,
+}) => {
   const { t } = useTranslation();
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -91,12 +98,26 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
     return t('tailors.audioFailed');
   };
 
+  const rememberLocal = (blob: Blob) => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    const url = URL.createObjectURL(blob);
+    urlRef.current = url;
+    setAudioUrl(url);
+  };
+
   const upload = async (blob: Blob) => {
     setBusy(true);
     setError(null);
     try {
-      const saved = await saveTailorAudio(measurement.id, await fileToBase64(blob));
-      onChange(saved);
+      const audioBase64 = await fileToBase64(blob);
+      if (!measurement) {
+        onPending?.(audioBase64);
+        rememberLocal(blob);
+        setNotice(t('tailors.audioReady'));
+        return;
+      }
+      const saved = await saveTailorAudio(measurement.id, audioBase64);
+      onChange?.(saved);
       setNotice(t('tailors.audioSaved'));
       if (urlRef.current) {
         URL.revokeObjectURL(urlRef.current);
@@ -118,7 +139,8 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
 
   const start = async () => {
     if (recording || busy) return;
-    if (measurement.hasAudio && !window.confirm(t('tailors.audioReplaceConfirm', { code: measurement.code }))) {
+    const alreadySaved = Boolean(measurement?.hasAudio || pendingAudioBase64 || audioUrl);
+    if (alreadySaved && measurement && !window.confirm(t('tailors.audioReplaceConfirm', { code: measurement.code }))) {
       return;
     }
     const mime = recorderMime();
@@ -167,12 +189,20 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
   };
 
   const play = async () => {
-    if (!measurement.hasAudio || busy) return;
+    const canPlay = Boolean(measurement?.hasAudio || pendingAudioBase64 || audioUrl);
+    if (!canPlay || busy) return;
     setError(null);
+    if (audioUrl && !measurement?.hasAudio) {
+      const player = document.getElementById(`tailor-audio-${measurement?.id ?? 'next'}`) as HTMLAudioElement | null;
+      if (player) void player.play();
+      return;
+    }
     setBusy(true);
     try {
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-      const blob = await fetchTailorAudio(measurement.id);
+      const blob = measurement?.hasAudio
+        ? await fetchTailorAudio(measurement.id)
+        : await fetch(`data:audio/webm;base64,${pendingAudioBase64}`).then((response) => response.blob());
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
       setAudioUrl(url);
@@ -183,12 +213,14 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
     }
   };
 
+  const hasClip = Boolean(measurement?.hasAudio || pendingAudioBase64 || audioUrl);
+
   return (
-    <div className="mt-3 max-w-xs">
+    <div className="mt-2 w-full">
       {recording ? (
         <button
           type="button"
-          className="w-full rounded-xl bg-red-600 px-3 py-2 text-sm font-semibold text-white"
+          className="w-full rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white"
           onClick={finish}
         >
           {t('tailors.audioStop', { time: clock(elapsed) })}
@@ -196,14 +228,14 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
       ) : (
         <button
           type="button"
-          className="w-full rounded-xl bg-black px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+          className="w-full rounded-xl bg-red-600 px-4 py-3 text-base font-bold text-white disabled:opacity-60"
           onClick={() => void start()}
           disabled={busy}
         >
-          {busy ? t('tailors.audioSaving') : measurement.hasAudio ? t('tailors.audioRerecord') : t('tailors.audioRecord')}
+          {busy ? t('tailors.audioSaving') : hasClip ? t('tailors.audioRerecord') : t('tailors.audioRecord')}
         </button>
       )}
-      {measurement.hasAudio && !recording ? (
+      {hasClip && !recording ? (
         <button
           type="button"
           className="mt-2 w-full rounded-xl border-2 border-black px-3 py-2 text-sm font-semibold text-black disabled:opacity-60"
@@ -213,7 +245,9 @@ const TailorAudio: React.FC<TailorAudioProps> = ({ measurement, onChange }) => {
           {t('tailors.audioPlay')}
         </button>
       ) : null}
-      {audioUrl ? <audio className="mt-2 w-full" src={audioUrl} controls autoPlay /> : null}
+      {audioUrl ? (
+        <audio id={`tailor-audio-${measurement?.id ?? 'next'}`} className="mt-2 w-full" src={audioUrl} controls autoPlay />
+      ) : null}
       {notice ? <p className="mt-1 text-xs text-green-700">{notice}</p> : null}
       {error ? <p className="mt-1 text-xs text-red-700">{error}</p> : null}
     </div>

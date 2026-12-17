@@ -12,6 +12,7 @@ import {
   deleteTailorMeasurement,
   fetchTailorMeasurements,
   fetchTailorSellers,
+  saveTailorAudio,
   updateTailorMeasurement,
   type TailorMeasurement,
   type TailorMeasurementDraft,
@@ -78,6 +79,7 @@ const Tailors: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<TailorMeasurement | null>(null);
+  const [pendingAudioBase64, setPendingAudioBase64] = useState<string | null>(null);
   const [sellers, setSellers] = useState<Array<{ id: string; name: string }>>([]);
 
   const load = useCallback(
@@ -187,9 +189,18 @@ const Tailors: React.FC = () => {
     }
     const creating = !editing;
     try {
-      const saved = editing
+      let saved = editing
         ? await updateTailorMeasurement(editing.id, draft)
         : await createTailorMeasurement(draft);
+      if (creating && pendingAudioBase64) {
+        const clip = pendingAudioBase64;
+        setPendingAudioBase64(null);
+        try {
+          saved = await saveTailorAudio(saved.id, clip);
+        } catch {
+          setError(t('tailors.audioFailed'));
+        }
+      }
       setMessage(
         creating
           ? t('tailors.saved', { code: saved.code })
@@ -274,10 +285,22 @@ const Tailors: React.FC = () => {
           <h1 className="text-3xl font-bold text-black">{t('tailors.title')}</h1>
           <p className="mt-1 max-w-3xl text-sm text-gray-600">{t('tailors.subtitle')}</p>
         </div>
-        {!editing && nextCode !== null && (
-          <div className="rounded-2xl bg-black px-4 py-3 text-white">
-            <p className="text-xs uppercase tracking-wide text-white/70">{t('tailors.nextCode')}</p>
-            <p className="text-2xl font-bold">{nextCode}</p>
+        {(editing || nextCode !== null) && (
+          <div className="w-full sm:w-72">
+            <div className="rounded-2xl bg-black px-4 py-3 text-center text-white">
+              <p className="text-xs uppercase tracking-wide text-white/70">
+                {editing ? t('tailors.code') : t('tailors.nextCode')}
+              </p>
+              <p className="text-5xl font-bold leading-none">{editing ? editing.code : nextCode}</p>
+            </div>
+            <p className="mt-2 text-center text-sm text-gray-600">
+              {t('tailors.audioForCode', { code: editing ? editing.code : nextCode })}
+            </p>
+            {editing ? (
+              <TailorAudio measurement={editing} onChange={applyAudio} />
+            ) : (
+              <TailorAudio onPending={setPendingAudioBase64} pendingAudioBase64={pendingAudioBase64} />
+            )}
           </div>
         )}
       </div>
@@ -524,6 +547,17 @@ const Tailors: React.FC = () => {
         ) : items.length === 0 ? (
           <p className="text-sm text-gray-500">{query.trim() ? t('tailors.noResults') : t('tailors.empty')}</p>
         ) : (
+          <div>
+          <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <div key={item.id} className="rounded-2xl border border-gray-200 p-3">
+                <p className="text-xs uppercase tracking-wide text-gray-500">{t('tailors.code')}</p>
+                <p className="text-4xl font-bold leading-none text-black">{item.code}</p>
+                <p className="mt-1 text-sm text-gray-700">{item.customerName}</p>
+                <TailorAudio measurement={item} onChange={applyAudio} />
+              </div>
+            ))}
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead>
@@ -550,10 +584,7 @@ const Tailors: React.FC = () => {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id} className="border-b border-gray-100">
-                    <td className="px-2 py-3 align-top font-bold text-black">
-                      <div>{item.code}</div>
-                      <TailorAudio measurement={item} onChange={applyAudio} />
-                    </td>
+                    <td className="px-2 py-3 font-bold text-black">{item.code}</td>
                     <td className="px-2 py-3">{item.customerName}</td>
                     <td className="max-w-xs px-2 py-3">
                       {item.garments.length === 0
@@ -605,6 +636,7 @@ const Tailors: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         )}
       </section>
