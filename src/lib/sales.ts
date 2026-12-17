@@ -9,6 +9,7 @@ import {
   removePendingCommissionsForSale,
 } from './commissions';
 import { computeSaleBalance, enrichSaleWithBalance, parseInitialPaidFromNotes } from './saleBalance';
+import { closeRollCutIfShelfHasPieces, ensureRollToPieceWork } from './rollCutTask';
 
 // ============================================================
 // SALES BUSINESS LOGIC
@@ -221,6 +222,15 @@ async function applyPackageSaleToInventory(
   await restoreInventoryForSaleItem(tx, payload);
 }
 
+async function openRollCutAfterDeduction(
+  tx: Prisma.TransactionClient,
+  item: { inventoryItemId?: string | null; isPiecePackage?: boolean; isPlainCloth?: boolean }
+) {
+  if (!item.inventoryItemId || item.isPiecePackage || item.isPlainCloth) return false;
+  const result = await ensureRollToPieceWork(tx, item.inventoryItemId);
+  return Boolean(result?.created);
+}
+
 // ============================================================
 // CREATE SALE (the big one!)
 // ============================================================
@@ -250,9 +260,11 @@ export async function createSale(
   }
 
   const idempotencyKey = input.idempotencyKey?.trim() || undefined;
+  let rollCutWorks = 0;
 
   try {
     const sale = await prisma.$transaction(async (tx) => {
+      rollCutWorks = 0;
       if (idempotencyKey) {
         const existingSale = await tx.sale.findUnique({
           where: { idempotencyKey },
@@ -340,6 +352,7 @@ export async function createSale(
           },
           input.branchId
         );
+        if (await openRollCutAfterDeduction(tx, item)) rollCutWorks += 1;
       }
 
       // Verify or create a plain cloth color placeholder when needed
@@ -438,7 +451,7 @@ export async function createSale(
     });
     });
 
-    return sale ? enrichSaleWithBalance(sale) : sale;
+    return sale ? { ...enrichSaleWithBalance(sale), rollCutWorks } : sale;
   } catch (error) {
     if (
       idempotencyKey &&
@@ -550,6 +563,7 @@ export async function processExchange(
             version: { increment: 1 },
           },
         });
+        await closeRollCutIfShelfHasPieces(tx, returned.inventoryItemId);
       } else {
         const currentMeters = invItem.meters ? parseFloat(invItem.meters.toString()) : 0;
         await tx.inventoryItem.update({
@@ -635,6 +649,7 @@ export async function processExchange(
           },
           input.branchId
         );
+        await openRollCutAfterDeduction(tx, item);
       }
 
       let colorId = item.colorId;
@@ -1011,8 +1026,16 @@ export async function updateSale(
       };
       if (delta > 0) {
         await deductInventoryForSaleItem(tx, movement, existingSale.branchId);
+        await openRollCutAfterDeduction(tx, {
+          inventoryItemId: line.existing.inventoryItemId,
+          isPiecePackage: line.existing.isPiecePackage,
+          isPlainCloth: line.existing.isPlainCloth,
+        });
       } else {
         await restoreInventoryForSaleItem(tx, movement);
+        if (line.existing.inventoryItemId && !line.existing.isPiecePackage && !line.existing.isPlainCloth) {
+          await closeRollCutIfShelfHasPieces(tx, line.existing.inventoryItemId);
+        }
       }
     }
 
@@ -1162,6 +1185,9 @@ export async function voidSale(
         soldAsUnit: item.soldAsUnit,
         quantitySold: parseFloat(item.quantitySold.toString()),
       });
+      if (!item.isPiecePackage && !item.isPlainCloth) {
+        await closeRollCutIfShelfHasPieces(tx, item.inventoryItemId);
+      }
     }
 
     // Remove pending commission entries for voided sale

@@ -6,6 +6,7 @@ import {
   resolvePieceInstanceKey,
 } from './inventoryCodes';
 import { isBelowRemnantThreshold, meterStockUpdateAfterDeduction } from './inventoryRules';
+import { completeOpenRollCutWork } from './rollCutTask';
 
 export interface CutRollInput {
   rollId: string;
@@ -277,6 +278,20 @@ export async function cutRollToPiece(
 
     const updatedRoll = await tx.inventoryItem.findUnique({ where: { id: roll.id } });
     if (!updatedRoll) throw new Error('Roll not found after cut');
+
+    if (!createAsRemnant) {
+      await completeOpenRollCutWork(tx, {
+        id: pieceItemId,
+        branchId: roll.branchId,
+        code: roll.code,
+        designCode: roll.designCode || '',
+        colorId: roll.colorId,
+        type: 'PIECE',
+        quantity: 1,
+        meters: null,
+        isPiecePackage: false,
+      });
+    }
 
     await tx.auditLog.create({
       data: {
