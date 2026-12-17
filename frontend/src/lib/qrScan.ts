@@ -98,3 +98,49 @@ export function normalizeQrScanValue(raw: string): string {
 
   return value.trim();
 }
+
+export type ScanCameraMessageKey =
+  | 'qrScanner.cameraDenied'
+  | 'qrScanner.cameraMissing'
+  | 'qrScanner.cameraInsecure'
+  | 'qrScanner.cameraError';
+
+/** Map a camera failure to a short message. The browser's own sentence stays out of the screen. */
+export function scanCameraMessageKey(error: unknown): ScanCameraMessageKey {
+  const name =
+    error && typeof error === 'object' && 'name' in error ? String((error as { name?: unknown }).name) : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return 'qrScanner.cameraDenied';
+  }
+  if (
+    name === 'NotFoundError' ||
+    name === 'DevicesNotFoundError' ||
+    name === 'OverconstrainedError' ||
+    name === 'NotReadableError'
+  ) {
+    return 'qrScanner.cameraMissing';
+  }
+  return 'qrScanner.cameraError';
+}
+
+type GetUserMedia = (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+
+/** One camera request. A second request is what phones reject after the tap has ended. */
+export const scanCameraConstraints: MediaStreamConstraints = {
+  audio: false,
+  video: { facingMode: { ideal: 'environment' } },
+};
+
+export function requestScanCamera(getUserMedia?: GetUserMedia): Promise<MediaStream> {
+  const request =
+    getUserMedia ??
+    ((constraints: MediaStreamConstraints) => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        const missing = new Error('camera unavailable');
+        missing.name = 'NotFoundError';
+        return Promise.reject(missing);
+      }
+      return navigator.mediaDevices.getUserMedia(constraints);
+    });
+  return request(scanCameraConstraints);
+}
