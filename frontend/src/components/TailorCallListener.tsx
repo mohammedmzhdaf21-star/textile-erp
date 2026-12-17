@@ -1,0 +1,53 @@
+import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { announceTailorCall, wasTailorCallHeard } from '../lib/tailorCallAnnounce';
+import { fetchLatestTailorCalls, type TailorCall } from '../lib/tailorCallApi';
+
+const TailorCallListener: React.FC = () => {
+  const { t, i18n } = useTranslation();
+  const [active, setActive] = useState<TailorCall | null>(null);
+
+  useEffect(() => {
+    let stopped = false;
+
+    const tick = async () => {
+      try {
+        const calls = await fetchLatestTailorCalls();
+        if (stopped) return;
+        const newest = calls[0] ?? null;
+        setActive((current) => {
+          if (newest) return newest;
+          if (!current) return null;
+          return Date.now() - Date.parse(current.createdAt) < 45_000 ? current : null;
+        });
+        for (const call of calls) {
+          if (!wasTailorCallHeard(call.id)) {
+            announceTailorCall(call.id, t('sales.tailorCall.speech'), i18n.language);
+          }
+        }
+      } catch {
+        if (!stopped) setActive(null);
+      }
+    };
+
+    void tick();
+    const timer = window.setInterval(() => void tick(), 3000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [i18n.language, t]);
+
+  if (!active) return null;
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-16 z-[80] px-4">
+      <div className="mx-auto max-w-3xl rounded-2xl bg-black px-4 py-3 text-center text-white shadow-lg">
+        <p className="text-lg font-bold">{t('sales.tailorCall.banner')}</p>
+        <p className="text-sm text-white/80">{t('sales.tailorCall.bannerDetail', { name: active.calledByName })}</p>
+      </div>
+    </div>
+  );
+};
+
+export default TailorCallListener;

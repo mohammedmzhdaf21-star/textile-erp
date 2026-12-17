@@ -20,6 +20,7 @@ export type EmployeePublic = {
   isActive: boolean;
   approvalStatus: EmployeeApprovalStatus;
   assignedWork: string | null;
+  isTailor: boolean;
   registrationNote: string | null;
   allowedSections: EmployeeSectionKey[] | null;
   branchIds: string[];
@@ -36,6 +37,7 @@ const formatEmployee = (employee: {
   isActive: boolean;
   approvalStatus: EmployeeApprovalStatus;
   assignedWork: string | null;
+  isTailor: boolean;
   registrationNote: string | null;
   allowedSections: unknown;
   lastLoginAt: Date | null;
@@ -50,6 +52,7 @@ const formatEmployee = (employee: {
   isActive: employee.isActive,
   approvalStatus: employee.approvalStatus,
   assignedWork: employee.assignedWork,
+  isTailor: employee.isTailor,
   registrationNote: employee.registrationNote,
   allowedSections: roleHasFullAccess(employee.role)
     ? null
@@ -108,6 +111,7 @@ export async function createEmployee(input: {
   phone?: string;
   role: UserRole;
   assignedWork?: string;
+  isTailor?: boolean;
   allowedSections?: EmployeeSectionKey[];
   branchIds?: string[];
   performedById: string;
@@ -133,6 +137,7 @@ export async function createEmployee(input: {
       isActive: true,
       approvalStatus: 'APPROVED',
       assignedWork: input.assignedWork?.trim() || null,
+      isTailor: input.isTailor === true,
       allowedSections: sections === null ? Prisma.DbNull : sections,
       branches: input.branchIds?.length
         ? {
@@ -169,6 +174,7 @@ export async function updateEmployee(
     phone?: string | null;
     role?: UserRole;
     assignedWork?: string | null;
+    isTailor?: boolean;
     allowedSections?: EmployeeSectionKey[] | null;
     branchIds?: string[];
     isActive?: boolean;
@@ -200,6 +206,7 @@ export async function updateEmployee(
     phone: input.phone === undefined ? undefined : input.phone?.trim() || null,
     role: input.role,
     assignedWork: input.assignedWork === undefined ? undefined : input.assignedWork?.trim() || null,
+    isTailor: input.isTailor,
     allowedSections: nextSections === null ? Prisma.DbNull : nextSections,
     isActive: input.isActive,
   };

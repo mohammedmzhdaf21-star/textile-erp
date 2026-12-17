@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import QrScanInput from '../components/QrScanInput';
+import TailorCallBar from '../components/TailorCallBar';
 import api from '../lib/api';
 import { getCurrentUser } from '../lib/auth';
 import { createId } from '../lib/deviceId';
@@ -1064,6 +1065,8 @@ const SalesView: React.FC = () => {
           <div className="text-sm text-gray-500">{t('sales.currentBranch', { branch })}</div>
         </div>
       </div>
+
+      <TailorCallBar branchId={resolveBranchId(branch)} />
 
       <section className="mt-6 grid grid-cols-2 sm:grid-cols-5 gap-3">
         {branchOptions.map((option) => (

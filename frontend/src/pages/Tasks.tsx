@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { statusText, WorkClock, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   assignBranchWorksApi,
@@ -614,8 +614,6 @@ const Tasks: React.FC = () => {
           </p>
           <WorkClock work={detail} />
           <WorkTimes work={detail} />
-          <WorkGallery workId={detail.id} photos={detail.beforePhotos || []} label={t('works.history.beforePhotos', { count: detail.beforePhotos?.length || 0 })} />
-          <WorkGallery workId={detail.id} photos={detail.afterPhotos || []} label={t('works.history.afterPhotos', { count: detail.afterPhotos?.length || 0 })} />
           <button type="button" className="mt-4 text-sm font-semibold text-magenta-700" onClick={() => setScreen('works')}>
             {t('works.buttons.back')}
           </button>

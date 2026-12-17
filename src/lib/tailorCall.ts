@@ -1,0 +1,52 @@
+import { randomUUID } from 'node:crypto';
+
+export type TailorCall = {
+  id: string;
+  branchId: string;
+  saleId: string | null;
+  calledById: string;
+  calledByName: string;
+  createdAt: string;
+};
+
+const CALL_WINDOW_MS = 45_000;
+const MAX_CALLS = 40;
+
+let calls: TailorCall[] = [];
+
+export function recordTailorCall(
+  input: {
+    branchId: string;
+    saleId?: string | null;
+    calledById: string;
+    calledByName: string;
+    id?: string;
+    createdAt?: string;
+  },
+  now: Date = new Date()
+): TailorCall {
+  const call: TailorCall = {
+    id: input.id || randomUUID(),
+    branchId: input.branchId,
+    saleId: input.saleId?.trim() ? input.saleId.trim() : null,
+    calledById: input.calledById,
+    calledByName: input.calledByName,
+    createdAt: input.createdAt || now.toISOString(),
+  };
+  calls = [call, ...calls].slice(0, MAX_CALLS);
+  return call;
+}
+
+export function listRecentTailorCalls(now: Date = new Date(), windowMs = CALL_WINDOW_MS): TailorCall[] {
+  const cutoff = now.getTime() - windowMs;
+  return calls.filter((call) => Date.parse(call.createdAt) >= cutoff);
+}
+
+export function resetTailorCalls() {
+  calls = [];
+}
+
+/** The announcement is for tailor accounts only. */
+export function tailorCallsForViewer(callsToSend: TailorCall[], viewerIsTailor: boolean): TailorCall[] {
+  return viewerIsTailor ? callsToSend : [];
+}

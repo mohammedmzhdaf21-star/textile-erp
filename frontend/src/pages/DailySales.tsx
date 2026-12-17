@@ -7,6 +7,7 @@ import { resolveSalePaymentLabel } from '../lib/paymentMethod';
 import { resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
 import SaleManageActions from '../components/SaleManageActions';
+import TailorCallBar from '../components/TailorCallBar';
 
 type Sale = {
   id: string;
@@ -220,6 +221,7 @@ const toDate = formatDate(tomorrow);
           <div className="text-sm text-gray-500">{t('dailySales.todayDate', { date: fromDate })}</div>
         </div>
       </div>
+      {selectedBranch ? <TailorCallBar branchId={resolveBranchId(selectedBranch)} /> : null}
 
       <section className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {branches.map((branch) => {
