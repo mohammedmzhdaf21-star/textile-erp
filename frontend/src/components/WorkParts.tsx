@@ -48,13 +48,13 @@ export function WorkKeyboard({
   );
 }
 
-export function WorkPhoto({ id, kind }: { id: string; kind: 'before' | 'after' }) {
+export function WorkPhoto({ id, photoId }: { id: string; photoId: string }) {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let objectUrl: string | null = null;
     let cancelled = false;
-    void fetchWorkPhoto(id, kind)
+    void fetchWorkPhoto(id, photoId)
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -65,10 +65,32 @@ export function WorkPhoto({ id, kind }: { id: string; kind: 'before' | 'after' }
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [id, kind]);
+  }, [id, photoId]);
 
   if (!url) return null;
-  return <img src={url} alt="" className="mt-2 max-h-64 w-full rounded-xl object-cover" />;
+  return <img src={url} alt="" className="h-36 w-full rounded-xl object-cover" />;
+}
+
+export function WorkGallery({
+  workId,
+  photos,
+  label,
+}: {
+  workId: string;
+  photos: Array<{ id: string }>;
+  label: string;
+}) {
+  if (photos.length === 0) return null;
+  return (
+    <div className="mt-4">
+      <p className="text-sm font-medium text-gray-800">{label}</p>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {photos.map((photo) => (
+          <WorkPhoto key={photo.id} id={workId} photoId={photo.id} />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function WorkTimes({ work }: { work: BranchWork }) {

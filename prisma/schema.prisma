@@ -458,10 +458,24 @@ model BranchWork {
   afterPhotoPath String?   @db.VarChar(500)
   afterPhotoAt   DateTime?
   completedAt    DateTime?
+  photos         BranchWorkPhoto[]
 
   @@index([branchId, status])
   @@index([takenById, status])
   @@map("branch_works")
+}
+
+/// One camera photo on a task. Before and after each allow 3 to 10.
+model BranchWorkPhoto {
+  id        String     @id @default(uuid())
+  workId    String
+  work      BranchWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  kind      String     @db.VarChar(10)
+  path      String     @db.VarChar(500)
+  createdAt DateTime   @default(now())
+
+  @@index([workId, kind])
+  @@map("branch_work_photos")
 }
 
 model Employee {

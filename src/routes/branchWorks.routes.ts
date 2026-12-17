@@ -4,6 +4,8 @@ import { authenticate, requireRole } from '../middleware/authenticate';
 import { roleHasFullAccess } from '../lib/employeeSections';
 import { WorkFlowError } from '../lib/branchWorkFlow';
 import {
+  acceptAfterWorkPhotos,
+  acceptBeforeWorkPhotos,
   assignBranchWorks,
   countBranchWorks,
   createBranchWork,
@@ -48,7 +50,13 @@ router.get('/', async (req: Request, res: Response) => {
     if (!manager && (requested === 'all' || requested === 'listed')) {
       return res.status(403).json({ error: 'Forbidden', code: 'FORBIDDEN' });
     }
-    if (requested !== 'listed' && requested !== 'open' && requested !== 'mine' && requested !== 'all') {
+    if (
+      requested !== 'listed' &&
+      requested !== 'open' &&
+      requested !== 'mine' &&
+      requested !== 'all' &&
+      requested !== 'completed'
+    ) {
       return res.status(400).json({ error: 'Unknown scope', code: 'BAD_SCOPE' });
     }
     const branch = typeof req.query.branch === 'string' ? req.query.branch : undefined;
@@ -122,6 +130,15 @@ router.post('/:id/before-photo', async (req: Request, res: Response) => {
   }
 });
 
+router.post('/:id/before-accept', async (req: Request, res: Response) => {
+  try {
+    const work = await acceptBeforeWorkPhotos(String(req.params.id), req.user!.userId);
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
 router.post('/:id/done', async (req: Request, res: Response) => {
   try {
     const work = await finishBranchWork(String(req.params.id), req.user!.userId);
@@ -144,11 +161,18 @@ router.post('/:id/after-photo', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/:id/photo/:kind', async (req: Request, res: Response) => {
+router.post('/:id/after-accept', async (req: Request, res: Response) => {
   try {
-    const kind = req.params.kind === 'after' ? 'after' : req.params.kind === 'before' ? 'before' : null;
-    if (!kind) return res.status(404).json({ error: 'وێنەکە نەدۆزرایەوە.', code: 'PHOTO_MISSING' });
-    const filePath = await getWorkPhotoPath(String(req.params.id), kind);
+    const work = await acceptAfterWorkPhotos(String(req.params.id), req.user!.userId);
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.get('/:id/photos/:photoId', async (req: Request, res: Response) => {
+  try {
+    const filePath = await getWorkPhotoPath(String(req.params.id), String(req.params.photoId));
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'private, no-store');
     fs.createReadStream(filePath).pipe(res);

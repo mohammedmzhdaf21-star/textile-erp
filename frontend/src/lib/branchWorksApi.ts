@@ -21,6 +21,8 @@ export type BranchWork = {
   afterPhotoAt: string | null;
   completedAt: string | null;
   takenBy: { id: string; name: string } | null;
+  beforePhotos: Array<{ id: string; at: string }>;
+  afterPhotos: Array<{ id: string; at: string }>;
   hasBeforePhoto: boolean;
   hasAfterPhoto: boolean;
 };
@@ -33,7 +35,10 @@ export type BranchWorkCounts = {
   mine: number;
 };
 
-export async function fetchBranchWorks(params?: { branch?: string; scope?: 'listed' | 'open' | 'mine' | 'all' }) {
+export async function fetchBranchWorks(params?: {
+  branch?: string;
+  scope?: 'listed' | 'open' | 'mine' | 'all' | 'completed';
+}) {
   const { data } = await api.get<{ works: BranchWork[] }>('/branch-works', { params });
   return data.works;
 }
@@ -78,6 +83,12 @@ export async function beforePhotoApi(id: string, imageBase64: string) {
   return data.work;
 }
 
+export async function acceptBeforePhotosApi(id: string) {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/before-accept`);
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
 export async function finishBranchWorkApi(id: string) {
   const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/done`);
   window.dispatchEvent(new Event('branch-tasks-updated'));
@@ -90,8 +101,14 @@ export async function afterPhotoApi(id: string, imageBase64: string) {
   return data.work;
 }
 
-export async function fetchWorkPhoto(id: string, kind: 'before' | 'after') {
-  const { data } = await api.get<Blob>(`/branch-works/${id}/photo/${kind}`, { responseType: 'blob' });
+export async function acceptAfterPhotosApi(id: string) {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/after-accept`);
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
+export async function fetchWorkPhoto(id: string, photoId: string) {
+  const { data } = await api.get<Blob>(`/branch-works/${id}/photos/${photoId}`, { responseType: 'blob' });
   return data;
 }
 

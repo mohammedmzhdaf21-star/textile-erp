@@ -6,8 +6,12 @@ import {
   blankWork,
   checkWorkDone,
   listedIds,
-  setAfterPhoto,
-  setBeforePhoto,
+  acceptAfterPhotos,
+  acceptBeforePhotos,
+  addAfterPhoto,
+  addBeforePhoto,
+  WORK_PHOTO_MAX,
+  WORK_PHOTO_MIN,
   takeWork,
   WorkFlowError,
   type WorkState,
@@ -56,59 +60,53 @@ describe('branch work flow matches the textile bot', () => {
     );
   });
 
-  it('take → before photo accepts → finished → after photo closes', () => {
+  function addPhotos(work: ReturnType<typeof takeWork>, kind: 'before' | 'after', count: number, userId: string) {
+    let next = work;
+    for (let index = 0; index < count; index += 1) {
+      next = kind === 'before' ? addBeforePhoto(next, userId) : addAfterPhoto(next, userId);
+    }
+    return next;
+  }
+
+  it('needs 3 photos and allows up to 10 before a step is accepted', () => {
     const created = listed('w', 'کارێکی تاقیکردنەوە');
     const open = assignListedWorks([created], ['w'], '2026-12-17T01:00:00.000Z').works[0]!;
     const taken = takeWork(open, '42', '2026-12-17T02:00:00.000Z');
-    assert.equal(taken.status, 'taken');
-    assert.equal(taken.takenById, '42');
-    assert.equal(taken.beforePhoto, null);
+    assert.equal(taken.beforeCount, 0);
 
+    const two = addPhotos(taken, 'before', WORK_PHOTO_MIN - 1, '42');
+    assert.equal(two.status, 'taken');
     assert.throws(
-      () => checkWorkDone(taken, '42', '2026-12-17T02:10:00.000Z'),
-      (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_BEFORE'
+      () => acceptBeforePhotos(two, '42', '2026-12-17T02:05:00.000Z'),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_MORE_BEFORE'
     );
 
-    const before = setBeforePhoto(taken, '42', '2026-12-17T02:05:00.000Z');
+    const three = addBeforePhoto(two, '42');
+    const before = acceptBeforePhotos(three, '42', '2026-12-17T02:05:00.000Z');
     assert.equal(before.status, 'before');
-    assert.equal(before.beforePhoto?.uploadedAt, '2026-12-17T02:05:00.000Z');
+    assert.equal(before.beforeCount, WORK_PHOTO_MIN);
+    const again = acceptBeforePhotos(before, '42', '2026-12-17T02:06:00.000Z');
+    assert.equal(again.beforePhoto?.uploadedAt, before.beforePhoto?.uploadedAt);
 
     const done = checkWorkDone(before, '42', '2026-12-17T03:00:00.000Z');
-    assert.equal(done.status, 'done_checked');
-    assert.equal(done.doneCheckedAt, '2026-12-17T03:00:00.000Z');
-
+    const shortAfter = addPhotos(done, 'after', 2, '42');
     assert.throws(
-      () => setAfterPhoto(done, '99', '2026-12-17T03:10:00.000Z'),
-      (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_TAKER_AFTER'
+      () => acceptAfterPhotos(shortAfter, '42', '2026-12-17T03:10:00.000Z'),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_MORE_AFTER'
     );
+    const enoughAfter = addAfterPhoto(shortAfter, '42');
+    const closed = acceptAfterPhotos(enoughAfter, '42', '2026-12-17T03:10:00.000Z');
+    assert.equal(closed.status, 'completed');
+    assert.equal(closed.completedAt, '2026-12-17T03:10:00.000Z');
+    const closedAgain = acceptAfterPhotos(closed, '42', '2026-12-17T03:20:00.000Z');
+    assert.equal(closedAgain.completedAt, '2026-12-17T03:10:00.000Z');
 
-    const after = setAfterPhoto(done, '42', '2026-12-17T03:10:00.000Z');
-    assert.equal(after.status, 'completed');
-    assert.equal(after.completedAt, '2026-12-17T03:10:00.000Z');
-
+    let full = taken;
+    for (let index = 0; index < WORK_PHOTO_MAX; index += 1) full = addBeforePhoto(full, '42');
     assert.throws(
-      () => setBeforePhoto(after, '42', '2026-12-17T04:00:00.000Z'),
-      (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_BEFORE_TIME'
+      () => addBeforePhoto(full, '42'),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'TOO_MANY_BEFORE'
     );
-  });
-
-  it('lets the taker replace a before or after photo without moving the step backward', () => {
-    const open = assignListedWorks([listed('w', 'دووبارە')], ['w'], '2026-12-17T01:00:00.000Z').works[0]!;
-    const taken = takeWork(open, '7', '2026-12-17T02:00:00.000Z');
-    const before = setBeforePhoto(taken, '7', '2026-12-17T02:01:00.000Z');
-    const retry = setBeforePhoto(before, '7', '2026-12-17T02:02:00.000Z');
-    assert.equal(retry.status, 'before');
-    assert.equal(retry.beforePhoto?.uploadedAt, '2026-12-17T02:02:00.000Z');
-
-    const done = checkWorkDone(retry, '7', '2026-12-17T03:00:00.000Z');
-    const again = checkWorkDone(done, '7', '2026-12-17T03:30:00.000Z');
-    assert.equal(again.doneCheckedAt, done.doneCheckedAt);
-
-    const after = setAfterPhoto(done, '7', '2026-12-17T04:00:00.000Z');
-    const afterRetry = setAfterPhoto(after, '7', '2026-12-17T04:05:00.000Z');
-    assert.equal(afterRetry.status, 'completed');
-    assert.equal(afterRetry.afterPhoto?.uploadedAt, '2026-12-17T04:05:00.000Z');
-    assert.equal(afterRetry.completedAt, '2026-12-17T04:00:00.000Z');
   });
 
   it('only the person who took the work can send the before photo or mark it finished', () => {
@@ -119,16 +117,16 @@ describe('branch work flow matches the textile bot', () => {
       (error: unknown) => error instanceof WorkFlowError && error.code === 'ALREADY_MINE'
     );
     assert.throws(
-      () => setBeforePhoto(taken, '8', '2026-12-17T02:02:00.000Z'),
+      () => addBeforePhoto(taken, '8'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_TAKER_BEFORE'
     );
-    const before = setBeforePhoto(taken, '7', '2026-12-17T02:02:00.000Z');
+    const before = acceptBeforePhotos(addPhotos(taken, 'before', 3, '7'), '7', '2026-12-17T02:02:00.000Z');
     assert.throws(
       () => checkWorkDone(before, '8', '2026-12-17T03:00:00.000Z'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_TAKER_DONE'
     );
     assert.throws(
-      () => setAfterPhoto(before, '7', '2026-12-17T03:00:00.000Z'),
+      () => addAfterPhoto(before, '7'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_DONE'
     );
   });

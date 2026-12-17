@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import WorkCamera from '../components/WorkCamera';
-import { statusText, WorkKeyboard, WorkPhoto, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
+  acceptAfterPhotosApi,
+  acceptBeforePhotosApi,
   afterPhotoApi,
   beforePhotoApi,
   fetchBranchWorks,
@@ -118,10 +120,28 @@ const TaskEmployee: React.FC = () => {
       const saved = kind === 'before' ? await beforePhotoApi(detail.id, imageBase64) : await afterPhotoApi(detail.id, imageBase64);
       await refreshDetail(saved.id);
       setDetail(saved);
-      setMessage(kind === 'before' ? t('works.point.beforeSaved', { title: workHeading(t, saved) }) : t('works.point.afterSaved', { title: workHeading(t, saved), branch: saved.branchName }));
+      const count = kind === 'before' ? saved.beforePhotos.length : saved.afterPhotos.length;
+      setMessage(t('works.point.photoAdded', { count }));
       setError(null);
     } catch (photoError) {
       throw new Error(workErrorMessage(photoError, t));
+    }
+  };
+
+  const acceptPhotos = async (kind: 'before' | 'after') => {
+    if (!detail) return;
+    try {
+      const saved = kind === 'before' ? await acceptBeforePhotosApi(detail.id) : await acceptAfterPhotosApi(detail.id);
+      await load();
+      setDetail(saved);
+      setMessage(
+        kind === 'before'
+          ? t('works.point.beforeSaved', { title: workHeading(t, saved) })
+          : t('works.point.afterSaved', { title: workHeading(t, saved), branch: saved.branchName })
+      );
+      setError(null);
+    } catch (acceptError) {
+      setError(workErrorMessage(acceptError, t));
     }
   };
 
@@ -239,8 +259,8 @@ const TaskEmployee: React.FC = () => {
             })}
           </pre>
           <WorkTimes work={detail} />
-          {detail.hasBeforePhoto ? <WorkPhoto id={detail.id} kind="before" /> : null}
-          {detail.hasAfterPhoto ? <WorkPhoto id={detail.id} kind="after" /> : null}
+          <WorkGallery workId={detail.id} photos={detail.beforePhotos} label={t('works.history.beforePhotos', { count: detail.beforePhotos.length })} />
+          <WorkGallery workId={detail.id} photos={detail.afterPhotos} label={t('works.history.afterPhotos', { count: detail.afterPhotos.length })} />
 
           {detail.status === 'open' ? (
             <div className="mt-4 grid gap-2">
@@ -256,10 +276,14 @@ const TaskEmployee: React.FC = () => {
           ) : null}
 
           {mineUser && detail.status === 'taken' ? (
-            <>
-              <p className="mt-4 text-sm">{t('works.point.beforeOnly')}</p>
-              <WorkCamera kind="before" onSend={(image) => sendPhoto('before', image)} />
-            </>
+            <PhotoCapture
+              kind="before"
+              count={detail.beforePhotos.length}
+              hint={t('works.point.beforeRule', { count: detail.beforePhotos.length })}
+              acceptLabel={t('works.buttons.acceptBefore')}
+              onSend={(image) => sendPhoto('before', image)}
+              onAccept={() => void acceptPhotos('before')}
+            />
           ) : null}
 
           {mineUser && detail.status === 'before' ? (
@@ -276,10 +300,14 @@ const TaskEmployee: React.FC = () => {
           ) : null}
 
           {mineUser && detail.status === 'done_checked' ? (
-            <>
-              <p className="mt-4 text-sm">{t('works.point.afterOnly')}</p>
-              <WorkCamera kind="after" onSend={(image) => sendPhoto('after', image)} />
-            </>
+            <PhotoCapture
+              kind="after"
+              count={detail.afterPhotos.length}
+              hint={t('works.point.afterRule', { count: detail.afterPhotos.length })}
+              acceptLabel={t('works.buttons.acceptAfter')}
+              onSend={(image) => sendPhoto('after', image)}
+              onAccept={() => void acceptPhotos('after')}
+            />
           ) : null}
 
           {detail.status === 'completed' ? <p className="mt-4 text-sm">{t('works.point.completed')}</p> : null}
@@ -301,5 +329,40 @@ const TaskEmployee: React.FC = () => {
     </div>
   );
 };
+
+function PhotoCapture({
+  kind,
+  count,
+  hint,
+  acceptLabel,
+  onSend,
+  onAccept,
+}: {
+  kind: 'before' | 'after';
+  count: number;
+  hint: string;
+  acceptLabel: string;
+  onSend: (imageBase64: string) => Promise<void>;
+  onAccept: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-4">
+      <p className="text-sm">{hint}</p>
+      {count < 10 ? <WorkCamera kind={kind} onSend={onSend} /> : <p className="mt-3 text-sm">{t('works.point.photoFull')}</p>}
+      {count >= 3 ? (
+        <button
+          type="button"
+          className="mt-3 w-full rounded-xl bg-magenta-500 px-3 py-3 text-sm font-semibold text-white"
+          onClick={onAccept}
+        >
+          {acceptLabel}
+        </button>
+      ) : (
+        <p className="mt-3 text-sm text-gray-600">{t('works.point.needThree', { count })}</p>
+      )}
+    </div>
+  );
+}
 
 export default TaskEmployee;

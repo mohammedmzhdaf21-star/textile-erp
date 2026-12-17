@@ -4,14 +4,16 @@ import { randomUUID } from 'crypto';
 import prisma from './prisma';
 import { branchCodeToId, branchIdToCode } from './branchCodes';
 import {
+  acceptAfterPhotos,
+  acceptBeforePhotos,
+  addAfterPhoto,
+  addBeforePhoto,
   assertUniqueTitle,
   assignListedWorks,
   blankWork,
   checkWorkDone,
   listedIds,
-  setAfterPhoto,
   statusLabel,
-  setBeforePhoto,
   takeWork,
   type WorkState,
   type WorkStatus,
@@ -36,8 +38,17 @@ export type BranchWorkDto = {
   afterPhotoAt: string | null;
   completedAt: string | null;
   takenBy: { id: string; name: string } | null;
+  beforePhotos: Array<{ id: string; at: string }>;
+  afterPhotos: Array<{ id: string; at: string }>;
   hasBeforePhoto: boolean;
   hasAfterPhoto: boolean;
+};
+
+type StoredPhoto = {
+  id: string;
+  kind: string;
+  path: string;
+  createdAt: Date;
 };
 
 type WorkRow = {
@@ -59,11 +70,13 @@ type WorkRow = {
   completedAt: Date | null;
   branch: { id: string; code: string; name: string };
   takenBy: { id: string; name: string } | null;
+  photos: StoredPhoto[];
 };
 
 const workInclude = {
   branch: { select: { id: true, code: true, name: true } },
   takenBy: { select: { id: true, name: true } },
+  photos: { orderBy: { createdAt: 'asc' as const } },
 } as const;
 
 function ensurePhotosDir() {
@@ -95,8 +108,14 @@ function toState(row: {
   doneCheckedAt: Date | null;
   afterPhotoAt: Date | null;
   completedAt: Date | null;
+  photos?: StoredPhoto[];
+  beforePhotoPath?: string | null;
+  afterPhotoPath?: string | null;
 }): WorkState {
   const status = row.status as WorkStatus;
+  const photos = row.photos ?? [];
+  const beforeRows = photos.filter((photo) => photo.kind === 'before');
+  const afterRows = photos.filter((photo) => photo.kind === 'after');
   return {
     id: row.id,
     title: row.title,
@@ -106,11 +125,25 @@ function toState(row: {
     assignedAt: row.assignedAt?.toISOString() ?? null,
     takenById: row.takenById,
     takenAt: row.takenAt?.toISOString() ?? null,
+    beforeCount: beforeRows.length || (row.beforePhotoPath ? 1 : 0),
     beforePhoto: row.beforePhotoAt ? { uploadedAt: row.beforePhotoAt.toISOString() } : null,
     doneCheckedAt: row.doneCheckedAt?.toISOString() ?? null,
+    afterCount: afterRows.length || (row.afterPhotoPath ? 1 : 0),
     afterPhoto: row.afterPhotoAt ? { uploadedAt: row.afterPhotoAt.toISOString() } : null,
     completedAt: row.completedAt?.toISOString() ?? null,
   };
+}
+
+function photoList(row: WorkRow, kind: 'before' | 'after') {
+  const saved = row.photos.filter((photo) => photo.kind === kind).map((photo) => ({
+    id: photo.id,
+    at: photo.createdAt.toISOString(),
+  }));
+  if (saved.length > 0) return saved;
+  const legacyPath = kind === 'before' ? row.beforePhotoPath : row.afterPhotoPath;
+  const legacyAt = kind === 'before' ? row.beforePhotoAt : row.afterPhotoAt;
+  if (!legacyPath) return [];
+  return [{ id: kind === 'before' ? 'legacy-before' : 'legacy-after', at: (legacyAt ?? row.createdAt).toISOString() }];
 }
 
 function toDto(row: WorkRow): BranchWorkDto {
@@ -130,8 +163,10 @@ function toDto(row: WorkRow): BranchWorkDto {
     afterPhotoAt: row.afterPhotoAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
     takenBy: row.takenBy ? { id: row.takenBy.id, name: row.takenBy.name } : null,
-    hasBeforePhoto: Boolean(row.beforePhotoPath),
-    hasAfterPhoto: Boolean(row.afterPhotoPath),
+    beforePhotos: photoList(row, 'before'),
+    afterPhotos: photoList(row, 'after'),
+    hasBeforePhoto: photoList(row, 'before').length > 0,
+    hasAfterPhoto: photoList(row, 'after').length > 0,
   };
 }
 
@@ -165,7 +200,7 @@ async function requireRow(id: string) {
 
 export async function listBranchWorks(input: {
   branch?: string;
-  scope: 'listed' | 'open' | 'mine' | 'all';
+  scope: 'listed' | 'open' | 'mine' | 'all' | 'completed';
   userId: string;
 }): Promise<BranchWorkDto[]> {
   const branch = input.branch ? await requireBranch(input.branch) : null;
@@ -177,9 +212,13 @@ export async function listBranchWorks(input: {
       ...(input.scope === 'mine'
         ? { takenById: input.userId, status: { in: ['taken', 'before', 'done_checked'] } }
         : {}),
+      ...(input.scope === 'completed' ? { status: 'completed' } : {}),
     },
     include: workInclude,
-    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    orderBy:
+      input.scope === 'completed'
+        ? [{ completedAt: 'desc' as const }, { id: 'asc' as const }]
+        : [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
   });
   return rows.map(toDto);
 }
@@ -273,26 +312,31 @@ export async function assignBranchWorks(input: {
   return rows.map(toDto);
 }
 
+function unlinkStored(stored: string | null | undefined) {
+  if (!stored) return;
+  const absolute = path.resolve(process.cwd(), stored);
+  const relativeToRoot = path.relative(photosRoot, absolute);
+  if (relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot)) return;
+  if (fs.existsSync(absolute)) fs.unlinkSync(absolute);
+}
+
 export async function removeBranchWork(id: string) {
   const row = await requireRow(id);
   await prisma.branchWork.delete({ where: { id } });
-  for (const stored of [row.beforePhotoPath, row.afterPhotoPath]) {
-    if (!stored) continue;
-    const absolute = path.resolve(process.cwd(), stored);
-    const relativeToRoot = path.relative(photosRoot, absolute);
-    if (!relativeToRoot.startsWith('..') && !path.isAbsolute(relativeToRoot) && fs.existsSync(absolute)) {
-      fs.unlinkSync(absolute);
-    }
-  }
+  for (const photo of row.photos) unlinkStored(photo.path);
+  unlinkStored(row.beforePhotoPath);
+  unlinkStored(row.afterPhotoPath);
   return toDto(row);
 }
 
 export async function takeBranchWork(id: string, userId: string) {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
-    const row = await tx.branchWork.findUnique({ where: { id } });
+    const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
     const next = takeWork(toState(row), userId, now.toISOString());
+    for (const photo of row.photos) unlinkStored(photo.path);
+    await tx.branchWorkPhoto.deleteMany({ where: { workId: id } });
     const updated = await tx.branchWork.updateMany({
       where: { id, status: 'open' },
       data: {
@@ -320,54 +364,68 @@ export async function takeBranchWork(id: string, userId: string) {
   return toDto(await requireRow(id));
 }
 
-function photoRelative(id: string, kind: 'before' | 'after') {
-  return path.join('uploads', 'branch-works', `${id}-${kind}.jpg`);
+async function addWorkPhoto(id: string, userId: string, kind: 'before' | 'after', buffer: Buffer) {
+  const photoId = randomUUID();
+  const relative = path.join('uploads', 'branch-works', `${id}-${photoId}.jpg`);
+  const absolute = path.join(process.cwd(), relative);
+  let wrote = false;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
+      if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+      const state = toState(row);
+      if (kind === 'before') addBeforePhoto(state, userId);
+      else addAfterPhoto(state, userId);
+      ensurePhotosDir();
+      fs.writeFileSync(absolute, buffer);
+      wrote = true;
+      await tx.branchWorkPhoto.create({
+        data: { id: photoId, workId: id, kind, path: relative },
+      });
+    });
+  } catch (error) {
+    if (wrote) unlinkStored(relative);
+    throw error;
+  }
+  return toDto(await requireRow(id));
 }
 
-async function savePhoto(
-  id: string,
-  userId: string,
-  kind: 'before' | 'after',
-  buffer: Buffer
-) {
-  const uploadedAt = new Date();
-  const relative = photoRelative(id, kind);
+export function saveBeforePhoto(id: string, userId: string, imageBase64: string) {
+  return addWorkPhoto(id, userId, 'before', decodeCameraJpeg(imageBase64));
+}
+
+export function saveAfterPhoto(id: string, userId: string, imageBase64: string) {
+  return addWorkPhoto(id, userId, 'after', decodeCameraJpeg(imageBase64));
+}
+
+export async function acceptBeforeWorkPhotos(id: string, userId: string) {
+  const now = new Date();
   await prisma.$transaction(async (tx) => {
-    const row = await tx.branchWork.findUnique({ where: { id } });
+    const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
-    const state = toState(row);
-    const next =
-      kind === 'before'
-        ? setBeforePhoto(state, userId, uploadedAt.toISOString())
-        : setAfterPhoto(state, userId, uploadedAt.toISOString());
-    ensurePhotosDir();
-    fs.writeFileSync(path.join(process.cwd(), relative), buffer);
+    const next = acceptBeforePhotos(toState(row), userId, now.toISOString());
+    if (next.status === row.status) return;
     await tx.branchWork.update({
       where: { id },
-      data:
-        kind === 'before'
-          ? {
-              status: next.status,
-              beforePhotoPath: relative,
-              beforePhotoAt: uploadedAt,
-            }
-          : {
-              status: next.status,
-              afterPhotoPath: relative,
-              afterPhotoAt: uploadedAt,
-              completedAt: next.completedAt ? new Date(next.completedAt) : null,
-            },
+      data: { status: 'before', beforePhotoAt: now },
     });
   });
   return toDto(await requireRow(id));
 }
 
-export function saveBeforePhoto(id: string, userId: string, imageBase64: string) {
-  return savePhoto(id, userId, 'before', decodeCameraJpeg(imageBase64));
-}
-
-export function saveAfterPhoto(id: string, userId: string, imageBase64: string) {
-  return savePhoto(id, userId, 'after', decodeCameraJpeg(imageBase64));
+export async function acceptAfterWorkPhotos(id: string, userId: string) {
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
+    if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+    const next = acceptAfterPhotos(toState(row), userId, now.toISOString());
+    if (next.status === row.status) return;
+    await tx.branchWork.update({
+      where: { id },
+      data: { status: 'completed', afterPhotoAt: now, completedAt: now },
+    });
+  });
+  return toDto(await requireRow(id));
 }
 
 export async function finishBranchWork(id: string, userId: string) {
@@ -387,8 +445,7 @@ export async function finishBranchWork(id: string, userId: string) {
   return toDto(await requireRow(id));
 }
 
-export function readWorkPhoto(row: { beforePhotoPath: string | null; afterPhotoPath: string | null }, kind: 'before' | 'after') {
-  const stored = kind === 'before' ? row.beforePhotoPath : row.afterPhotoPath;
+function readStoredFile(stored: string | null | undefined) {
   if (!stored) return null;
   const absolute = path.resolve(process.cwd(), stored);
   const relative = path.relative(photosRoot, absolute);
@@ -397,13 +454,20 @@ export function readWorkPhoto(row: { beforePhotoPath: string | null; afterPhotoP
   return absolute;
 }
 
-export async function getWorkPhotoPath(id: string, kind: 'before' | 'after') {
-  const row = await prisma.branchWork.findUnique({
-    where: { id },
-    select: { beforePhotoPath: true, afterPhotoPath: true },
-  });
-  if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
-  const absolute = readWorkPhoto(row, kind);
+export async function getWorkPhotoPath(id: string, photoId: string) {
+  if (photoId === 'legacy-before' || photoId === 'legacy-after') {
+    const row = await prisma.branchWork.findUnique({
+      where: { id },
+      select: { beforePhotoPath: true, afterPhotoPath: true },
+    });
+    if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+    const absolute = readStoredFile(photoId === 'legacy-before' ? row.beforePhotoPath : row.afterPhotoPath);
+    if (!absolute) throw new WorkFlowError('PHOTO_MISSING', 'وێنەکە نەدۆزرایەوە.');
+    return absolute;
+  }
+  const photo = await prisma.branchWorkPhoto.findFirst({ where: { id: photoId, workId: id } });
+  if (!photo) throw new WorkFlowError('PHOTO_MISSING', 'وێنەکە نەدۆزرایەوە.');
+  const absolute = readStoredFile(photo.path);
   if (!absolute) throw new WorkFlowError('PHOTO_MISSING', 'وێنەکە نەدۆزرایەوە.');
   return absolute;
 }

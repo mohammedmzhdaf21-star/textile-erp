@@ -47,7 +47,7 @@ export type CommissionSettings = {
 const ITEM_PRICES_KEY = 'textile-erp-item-minimum-prices';
 const EMPLOYEE_ACCESS_KEY = 'textile-erp-employee-access-rules';
 const COMMISSION_SETTINGS_KEY = 'textile-erp-commission-settings';
-const ALWAYS_VISIBLE_ROUTES = new Set(['/task-employee']);
+const ALWAYS_VISIBLE_ROUTES = new Set(['/task-employee', '/task-history']);
 
 export const dashboardSections: Array<{ key: DashboardSectionKey; labelKey: string; route: string }> = [
   { key: 'dashboard', labelKey: 'nav.dashboard', route: '/dashboard' },

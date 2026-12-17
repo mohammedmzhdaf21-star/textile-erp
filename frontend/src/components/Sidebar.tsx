@@ -60,6 +60,7 @@ const navigation: Array<NavItem | NavGroup> = [
     items: [
       { to: '/tasks', labelKey: 'nav.taskInput', end: true },
       { to: '/task-employee', labelKey: 'nav.taskEmployee', end: true },
+      { to: '/task-history', labelKey: 'nav.taskHistory', end: true },
     ],
   },
   {
