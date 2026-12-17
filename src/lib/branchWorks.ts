@@ -9,10 +9,10 @@ import {
   addAfterPhoto,
   addBeforePhoto,
   assertUniqueTitle,
-  assignListedWorks,
   blankWork,
+  catalogTemplates,
   checkWorkDone,
-  listedIds,
+  planCatalogSend,
   revokeWork,
   sendBackForAfterPhotos,
   statusLabel,
@@ -359,19 +359,35 @@ export async function assignBranchWorks(input: {
   const assignedIds = await prisma.$transaction(async (tx) => {
     const rows = await tx.branchWork.findMany({ where: { branchId: branch.id } });
     const states = rows.map(toState);
-    const ids = input.all ? listedIds(states) : input.workIds || [];
+    const ids = input.all ? catalogTemplates(states).map((work) => work.id) : input.workIds || [];
     if (input.all && ids.length === 0) {
       throw new WorkFlowError('NONE_LISTED', `لقی "${branch.name}" ئەرکی نەنێردراوی نییە.`);
     }
-    const result = assignListedWorks(states, ids, now.toISOString(), () => randomUUID());
-    for (const work of result.assigned) {
-      const source = rows.find((row) => row.id !== work.id && row.title === work.title && row.status === 'listed');
+    const plans = planCatalogSend(states, ids, () => randomUUID());
+    for (const plan of plans) {
+      const source = rows.find((row) => row.id === plan.sourceId);
       if (!source) {
-        throw new WorkFlowError('WORK_NOT_FOUND', `ئەرکی "${work.title}" لەم لقەدا نەدۆزرایەوە`);
+        throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+      }
+      if (plan.listedId) {
+        await tx.branchWork.create({
+          data: {
+            id: plan.listedId,
+            branchId: branch.id,
+            title: source.title,
+            note: source.note,
+            requirement: source.requirement,
+            status: 'listed',
+            allowedSeconds: source.allowedSeconds,
+            timerAccumulatedSeconds: 0,
+            timerRunningSince: null,
+            createdAt: source.createdAt,
+          },
+        });
       }
       await tx.branchWork.create({
         data: {
-          id: work.id,
+          id: plan.openId,
           branchId: branch.id,
           title: source.title,
           note: source.note,
@@ -385,7 +401,7 @@ export async function assignBranchWorks(input: {
         },
       });
     }
-    return result.assigned.map((work) => work.id);
+    return plans.map((plan) => plan.openId);
   });
   const rows = await prisma.branchWork.findMany({
     where: { id: { in: assignedIds } },

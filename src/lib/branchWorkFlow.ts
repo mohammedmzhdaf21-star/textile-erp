@@ -139,6 +139,63 @@ function openCopy(work: WorkState, id: string, now: string): WorkState {
   };
 }
 
+/** One sendable task per title. A listed row is the template; otherwise the earliest row is. */
+export function catalogTemplates(works: WorkState[]): WorkState[] {
+  const sorted = [...works].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+  );
+  const chosen = new Map<string, WorkState>();
+  const order: string[] = [];
+  for (const work of sorted) {
+    const current = chosen.get(work.title);
+    if (!current) {
+      chosen.set(work.title, work);
+      order.push(work.title);
+      continue;
+    }
+    if (work.status === 'listed' && current.status !== 'listed') {
+      chosen.set(work.title, work);
+    }
+  }
+  return order.map((title) => chosen.get(title)!);
+}
+
+export type CatalogSend = {
+  sourceId: string;
+  openId: string;
+  listedId: string | null;
+};
+
+/** Plan open copies for the chosen tasks. A task that lost its listed row gets that row back. */
+export function planCatalogSend(
+  works: WorkState[],
+  workIds: string[],
+  newId: () => string = () => {
+    copySeq += 1;
+    return `open-${copySeq}`;
+  }
+): CatalogSend[] {
+  const uniqueIds = [...new Set(workIds.map(String).filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    throw new WorkFlowError('NONE_SELECTED', 'هیچ ئەرکێک هەڵنەبژێردراوە.');
+  }
+  const plans: CatalogSend[] = [];
+  for (const workId of uniqueIds) {
+    const work = works.find((item) => item.id === workId);
+    if (!work) {
+      throw new WorkFlowError('WORK_NOT_FOUND', `ئەرکی "${workId}" لەم لقەدا نەدۆزرایەوە`);
+    }
+    const listed = works.find((item) => item.title === work.title && item.status === 'listed');
+    const source = listed ?? work;
+    plans.push({
+      sourceId: source.id,
+      openId: newId(),
+      listedId: listed ? null : newId(),
+    });
+  }
+  return plans;
+}
+
 /** Send listed tasks to the point as new open copies. The listed task stays. */
 export function assignListedWorks(
   works: WorkState[],

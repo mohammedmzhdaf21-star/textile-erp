@@ -4,6 +4,8 @@ import {
   assertUniqueTitle,
   assignListedWorks,
   blankWork,
+  catalogTemplates,
+  planCatalogSend,
   checkWorkDone,
   listedIds,
   revokeWork,
@@ -54,6 +56,27 @@ describe('branch work flow matches the textile bot', () => {
     assert.equal(rest.assigned.length, 3);
     assert.equal(listedIds(rest.works).length, 3);
     assert.equal(rest.works.filter((work) => work.status === 'open').length, 5);
+  });
+
+  it('keeps every task title available to send, including ones already out on the floor', () => {
+    const works = [
+      listed('a', 'ئەرک ١'),
+      { ...listed('b', 'ئەرک ٢'), status: 'taken' as const, createdAt: '2026-12-17T00:00:01.000Z' },
+      { ...listed('c', 'ئەرک ٣'), status: 'completed' as const, createdAt: '2026-12-17T00:00:02.000Z' },
+      { ...listed('d', 'ئەرک ٤'), status: 'open' as const, createdAt: '2026-12-17T00:00:03.000Z' },
+    ];
+    const catalog = catalogTemplates(works);
+    assert.deepEqual(catalog.map((work) => work.title), ['ئەرک ١', 'ئەرک ٢', 'ئەرک ٣', 'ئەرک ٤']);
+    assert.equal(catalog[0]?.id, 'a');
+    assert.equal(catalog[1]?.id, 'b');
+
+    const plans = planCatalogSend(works, catalog.map((work) => work.id), () => 'new');
+    assert.equal(plans.length, 4);
+    assert.equal(plans[0]?.listedId, null);
+    assert.equal(plans[0]?.sourceId, 'a');
+    assert.ok(plans[1]?.listedId);
+    assert.equal(plans[1]?.sourceId, 'b');
+    assert.equal(works.find((work) => work.id === 'b')?.status, 'taken');
   });
 
   it('refuses to send a work that is not listed', () => {

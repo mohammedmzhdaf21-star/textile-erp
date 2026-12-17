@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { statusText, WorkClock, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { useShopBranches } from '../lib/useShopBranches';
@@ -49,13 +49,25 @@ const Tasks: React.FC = () => {
 
   const branchName = (code: string) => branches.find((branch) => branch.code === code)?.name || code;
   const worksFor = (code: string | null) => (code ? works.filter((work) => work.branch === code) : works);
-  const listedFor = (code: string) => works.filter((work) => work.branch === code && work.status === 'listed');
+  const catalogFor = (code: string) => {
+    const rows = works
+      .filter((work) => work.branch === code)
+      .slice()
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    const chosen = new Map<string, BranchWork>();
+    const order: string[] = [];
+    for (const work of rows) {
+      const current = chosen.get(work.title);
+      if (!current) {
+        chosen.set(work.title, work);
+        order.push(work.title);
+        continue;
+      }
+      if (work.status === 'listed' && current.status !== 'listed') chosen.set(work.title, work);
+    }
+    return order.map((title) => chosen.get(title)!);
+  };
   const detail = works.find((work) => work.id === detailId) || null;
-
-  const branchesWithListed = useMemo(
-    () => branches.filter((branch) => works.some((work) => work.branch === branch.code && work.status === 'listed')),
-    [branches, works]
-  );
 
   const showMessage = (text: string) => {
     setError(null);
@@ -84,13 +96,11 @@ const Tasks: React.FC = () => {
     setMessage(null);
     setError(null);
     setSelected([]);
-    if (branchesWithListed.length === 0) {
-      setScreen('works');
-      setError(t('works.manager.noneListed'));
+    if (branches.length === 0) {
+      setError(t('works.manager.noBranches'));
       return;
     }
-    if (branchesWithListed.length === 1) setBranchCode(branchesWithListed[0].code);
-    else setBranchCode(null);
+    setBranchCode(null);
     setScreen('assign');
   };
 
@@ -232,8 +242,6 @@ const Tasks: React.FC = () => {
           [{ id: 'timers', label: t('works.buttons.timers'), onClick: startTimers }],
           [{ id: 'back', label: t('works.buttons.back'), onClick: () => setScreen('home') }],
         ];
-
-  const listed = branchCode ? listedFor(branchCode) : [];
 
   return (
     <div className="mx-auto max-w-3xl p-4">
@@ -421,8 +429,8 @@ const Tasks: React.FC = () => {
             <>
               <p className="text-sm">{t('works.manager.pickAssignBranch')}</p>
               <div className="mt-3 grid gap-2">
-                {branchesWithListed.map((branch) => {
-                  const count = listedFor(branch.code).length;
+                {branches.map((branch) => {
+                  const count = catalogFor(branch.code).length;
                   return (
                     <button
                       key={branch.id}
@@ -442,10 +450,13 @@ const Tasks: React.FC = () => {
           ) : (
             <>
               <p className="whitespace-pre-wrap text-sm">
-                {t('works.manager.assignPrompt', { branch: branchName(branchCode), count: listed.length })}
+                {t('works.manager.assignPrompt', { branch: branchName(branchCode), count: catalogFor(branchCode).length })}
               </p>
               <div className="mt-3 grid gap-2">
-                {listed.map((work, index) => {
+                {catalogFor(branchCode).length === 0 ? (
+                  <p className="text-sm text-gray-600">{t('works.timer.empty')}</p>
+                ) : null}
+                {catalogFor(branchCode).map((work, index) => {
                   const on = selected.includes(work.id);
                   return (
                     <button
@@ -470,7 +481,17 @@ const Tasks: React.FC = () => {
                   className="rounded-xl border border-magenta-500 px-3 py-3 text-sm font-semibold text-magenta-700"
                   onClick={() => void send(true)}
                 >
-                  {t('works.buttons.sendAll', { count: listed.length })}
+                  {t('works.buttons.sendAll', { count: catalogFor(branchCode).length })}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                  onClick={() => {
+                    setSelected([]);
+                    setBranchCode(null);
+                  }}
+                >
+                  {t('works.buttons.branches')}
                 </button>
               </div>
             </>
