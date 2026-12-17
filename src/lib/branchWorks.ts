@@ -8,6 +8,7 @@ import {
   acceptBeforePhotos,
   addAfterPhoto,
   addBeforePhoto,
+  assertNoUnfinishedTask,
   assertUniqueTitle,
   blankWork,
   catalogTemplates,
@@ -477,6 +478,16 @@ export async function removeBranchWork(id: string) {
 export async function takeBranchWork(id: string, userId: string) {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
+    const held = await tx.branchWork.findMany({
+      where: {
+        takenById: userId,
+        status: { in: ['taken', 'before', 'done_checked'] },
+      },
+    });
+    assertNoUnfinishedTask(
+      held.map((row) => toState(row)),
+      userId
+    );
     const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
     const next = takeWork(toState(row), userId, now.toISOString());
