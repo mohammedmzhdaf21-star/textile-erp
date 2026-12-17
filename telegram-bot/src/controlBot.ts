@@ -13,6 +13,7 @@ import {
   removeBranch,
   removeWork,
 } from './erakekan.js';
+import { allowedSecondsFromMinutes } from './workTimer.js';
 import {
   BTN,
   controlAssignBranchesInlineKeyboard,
@@ -300,18 +301,42 @@ export class ControlTelegramBot {
     }
 
     if (session.kind === 'await_work_title') {
+      setControlSession(userId, {
+        kind: 'await_work_minutes',
+        branchName: session.branchName,
+        title: text,
+      });
+      await this.api.sendMessage(
+        chatId,
+        `چەند خولەک بۆ «${text}»؟\nژمارەیەک بنووسە لە ١ تا ٧٢٠. کاتەکە دادەبەزێت و دوای سفر بە نێگەتیڤ دەڕوات.`,
+        { reply_markup: controlErakekanKeyboard() }
+      );
+      return;
+    }
+
+    if (session.kind === 'await_work_minutes') {
+      const minutes = Number(text);
+      let allowedSeconds = 0;
       try {
-        const result = addWork(session.branchName, text);
+        allowedSeconds = allowedSecondsFromMinutes(minutes);
+      } catch {
+        await this.api.sendMessage(chatId, 'کاتەکە دەبێت ژمارەیەکی تەواو بێت لە ١ تا ٧٢٠ خولەک.');
+        return;
+      }
+      try {
+        const result = addWork(session.branchName, session.title, '', allowedSeconds);
         setControlSession(userId, {
           kind: 'await_work_title',
           branchName: session.branchName,
         });
+        const minutesLabel = allowedSeconds / 60;
         await this.api.sendMessage(
           chatId,
           [
             '✅ ئەرک زیاد کرا (هێشتا لە پۆینت دەرناکەوێت)',
             `لق: ${result.branch.name}`,
             `ئەرک: ${result.work.title}`,
+            `کات: ${minutesLabel} خولەک`,
             '',
             'ئەرکی داهاتوو بنووسە، یان «گەڕانەوە».',
             `بۆ دەرکەوتن لە پۆینت: «${BTN.assign}» → لق → هەڵبژاردنی چەند ئەرک.`,
@@ -549,6 +574,7 @@ export class ControlTelegramBot {
           [
             `✅ ${result.assigned.length} ئەرک نێردرا بۆ بۆتی پۆینت`,
             `لق: ${result.branch.name}`,
+            'ئەرکەکان لە لیست دەمێننەوە و دەتوانرێت دووبارە بنێردرێن.',
             ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
           ].join('\n')
         );
@@ -577,6 +603,7 @@ export class ControlTelegramBot {
           messageId,
           [
             `✅ هەموو ${result.assigned.length} ئەرکی لقی "${result.branch.name}" نێردرا بۆ پۆینت`,
+            'ئەرکەکان لە لیست دەمێننەوە و دەتوانرێت دووبارە بنێردرێن.',
             ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
           ].join('\n')
         );

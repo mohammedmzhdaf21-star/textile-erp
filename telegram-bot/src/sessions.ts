@@ -8,6 +8,7 @@ export type ControlSession =
   | { kind: 'await_remove_branch_name' }
   | { kind: 'await_work_branch' }
   | { kind: 'await_work_title'; branchName: string }
+  | { kind: 'await_work_minutes'; branchName: string; title: string }
   | { kind: 'await_remove_work_branch' }
   | { kind: 'await_remove_work_title'; branchName: string }
   | { kind: 'await_assign_branch' }

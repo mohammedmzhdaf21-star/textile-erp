@@ -6,8 +6,6 @@
    GLOBAL STYLES - MAGENTA / BLACK / WHITE
    ======================================== */
 
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@600;700&display=swap");
-
 * {
   box-sizing: border-box;
 }
@@ -24,6 +22,37 @@ body {
   color: #0F0F0F;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Kurdish uses IBM Plex Sans Arabic: Medium for text, Bold for emphasis. */
+html[lang="ckb"] body,
+html[lang="ckb"] body * {
+  font-family: "IBM Plex Sans Arabic", sans-serif;
+}
+
+html[lang="ckb"] body {
+  font-weight: 500;
+}
+
+html[lang="ckb"] .font-normal,
+html[lang="ckb"] .font-light,
+html[lang="ckb"] .font-thin,
+html[lang="ckb"] .font-medium {
+  font-weight: 500;
+}
+
+html[lang="ckb"] .font-semibold,
+html[lang="ckb"] .font-bold,
+html[lang="ckb"] .font-extrabold,
+html[lang="ckb"] h1,
+html[lang="ckb"] h2,
+html[lang="ckb"] h3,
+html[lang="ckb"] h4,
+html[lang="ckb"] h5,
+html[lang="ckb"] h6,
+html[lang="ckb"] strong,
+html[lang="ckb"] b {
+  font-weight: 700;
 }
 
 /* Custom scrollbar */

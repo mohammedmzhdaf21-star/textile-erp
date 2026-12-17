@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { canAccessRoute } from '../lib/dashboardSettings';
 import { canManageEmployeeAccounts, getCurrentUser } from '../lib/auth';
-import { fetchOpenTaskCount } from '../lib/tasksApi';
+import { fetchBranchWorkCounts } from '../lib/branchWorksApi';
 import LanguageSwitcher from './LanguageSwitcher';
 
 type NavItem = {
@@ -60,6 +60,7 @@ const navigation: Array<NavItem | NavGroup> = [
     items: [
       { to: '/tasks', labelKey: 'nav.taskInput', end: true },
       { to: '/task-employee', labelKey: 'nav.taskEmployee', end: true },
+      { to: '/task-history', labelKey: 'nav.taskHistory', end: true },
     ],
   },
   {
@@ -146,15 +147,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate }) => {
 
   useEffect(() => {
     const refreshCount = () => {
-      const mine = !(user?.role === 'ADMIN' || user?.role === 'MANAGER');
-      void fetchOpenTaskCount(mine)
-        .then(setOpenTaskCount)
+      void fetchBranchWorkCounts()
+        .then((counts) => setOpenTaskCount(counts.open + counts.active))
         .catch(() => setOpenTaskCount(0));
     };
     refreshCount();
     window.addEventListener('branch-tasks-updated', refreshCount);
     return () => window.removeEventListener('branch-tasks-updated', refreshCount);
-  }, [user?.role]);
+  }, []);
 
   const handleNavigate = () => {
     if (window.innerWidth < 1024) {

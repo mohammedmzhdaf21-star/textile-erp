@@ -14,6 +14,7 @@ import HistorySales from './pages/HistorySales';
 import OwedMoney from './pages/OwedMoney';
 import Tasks from './pages/Tasks';
 import TaskEmployee from './pages/TaskEmployee';
+import TaskHistory from './pages/TaskHistory';
 import DataAnalysis from './pages/DataAnalysis';
 import TrusteeCommission from './pages/TrusteeCommission';
 import SaleDetail from './pages/SaleDetail';
@@ -182,6 +183,14 @@ function App() {
           element={
             <ProtectedLayout>
               <TaskEmployee />
+            </ProtectedLayout>
+          }
+        />
+        <Route
+          path="/task-history"
+          element={
+            <ProtectedLayout>
+              <TaskHistory />
             </ProtectedLayout>
           }
         />

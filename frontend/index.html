@@ -4,10 +4,27 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@500;700&family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <title>frontend</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="font-family: sans-serif; max-width: 28rem; margin: 3rem auto; padding: 1.5rem;">
+        <h1 style="margin: 0 0 0.5rem;">Textile ERP</h1>
+        <p id="boot-status" style="margin: 0;">Loading the sign-in screen.</p>
+      </div>
+    </div>
+    <script>
+      window.addEventListener('error', function (event) {
+        var el = document.getElementById('boot-status');
+        if (el) el.textContent = 'Could not start: ' + (event.message || 'script error');
+      });
+    </script>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

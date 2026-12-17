@@ -1,0 +1,2 @@
+ALTER TABLE "branch_works" ADD COLUMN "zeroCount" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "branch_works" ADD COLUMN "sentBackForChange" BOOLEAN NOT NULL DEFAULT false;

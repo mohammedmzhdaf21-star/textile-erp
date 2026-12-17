@@ -85,8 +85,9 @@ export function buildTailorReceiptHtml(input: {
   <head>
     <meta charset="utf-8" />
     <title>${escapeHtml(input.title)} ${input.code}</title>
+    ${dir === 'rtl' ? '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@500;700&display=swap" />' : ''}
     <style>
-      body { font-family: Arial, "Noto Sans Arabic", sans-serif; margin: 24px; color: #111; }
+      body { font-family: ${dir === 'rtl' ? '"IBM Plex Sans Arabic", sans-serif' : 'Arial, sans-serif'}; font-weight: ${dir === 'rtl' ? '500' : '400'}; margin: 24px; color: #111; }
       .slip { border: 2px solid #111; border-radius: 16px; padding: 24px; max-width: 360px; }
       .title { font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 16px; }
       .label { font-size: 12px; color: #444; margin: 14px 0 2px; }

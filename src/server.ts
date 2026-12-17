@@ -28,6 +28,7 @@ import signInRequestsRoutes from './routes/signInRequests.routes';
 import plainClothRoutes from './routes/plainCloth.routes';
 import auditLogRoutes from './routes/auditLog.routes';
 import tasksRoutes from './routes/tasks.routes';
+import branchWorksRoutes from './routes/branchWorks.routes';
 import trusteesRoutes from './routes/trustees.routes';
 import attendanceRoutes from './routes/attendance.routes';
 import greetingQueueRoutes from './routes/greetingQueue.routes';
@@ -50,11 +51,25 @@ const corsOrigins = process.env.CORS_ORIGIN
   .filter(Boolean);
 const frontendDist = path.resolve(__dirname, '../frontend/dist');
 const serveFrontend = fs.existsSync(path.join(frontendDist, 'index.html'));
+const httpsSite = (process.env.ERP_PUBLIC_URL || '').startsWith('https://');
 
 // ============================================================
 // GLOBAL MIDDLEWARE
 // ============================================================
-app.use(helmet());
+// Plain HTTP (a server IP with no Cloudflare tunnel) must not send the
+// browser security rules that keep the scripts from loading. Those rules
+// leave the page blank.
+app.use(
+  httpsSite
+    ? helmet()
+    : helmet({
+        contentSecurityPolicy: false,
+        strictTransportSecurity: false,
+        crossOriginOpenerPolicy: false,
+        crossOriginResourcePolicy: false,
+        originAgentCluster: false,
+      })
+);
 
 app.use(
   cors({
@@ -72,7 +87,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   const time = new Date().toISOString();
-  console.log(`[${time}] ${req.method} ${req.path}`);
+  console.log(`[${time}] ${req.method} ${req.path} ${req.get('user-agent') || ''}`);
   next();
 });
 
@@ -168,6 +183,7 @@ app.use('/api/sign-in-requests', signInRequestsRoutes);
 app.use('/api/plain-cloth', plainClothRoutes);
 app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/tasks', tasksRoutes);
+app.use('/api/branch-works', branchWorksRoutes);
 app.use('/api/trustees', trusteesRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/greeting-queue', greetingQueueRoutes);
@@ -182,11 +198,15 @@ if (serveFrontend) {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(path.join(frontendDist, 'index.html'), (err) => {
-      if (err && !res.headersSent) {
-        res.status(500).json({ error: 'Frontend unavailable' });
+    res.sendFile(
+      path.join(frontendDist, 'index.html'),
+      { etag: false, lastModified: false },
+      (err) => {
+        if (err && !res.headersSent) {
+          res.status(500).json({ error: 'Frontend unavailable' });
+        }
       }
-    });
+    );
   };
 
   app.use(express.static(frontendDist, { index: false, maxAge: '7d' }));

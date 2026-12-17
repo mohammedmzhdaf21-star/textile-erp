@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { createReadStream } from 'fs';
 import { Router, Request, Response } from 'express';
 import { authenticate } from '../middleware/authenticate';
 import { writeAuditLog } from '../lib/auditLog';
@@ -10,6 +11,12 @@ import {
   parseTailorMeasurementInput,
   type TailorMeasurementInput,
 } from '../lib/tailorMeasurements';
+import {
+  detectTailorAudio,
+  removeTailorAudioFile,
+  saveTailorAudioFile,
+  tailorAudioAbsolute,
+} from '../lib/tailorAudio';
 
 const router = Router();
 
@@ -34,6 +41,9 @@ type MeasurementRow = {
   commissionStatus: 'PENDING' | 'PAID';
   givenOn: Date;
   returnOn: Date;
+  audioPath: string | null;
+  audioMime: string | null;
+  audioRecordedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   createdBy: { id: string; name: string } | null;
@@ -74,6 +84,8 @@ function serialize(row: MeasurementRow) {
     clothPieces: tailorClothPieceCount(readStoredTailorGarments(row.garments)),
     givenOn: formatDateOnly(row.givenOn),
     returnOn: formatDateOnly(row.returnOn),
+    hasAudio: Boolean(row.audioPath),
+    audioRecordedAt: row.audioRecordedAt ? row.audioRecordedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     createdByName: row.createdBy?.name ?? null,
@@ -314,6 +326,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
     }
 
     await prisma.tailorMeasurement.delete({ where: { id } });
+    removeTailorAudioFile(existing.audioPath);
     await writeAuditLog({
       entityType: 'TailorMeasurement',
       entityId: existing.id,
@@ -326,6 +339,86 @@ router.delete('/:id', async (req: Request, res: Response) => {
     return res.status(200).json({ code: existing.code });
   } catch (error) {
     return errorResponse(res, error, 'Failed to delete tailor measurement');
+  }
+});
+
+function audioBase64(body: unknown) {
+  const raw = body && typeof body === 'object' ? (body as { audioBase64?: unknown }).audioBase64 : '';
+  const text = String(raw ?? '');
+  const payload = text.includes(',') ? text.slice(text.indexOf(',') + 1) : text;
+  const cleaned = payload.replace(/\s/g, '');
+  if (!cleaned || cleaned.length % 4 === 1) return null;
+  return Buffer.from(cleaned, 'base64');
+}
+
+router.post('/:id/audio', async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const existing = await prisma.tailorMeasurement.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'NOT_FOUND', code: 'NOT_FOUND' });
+    }
+    const buffer = audioBase64(req.body);
+    const kind = buffer ? detectTailorAudio(buffer) : null;
+    if (!buffer || !kind) {
+      return res.status(400).json({ error: 'AUDIO_INVALID', code: 'AUDIO_INVALID' });
+    }
+
+    const relative = saveTailorAudioFile(existing.id, buffer, kind);
+    let item;
+    try {
+      item = await prisma.tailorMeasurement.update({
+        where: { id: existing.id },
+        data: {
+          audioPath: relative,
+          audioMime: kind.mime,
+          audioRecordedAt: new Date(),
+        },
+        include: includeCreatedBy,
+      });
+    } catch (error) {
+      if (relative !== existing.audioPath) removeTailorAudioFile(relative);
+      throw error;
+    }
+    if (existing.audioPath && existing.audioPath !== relative) {
+      removeTailorAudioFile(existing.audioPath);
+    }
+
+    await writeAuditLog({
+      entityType: 'TailorMeasurement',
+      entityId: item.id,
+      action: 'UPDATE',
+      performedById: req.user!.userId,
+      performedByEmail: req.user!.email,
+      changes: { code: item.code, audio: true },
+    });
+
+    return res.status(200).json({ item: serialize(item) });
+  } catch (error) {
+    return errorResponse(res, error, 'Failed to save tailor audio');
+  }
+});
+
+router.get('/:id/audio', async (req: Request, res: Response) => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const existing = await prisma.tailorMeasurement.findUnique({
+      where: { id },
+      select: { audioPath: true, audioMime: true },
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'NOT_FOUND', code: 'NOT_FOUND' });
+    }
+    const absolute = tailorAudioAbsolute(existing.audioPath);
+    if (!absolute) {
+      return res.status(404).json({ error: 'AUDIO_MISSING', code: 'AUDIO_MISSING' });
+    }
+    res.setHeader('Content-Type', existing.audioMime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, no-store');
+    createReadStream(absolute).pipe(res);
+    return;
+  } catch (error) {
+    return errorResponse(res, error, 'Failed to read tailor audio');
   }
 });
 
