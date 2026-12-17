@@ -26,6 +26,11 @@ function openWork(id: string, title: string): WorkItem {
     doneCheckedAt: null,
     afterPhoto: null,
     completedAt: null,
+    allowedSeconds: 1800,
+    timerAccumulatedSeconds: 0,
+    timerRunningSince: null,
+    timerChatId: null,
+    timerMessageId: null,
   };
 }
 

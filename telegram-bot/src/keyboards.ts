@@ -189,6 +189,8 @@ export const POINT_CB = {
   work: (branchId: string, workId: string) => `p:w:${branchId}:${workId}`,
   take: (branchId: string, workId: string) => `p:t:${branchId}:${workId}`,
   done: (branchId: string, workId: string) => `p:d:${branchId}:${workId}`,
+  pause: (branchId: string, workId: string) => `p:pa:${branchId}:${workId}`,
+  play: (branchId: string, workId: string) => `p:pl:${branchId}:${workId}`,
   mine: 'p:m',
   home: 'p:h',
 } as const;
@@ -201,6 +203,8 @@ export function parsePointCallback(data: string):
   | { kind: 'work'; branchId: string; workId: string }
   | { kind: 'take'; branchId: string; workId: string }
   | { kind: 'done'; branchId: string; workId: string }
+  | { kind: 'pause'; branchId: string; workId: string }
+  | { kind: 'play'; branchId: string; workId: string }
   | null {
   if (data === POINT_CB.home) return { kind: 'home' };
   if (data === POINT_CB.branches) return { kind: 'branches' };
@@ -209,7 +213,7 @@ export function parsePointCallback(data: string):
     const branchId = data.slice('p:br:'.length);
     return branchId ? { kind: 'branch', branchId } : null;
   }
-  const pair = (prefix: string, kind: 'work' | 'take' | 'done') => {
+  const pair = (prefix: string, kind: 'work' | 'take' | 'done' | 'pause' | 'play') => {
     if (!data.startsWith(prefix)) return null;
     const rest = data.slice(prefix.length);
     const sep = rest.indexOf(':');
@@ -218,7 +222,13 @@ export function parsePointCallback(data: string):
     const workId = rest.slice(sep + 1);
     return branchId && workId ? { kind, branchId, workId } : null;
   };
-  return pair('p:w:', 'work') || pair('p:t:', 'take') || pair('p:d:', 'done');
+  return (
+    pair('p:w:', 'work') ||
+    pair('p:t:', 'take') ||
+    pair('p:d:', 'done') ||
+    pair('p:pa:', 'pause') ||
+    pair('p:pl:', 'play')
+  );
 }
 
 /** Inline branch picker — open-task counts. */
@@ -288,9 +298,15 @@ export function pointAwaitBeforeKeyboard(branchId: string, workId: string) {
 }
 
 /** After before-photo: check done (before after-photo). */
-export function pointCheckDoneKeyboard(branchId: string, workId: string) {
+export function pointCheckDoneKeyboard(branchId: string, workId: string, running = true) {
   return {
     inline_keyboard: [
+      [
+        {
+          text: running ? '⏸ وەستان' : '▶️ دەستپێکردن',
+          callback_data: running ? POINT_CB.pause(branchId, workId) : POINT_CB.play(branchId, workId),
+        },
+      ],
       [{ text: '✔️ تەواوبوونی ئەرک', callback_data: POINT_CB.done(branchId, workId) }],
       [
         { text: 'ئەرکەکانی من', callback_data: POINT_CB.mine },

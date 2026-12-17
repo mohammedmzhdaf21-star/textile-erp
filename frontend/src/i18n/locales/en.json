@@ -1449,6 +1449,21 @@
       "done_checked": "Finished — after photo to close",
       "completed": "Completed"
     },
+    "timer": {
+      "minutes": "Minutes for this task",
+      "minutesHint": "The clock counts down from this. After zero it keeps going as a negative time.",
+      "ready": "Not started",
+      "running": "Counting",
+      "paused": "Paused",
+      "pause": "Pause",
+      "play": "Play",
+      "allowed": "Allowed {{time}}",
+      "used": "Used {{time}}",
+      "left": "{{time}} left",
+      "over": "{{time}} over",
+      "startsOnAccept": "The clock starts when the before photos are accepted.",
+      "sent": "Time\nAllowed: {{allowed}}\nUsed: {{used}}\n{{result}}"
+    },
     "times": {
       "created": "Created",
       "sent": "Sent to the point",
@@ -1568,6 +1583,10 @@
       "PHOTO_INVALID": "The photo has to be taken with the camera.",
       "PHOTO_DUPLICATE": "That picture was already sent. Take a new one.",
       "PHOTO_MISSING": "The photo was not found.",
+      "MINUTES_INVALID": "Enter the task time from 1 minute up to 12 hours.",
+      "NOT_TAKER_TIMER": "Only the person who took the task can pause or play the clock.",
+      "TIMER_CLOSED": "The clock only runs while the task is in progress.",
+      "TIMER_ACTION": "Unknown clock action.",
       "FORBIDDEN": "You cannot do that.",
       "BAD_SCOPE": "Unknown list."
     }

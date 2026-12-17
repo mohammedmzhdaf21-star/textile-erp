@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { statusText, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   assignBranchWorksApi,
@@ -24,6 +24,7 @@ const Tasks: React.FC = () => {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [requirement, setRequirement] = useState<'required' | 'optional'>('required');
+  const [minutes, setMinutes] = useState('30');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -105,7 +106,13 @@ const Tasks: React.FC = () => {
       return;
     }
     try {
-      const work = await createBranchWorkApi({ branch: branchCode, title, note, requirement });
+      const work = await createBranchWorkApi({
+        branch: branchCode,
+        title,
+        note,
+        requirement,
+        minutes: Number(minutes),
+      });
       setTitle('');
       setNote('');
       await load();
@@ -334,6 +341,18 @@ const Tasks: React.FC = () => {
                 className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 placeholder={t('works.manager.titleExample')}
               />
+              <label className="mt-3 block text-sm font-medium">{t('works.timer.minutes')}</label>
+              <input
+                value={minutes}
+                onChange={(event) => setMinutes(event.target.value)}
+                type="number"
+                min={1}
+                max={720}
+                step={1}
+                required
+                className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
+              />
+              <p className="mt-1 text-xs text-gray-500">{t('works.timer.minutesHint')}</p>
               <label className="mt-3 block text-sm font-medium">{t('works.manager.noteLabel')}</label>
               <input
                 value={note}
@@ -465,6 +484,7 @@ const Tasks: React.FC = () => {
               who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
             })}
           </p>
+          <WorkClock work={detail} />
           <WorkTimes work={detail} />
           <WorkGallery workId={detail.id} photos={detail.beforePhotos || []} label={t('works.history.beforePhotos', { count: detail.beforePhotos?.length || 0 })} />
           <WorkGallery workId={detail.id} photos={detail.afterPhotos || []} label={t('works.history.afterPhotos', { count: detail.afterPhotos?.length || 0 })} />

@@ -13,6 +13,7 @@ async function main() {
         branch: 'C',
         title: work.title,
         requirement: work.requirement,
+        minutes: 30,
         createdAt: new Date(start + index),
       });
       added += 1;

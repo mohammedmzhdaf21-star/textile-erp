@@ -75,6 +75,7 @@ async function main() {
     cameraPublicUrl,
     mainToken
   );
+  mainBot.startLiveClock();
 
   const startGroupUrl = buildStartGroupUrl(mainMe.username);
   const linked = readLinkedGroup();

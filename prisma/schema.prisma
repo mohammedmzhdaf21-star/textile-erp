@@ -465,6 +465,12 @@ model BranchWork {
   zeroCount      Int       @default(0)
   /// Sent back so the same employee retakes only the after photos.
   sentBackForChange Boolean @default(false)
+  /// Countdown length. After zero the clock keeps going negative.
+  allowedSeconds Int?
+  /// Active seconds already counted. The open segment is timerRunningSince.
+  timerAccumulatedSeconds Int @default(0)
+  /// Set while the countdown is playing. Null while paused or not started.
+  timerRunningSince DateTime?
   photos         BranchWorkPhoto[]
 
   @@index([branchId, status])

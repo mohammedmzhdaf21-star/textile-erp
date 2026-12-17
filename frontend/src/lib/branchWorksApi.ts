@@ -27,6 +27,9 @@ export type BranchWork = {
   afterPhotos: Array<{ id: string; at: string }>;
   hasBeforePhoto: boolean;
   hasAfterPhoto: boolean;
+  allowedSeconds: number | null;
+  timerAccumulatedSeconds: number;
+  timerRunningSince: string | null;
 };
 
 export type BranchWorkCounts = {
@@ -55,6 +58,7 @@ export async function createBranchWorkApi(input: {
   title: string;
   note?: string;
   requirement?: 'required' | 'optional';
+  minutes: number;
 }) {
   const { data } = await api.post<{ work: BranchWork }>('/branch-works', input);
   window.dispatchEvent(new Event('branch-tasks-updated'));
@@ -87,6 +91,12 @@ export async function beforePhotoApi(id: string, imageBase64: string) {
 
 export async function acceptBeforePhotosApi(id: string) {
   const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/before-accept`);
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
+export async function setWorkTimerApi(id: string, action: 'play' | 'pause') {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/timer`, { action });
   window.dispatchEvent(new Event('branch-tasks-updated'));
   return data.work;
 }
