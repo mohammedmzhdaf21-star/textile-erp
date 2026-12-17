@@ -2,28 +2,31 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrowserQRCodeReader } from '@zxing/browser';
 import type { IScannerControls } from '@zxing/browser';
-import { normalizeQrScanValue } from '../lib/qrScan';
+import { normalizeQrScanValue, scanCameraMessageKey } from '../lib/qrScan';
 
 type QrScannerModalProps = {
   open: boolean;
+  stream: MediaStream | null;
+  error: string | null;
   onClose: () => void;
+  onRetry: () => void;
   onScan: (value: string) => void;
 };
 
-export default function QrScannerModal({ open, onClose, onScan }: QrScannerModalProps) {
+export default function QrScannerModal({ open, stream, error, onClose, onRetry, onScan }: QrScannerModalProps) {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const onScanRef = useRef(onScan);
   const onCloseRef = useRef(onClose);
-  const [error, setError] = useState<string | null>(null);
+  const [decodeError, setDecodeError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
 
   onScanRef.current = onScan;
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!open) {
-      setError(null);
+    if (!open || !stream) {
+      setDecodeError(null);
       setIsStarting(false);
       return;
     }
@@ -32,6 +35,7 @@ export default function QrScannerModal({ open, onClose, onScan }: QrScannerModal
     let controls: IScannerControls | null = null;
     let cancelled = false;
     let hasScanned = false;
+    const video = videoRef.current;
 
     const stopScanner = () => {
       controls?.stop();
@@ -39,37 +43,28 @@ export default function QrScannerModal({ open, onClose, onScan }: QrScannerModal
     };
 
     const startScanner = async () => {
-      if (!videoRef.current || cancelled) return;
-
+      if (!video || cancelled) return;
+      video.muted = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', 'true');
       setIsStarting(true);
-      setError(null);
-
+      setDecodeError(null);
       try {
-        controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } } },
-          videoRef.current,
-          (result) => {
-            if (!result || hasScanned || cancelled) return;
-
-            const normalized = normalizeQrScanValue(result.getText());
-            if (!normalized) return;
-
-            hasScanned = true;
-            stopScanner();
-            onScanRef.current(normalized);
-            onCloseRef.current();
-          }
-        );
+        controls = await reader.decodeFromStream(stream, video, (result) => {
+          if (!result || hasScanned || cancelled) return;
+          const normalized = normalizeQrScanValue(result.getText());
+          if (!normalized) return;
+          hasScanned = true;
+          stopScanner();
+          onScanRef.current(normalized);
+          onCloseRef.current();
+        });
       } catch (scanError: unknown) {
         if (!cancelled) {
-          const message =
-            scanError instanceof Error ? scanError.message : t('qrScanner.cameraError');
-          setError(message);
+          setDecodeError(t(scanCameraMessageKey(scanError)));
         }
       } finally {
-        if (!cancelled) {
-          setIsStarting(false);
-        }
+        if (!cancelled) setIsStarting(false);
       }
     };
 
@@ -79,9 +74,11 @@ export default function QrScannerModal({ open, onClose, onScan }: QrScannerModal
       cancelled = true;
       stopScanner();
     };
-  }, [open, t]);
+  }, [open, stream, t]);
 
   if (!open) return null;
+
+  const shownError = error ?? decodeError;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center">
@@ -106,16 +103,23 @@ export default function QrScannerModal({ open, onClose, onScan }: QrScannerModal
         </div>
 
         <div className="relative mt-4 overflow-hidden rounded-2xl bg-black">
-          <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline />
+          <video ref={videoRef} className="aspect-[4/3] w-full object-cover" muted playsInline autoPlay />
           <div className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-white/80" />
         </div>
 
-        {isStarting && !error && (
+        {isStarting && !shownError && (
           <p className="mt-3 text-sm text-gray-500">{t('qrScanner.startingCamera')}</p>
         )}
-        {error && (
+        {shownError && (
           <div className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
+            <p>{shownError}</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-3 rounded-xl bg-black px-3 py-2 text-sm font-semibold text-white"
+            >
+              {t('qrScanner.tryAgain')}
+            </button>
           </div>
         )}
       </div>

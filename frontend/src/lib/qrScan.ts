@@ -98,3 +98,65 @@ export function normalizeQrScanValue(raw: string): string {
 
   return value.trim();
 }
+
+export type ScanCameraMessageKey =
+  | 'qrScanner.cameraDenied'
+  | 'qrScanner.cameraMissing'
+  | 'qrScanner.cameraInsecure'
+  | 'qrScanner.cameraError';
+
+/** Map a camera failure to a short message. The browser's own sentence stays out of the screen. */
+export function scanCameraMessageKey(error: unknown): ScanCameraMessageKey {
+  const name =
+    error && typeof error === 'object' && 'name' in error ? String((error as { name?: unknown }).name) : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+    return 'qrScanner.cameraDenied';
+  }
+  if (
+    name === 'NotFoundError' ||
+    name === 'DevicesNotFoundError' ||
+    name === 'OverconstrainedError' ||
+    name === 'NotReadableError'
+  ) {
+    return 'qrScanner.cameraMissing';
+  }
+  return 'qrScanner.cameraError';
+}
+
+type GetUserMedia = (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+
+/**
+ * Ask for the camera during the tap that opened the scanner.
+ * A later effect is too late for phones: the browser answers with
+ * "not allowed by the user agent" even when the person did not deny it.
+ */
+export async function requestScanCamera(getUserMedia?: GetUserMedia): Promise<MediaStream> {
+  const request =
+    getUserMedia ??
+    ((constraints: MediaStreamConstraints) => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        const missing = new Error('camera unavailable');
+        missing.name = 'NotFoundError';
+        return Promise.reject(missing);
+      }
+      return navigator.mediaDevices.getUserMedia(constraints);
+    });
+
+  const attempts: MediaStreamConstraints[] = [
+    { audio: false, video: { facingMode: { ideal: 'environment' } } },
+    { audio: false, video: true },
+  ];
+  let last: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await request(constraints);
+    } catch (error) {
+      last = error;
+      const name = error && typeof error === 'object' && 'name' in error ? String((error as { name?: unknown }).name) : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        throw error;
+      }
+    }
+  }
+  throw last instanceof Error ? last : Object.assign(new Error('camera unavailable'), { name: 'NotFoundError' });
+}

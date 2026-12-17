@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import QrScannerModal from './QrScannerModal';
-import { normalizeQrScanValue } from '../lib/qrScan';
+import { normalizeQrScanValue, requestScanCamera, scanCameraMessageKey } from '../lib/qrScan';
 
 type QrScanInputProps = {
   value: string;
@@ -26,6 +26,10 @@ function CameraIcon() {
   );
 }
 
+function stopStream(stream: MediaStream | null) {
+  stream?.getTracks().forEach((track) => track.stop());
+}
+
 export default function QrScanInput({
   value,
   onChange,
@@ -37,6 +41,16 @@ export default function QrScanInput({
 }: QrScanInputProps) {
   const { t } = useTranslation();
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const replaceStream = (next: MediaStream | null) => {
+    if (streamRef.current && streamRef.current !== next) stopStream(streamRef.current);
+    streamRef.current = next;
+    setStream(next);
+  };
 
   const applyScan = (rawValue: string) => {
     const normalized = normalizeQrScanValue(rawValue);
@@ -45,13 +59,40 @@ export default function QrScanInput({
     onScan?.(normalized);
   };
 
+  const closeScanner = () => {
+    setScannerOpen(false);
+    replaceStream(null);
+  };
+
+  const openScanner = async () => {
+    if (starting || disabled) return;
+    setCameraError(null);
+    setStarting(true);
+    replaceStream(null);
+    try {
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setCameraError(t('qrScanner.cameraInsecure'));
+        setScannerOpen(true);
+        return;
+      }
+      const next = await requestScanCamera();
+      replaceStream(next);
+      setScannerOpen(true);
+    } catch (error) {
+      setCameraError(t(scanCameraMessageKey(error)));
+      setScannerOpen(true);
+    } finally {
+      setStarting(false);
+    }
+  };
+
   return (
     <>
       <div className={className} id={id}>
         <button
           type="button"
-          onClick={() => setScannerOpen(true)}
-          disabled={disabled}
+          onClick={() => void openScanner()}
+          disabled={disabled || starting}
           className="inline-flex items-center justify-center rounded-xl border border-magenta-200 bg-magenta-50 p-3 text-magenta-700 transition hover:bg-magenta-100 disabled:cursor-not-allowed disabled:opacity-50"
           aria-label={t('qrScanner.scanWithCamera')}
           title={t('qrScanner.scanWithCamera')}
@@ -67,7 +108,10 @@ export default function QrScanInput({
 
       <QrScannerModal
         open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
+        stream={stream}
+        error={cameraError}
+        onClose={closeScanner}
+        onRetry={() => void openScanner()}
         onScan={applyScan}
       />
     </>
