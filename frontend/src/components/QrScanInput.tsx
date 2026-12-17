@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import QrScannerModal from './QrScannerModal';
+import { readQrFromPhoto } from '../lib/readQrPhoto';
 import { normalizeQrScanValue } from '../lib/qrScan';
 
 type QrScanInputProps = {
@@ -36,40 +36,59 @@ export default function QrScanInput({
   id,
 }: QrScanInputProps) {
   const { t } = useTranslation();
-  const [scannerOpen, setScannerOpen] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
 
   const applyScan = (rawValue: string) => {
     const normalized = normalizeQrScanValue(rawValue);
-    if (!normalized) return;
+    if (!normalized) return false;
     onChange(normalized);
     onScan?.(normalized);
+    return true;
+  };
+
+  const readPhoto = async (file: File) => {
+    setPhotoError(null);
+    setReading(true);
+    try {
+      const text = await readQrFromPhoto(file);
+      const found = text ? applyScan(text) : false;
+      if (!found) setPhotoError(t('qrScanner.photoNoCode'));
+    } catch {
+      setPhotoError(t('qrScanner.photoNoCode'));
+    } finally {
+      setReading(false);
+    }
   };
 
   return (
-    <>
-      <div className={className} id={id}>
-        <button
-          type="button"
-          onClick={() => setScannerOpen(true)}
-          disabled={disabled}
-          className="inline-flex items-center justify-center rounded-xl border border-magenta-200 bg-magenta-50 p-3 text-magenta-700 transition hover:bg-magenta-100 disabled:cursor-not-allowed disabled:opacity-50"
-          aria-label={t('qrScanner.scanWithCamera')}
-          title={t('qrScanner.scanWithCamera')}
-        >
-          <CameraIcon />
-        </button>
-        {value ? (
-          <p className="mt-2 break-all text-xs font-semibold text-gray-800">{value}</p>
-        ) : (
-          <p className="mt-2 text-xs text-gray-500">{placeholder ?? t('qrScanner.tapToScan')}</p>
-        )}
-      </div>
-
-      <QrScannerModal
-        open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onScan={applyScan}
-      />
-    </>
+    <div className={className} id={id}>
+      <label
+        className={`inline-flex items-center justify-center rounded-xl border border-magenta-200 bg-magenta-50 p-3 text-magenta-700 transition hover:bg-magenta-100 ${disabled || reading ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
+        aria-label={t('qrScanner.scanWithCamera')}
+        title={t('qrScanner.scanWithCamera')}
+      >
+        <CameraIcon />
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          disabled={disabled || reading}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void readPhoto(file);
+          }}
+        />
+      </label>
+      {reading ? <p className="mt-2 text-xs text-gray-500">{t('qrScanner.readingPhoto')}</p> : null}
+      {photoError ? <p className="mt-2 text-xs text-red-700">{photoError}</p> : null}
+      {value ? (
+        <p className="mt-2 break-all text-xs font-semibold text-gray-800">{value}</p>
+      ) : (
+        <p className="mt-2 text-xs text-gray-500">{placeholder ?? t('qrScanner.tapToScan')}</p>
+      )}
+    </div>
   );
 }
