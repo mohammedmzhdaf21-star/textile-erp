@@ -1566,6 +1566,18 @@
       "sentBack": "This task was sent back. Take new after photos only.",
       "takenByOther": "Someone else has taken this task."
     },
+    "rollCut": {
+      "afterBefore": "After these photos are accepted, scan the roll, enter the meters, and save.",
+      "steps": "1) Scan the roll QR\n2) Enter the meters to cut (at least 2)\n3) Save. If a piece of this code, design, and color already exists — even at zero — one is added. If none exists, a new piece and its QR are created.",
+      "scan": "Scan the roll QR",
+      "meters": "Meters to cut",
+      "save": "Save",
+      "saving": "Saving...",
+      "added": "1 piece was added to {{id}}",
+      "created": "A new piece and its QR were created: {{id}}",
+      "saved": "The cut is saved: {{id}}\nTap Task finished, then take the after photos.",
+      "finishAfterSave": "Scan the roll and save the cut before tapping Task finished."
+    },
     "history": {
       "title": "Task history",
       "subtitle": "Tasks are saved here after the after photos are accepted.",
@@ -1618,7 +1630,15 @@
       "TIMER_ACTION": "Unknown clock action.",
       "TIMER_LOCKED": "The time can be changed before the employee starts the task.",
       "FORBIDDEN": "You cannot do that.",
-      "BAD_SCOPE": "Unknown list."
+      "BAD_SCOPE": "Unknown list.",
+      "NEED_ROLL_CUT": "Scan the roll, enter the meters, and save before finishing the task.",
+      "NOT_ROLL_CUT": "This task does not cut a roll.",
+      "ROLL_REQUIRED": "Scan a roll QR.",
+      "ROLL_MISMATCH": "That roll is not for this task. Scan the roll of the same code, design, and color.",
+      "CUT_METERS": "Enter a valid meter amount.",
+      "CUT_TOO_SHORT": "Cut at least 2 meters so it becomes a piece.",
+      "CUT_EXCEEDS": "That is more meters than the roll has.",
+      "ROLL_CHANGED": "The roll changed. Scan it again."
     }
   },
   "qrScanner": {

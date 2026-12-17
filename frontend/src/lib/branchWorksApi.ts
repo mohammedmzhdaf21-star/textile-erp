@@ -33,6 +33,8 @@ export type BranchWork = {
   timerEvents?: Array<{ action: 'play' | 'pause'; at: string; elapsedSeconds: number }>;
   playedSeconds?: number;
   pausedSeconds?: number;
+  rollCut?: boolean;
+  rollCutPieceId?: string | null;
 };
 
 export type BranchWorkCounts = {
@@ -114,6 +116,18 @@ export async function finishBranchWorkApi(id: string) {
   const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/done`);
   window.dispatchEvent(new Event('branch-tasks-updated'));
   return data.work;
+}
+
+export async function cutTaskRollApi(id: string, input: { rollId: string; cutMeters: number }) {
+  const { data } = await api.post<{
+    work: BranchWork;
+    pieceItemId: string;
+    qrCodeDataUrl: string | null;
+    addedToExisting: boolean;
+    createAsRemnant: boolean;
+  }>(`/branch-works/${id}/roll-cut`, input);
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data;
 }
 
 export async function afterPhotoApi(id: string, imageBase64: string) {

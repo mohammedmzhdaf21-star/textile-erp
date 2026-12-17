@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteWithoutRollCutMarker, rollCutWorkTitle, rollToCutWhenPiecesAreGone } from '../src/lib/rollCutTask';
+import {
+  noteWithoutRollCutMarker,
+  parseRollCutMarker,
+  pickShelfPiece,
+  rollCutWorkTitle,
+  rollToCutWhenPiecesAreGone,
+} from '../src/lib/rollCutTask';
 
 const roll = {
   id: 'roll-a',
@@ -72,6 +78,42 @@ test('hides the stock marker from the task note', () => {
     'پارچە لەسەر ڕەف نەماوە. لە تۆپی B003-001-A پارچە ببڕە.\nauto-roll-cut:3:a:black'
   );
   assert.equal(note, 'پارچە لەسەر ڕەف نەماوە. لە تۆپی B003-001-A پارچە ببڕە.');
+});
+
+test('reads the roll-cut marker from the task note', () => {
+  const marker = parseRollCutMarker('پارچە ببڕە.\nauto-roll-cut:1:a:color-black;');
+  assert.deepEqual(marker, { code: 1, designCode: 'a', colorId: 'color-black' });
+  assert.equal(parseRollCutMarker('ئەرکێکی ئاسایی'), null);
+});
+
+test('adds a cut to the same-length piece, including quantity zero', () => {
+  const pieces = [
+    { id: 'stocked-other', pieceLength: 5, quantity: 2, isPiecePackage: false },
+    { id: 'zero-same', pieceLength: 3, quantity: 0, isPiecePackage: false },
+    { id: 'pack', pieceLength: 3, quantity: 0, isPiecePackage: true },
+  ];
+  assert.equal(pickShelfPiece(pieces, 3)?.id, 'zero-same');
+});
+
+test('keeps a stocked same-length piece ahead of a zero piece of another length', () => {
+  const pieces = [
+    { id: 'zero-other', pieceLength: 2, quantity: 0, isPiecePackage: false },
+    { id: 'stocked-same', pieceLength: 4, quantity: 1, isPiecePackage: false },
+  ];
+  assert.equal(pickShelfPiece(pieces, 4)?.id, 'stocked-same');
+});
+
+test('uses a zero piece of this design when no piece has the cut length', () => {
+  const pieces = [
+    { id: 'empty-shelf', pieceLength: 3.5, quantity: 0, isPiecePackage: false },
+    { id: 'other-stock', pieceLength: 6, quantity: 2, isPiecePackage: false },
+  ];
+  assert.equal(pickShelfPiece(pieces, 4)?.id, 'empty-shelf');
+});
+
+test('creates a new piece when every existing piece of another length still has stock', () => {
+  const pieces = [{ id: 'stocked', pieceLength: 5, quantity: 2, isPiecePackage: false }];
+  assert.equal(pickShelfPiece(pieces, 4), null);
 });
 
 test('does not ask for a cut when that design has no roll', () => {
