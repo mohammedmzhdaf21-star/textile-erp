@@ -49,6 +49,31 @@ restart_systemd_bots() {
   systemctl restart textile-bots >>"$LOG" 2>&1 || true
 }
 
+camera_public_url() {
+  python3 - "$ROOT/telegram-bot/.env" "$ROOT/.env" <<'PY'
+from pathlib import Path
+import re
+import sys
+for raw in sys.argv[1:]:
+    path = Path(raw)
+    if not path.exists():
+        continue
+    text = path.read_text()
+    start = None
+    for i, line in enumerate(text.splitlines()):
+        if line.startswith("CAMERA_WEBAPP_URL="):
+            start = i
+            break
+    if start is None:
+        continue
+    block = "\n".join(text.splitlines()[start:])
+    found = re.search(r"https://[^\s\"']+", block)
+    if found:
+        print(found.group(0).rstrip("/"))
+        raise SystemExit
+PY
+}
+
 camera_response_unusable() {
   local code="$1"
   local body="$2"
@@ -150,31 +175,6 @@ try:
 except Exception:
   print(0)
 ' 2>/dev/null || echo 0
-}
-
-camera_public_url() {
-  python3 - "$ROOT/telegram-bot/.env" "$ROOT/.env" <<'PY'
-from pathlib import Path
-import re
-import sys
-for raw in sys.argv[1:]:
-    path = Path(raw)
-    if not path.exists():
-        continue
-    text = path.read_text()
-    start = None
-    for i, line in enumerate(text.splitlines()):
-        if line.startswith("CAMERA_WEBAPP_URL="):
-            start = i
-            break
-    if start is None:
-        continue
-    block = "\n".join(text.splitlines()[start:])
-    found = re.search(r"https://[^\s\"']+", block)
-    if found:
-        print(found.group(0).rstrip("/"))
-        raise SystemExit
-PY
 }
 
 ensure_pm2

@@ -57,6 +57,7 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
     assert.match(watchdogSrc, /https:\/\/\[\^\\s/);
     assert.match(watchdogSrc, /error code: 1033/);
     assert.match(watchdogSrc, /repair_public_camera/);
+    assert.ok(watchdogSrc.indexOf("camera_public_url()") < watchdogSrc.indexOf("repair_public_camera\n  exit 0") || watchdogSrc.indexOf("camera_public_url() {") < watchdogSrc.indexOf("repair_public_camera()"));
     assert.match(watchdogSrc, /public camera still unusable after repair/);
     assert.doesNotMatch(
       watchdogSrc,
