@@ -799,6 +799,14 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
 </html>`;
 };
 
+export function openPrintedLabel(itemId: string, qrDataUrl: string): boolean {
+  const popup = window.open('', '_blank', 'width=420,height=560');
+  if (!popup) return false;
+  popup.document.write(buildInventoryLabelHtml(itemId, qrDataUrl));
+  popup.document.close();
+  return true;
+}
+
 export const printInventoryLabel = (input: {
   itemId: string;
   qrDataUrl: string;
@@ -819,12 +827,5 @@ export const printInventoryLabel = (input: {
     destination: string;
   };
 }) => {
-  const popup = window.open('', '_blank', 'width=420,height=560');
-  if (!popup) {
-    return false;
-  }
-
-  popup.document.write(buildInventoryLabelHtml(input.itemId, input.qrDataUrl));
-  popup.document.close();
-  return true;
+  return openPrintedLabel(input.itemId, input.qrDataUrl);
 };

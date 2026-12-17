@@ -6,6 +6,8 @@ import { branchCodeToId, branchIdToCode } from './branchCodes';
 import {
   acceptAfterPhotos,
   acceptBeforePhotos,
+  ROLL_CUT_PHOTO_MIN,
+  WORK_PHOTO_MIN,
   addAfterPhoto,
   addBeforePhoto,
   assertNoUnfinishedTask,
@@ -578,7 +580,12 @@ export async function acceptBeforeWorkPhotos(id: string, userId: string) {
   await prisma.$transaction(async (tx) => {
     const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
-    const next = acceptBeforePhotos(toState(row), userId, now.toISOString());
+    const next = acceptBeforePhotos(
+      toState(row),
+      userId,
+      now.toISOString(),
+      parseRollCutMarker(row.note) ? ROLL_CUT_PHOTO_MIN : WORK_PHOTO_MIN
+    );
     if (next.status === row.status) return;
     await tx.branchWork.update({
       where: { id },
@@ -599,7 +606,12 @@ export async function acceptAfterWorkPhotos(id: string, userId: string) {
   await prisma.$transaction(async (tx) => {
     const row = await tx.branchWork.findUnique({ where: { id }, include: { photos: true } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
-    const next = acceptAfterPhotos(toState(row), userId, now.toISOString());
+    const next = acceptAfterPhotos(
+      toState(row),
+      userId,
+      now.toISOString(),
+      parseRollCutMarker(row.note) ? ROLL_CUT_PHOTO_MIN : WORK_PHOTO_MIN
+    );
     if (next.status === row.status) return;
     await tx.branchWork.update({
       where: { id },

@@ -25,6 +25,7 @@ export type WorkPhotoStamp = {
 
 export const WORK_PHOTO_MIN = 3;
 export const WORK_PHOTO_MAX = 10;
+export const ROLL_CUT_PHOTO_MIN = 1;
 
 export type WorkState = {
   id: string;
@@ -287,18 +288,29 @@ export function addBeforePhoto(work: WorkState, userId: string): WorkState {
   return { ...work, beforeCount: work.beforeCount + 1 };
 }
 
-export function acceptBeforePhotos(work: WorkState, userId: string, now: string): WorkState {
+export function acceptBeforePhotos(
+  work: WorkState,
+  userId: string,
+  now: string,
+  minimum = WORK_PHOTO_MIN
+): WorkState {
+  const required = Math.max(1, minimum);
   if (work.takenById !== userId) {
     throw new WorkFlowError('NOT_TAKER_BEFORE', 'تەنها کەسی وەرگر دەتوانێت وێنەی پێش بنێرێت.');
   }
-  if (work.status === 'before' && work.beforeCount >= WORK_PHOTO_MIN) {
+  if (work.status === 'before' && work.beforeCount >= required) {
     return work;
   }
   if (work.status !== 'taken') {
     throw new WorkFlowError('NOT_BEFORE_TIME', 'ئێستا کاتی وێنەی پێش نییە — سەرەتا ئەرک وەربگرە.');
   }
-  if (work.beforeCount < WORK_PHOTO_MIN) {
-    throw new WorkFlowError('NEED_MORE_BEFORE', 'لانیکەم ٣ وێنەی پێش پێویستە بۆ قبوڵکردن.');
+  if (work.beforeCount < required) {
+    throw new WorkFlowError(
+      required === 1 ? 'NEED_ONE_BEFORE' : 'NEED_MORE_BEFORE',
+      required === 1
+        ? 'لانیکەم ١ وێنەی پێش پێویستە بۆ قبوڵکردن.'
+        : 'لانیکەم ٣ وێنەی پێش پێویستە بۆ قبوڵکردن.'
+    );
   }
   return {
     ...work,
@@ -343,11 +355,17 @@ export function addAfterPhoto(work: WorkState, userId: string): WorkState {
   return { ...work, afterCount: work.afterCount + 1 };
 }
 
-export function acceptAfterPhotos(work: WorkState, userId: string, now: string): WorkState {
+export function acceptAfterPhotos(
+  work: WorkState,
+  userId: string,
+  now: string,
+  minimum = WORK_PHOTO_MIN
+): WorkState {
+  const required = Math.max(1, minimum);
   if (work.takenById !== userId) {
     throw new WorkFlowError('NOT_TAKER_AFTER', 'تەنها کەسی وەرگر دەتوانێت وێنەی دوای بنێرێت.');
   }
-  if (work.status === 'completed' && work.afterCount >= WORK_PHOTO_MIN) {
+  if (work.status === 'completed' && work.afterCount >= required) {
     return work;
   }
   if (work.status !== 'done_checked') {
@@ -356,8 +374,13 @@ export function acceptAfterPhotos(work: WorkState, userId: string, now: string):
       'سەرەتا «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بنێرە.'
     );
   }
-  if (work.afterCount < WORK_PHOTO_MIN) {
-    throw new WorkFlowError('NEED_MORE_AFTER', 'لانیکەم ٣ وێنەی دوای پێویستە بۆ داخستن.');
+  if (work.afterCount < required) {
+    throw new WorkFlowError(
+      required === 1 ? 'NEED_ONE_AFTER' : 'NEED_MORE_AFTER',
+      required === 1
+        ? 'لانیکەم ١ وێنەی دوای پێویستە بۆ داخستن.'
+        : 'لانیکەم ٣ وێنەی دوای پێویستە بۆ داخستن.'
+    );
   }
   return {
     ...work,
