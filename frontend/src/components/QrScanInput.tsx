@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BrowserQRCodeReader } from '@zxing/browser';
+import { readQrFromPhoto } from '../lib/readQrPhoto';
 import { normalizeQrScanValue } from '../lib/qrScan';
 
 type QrScanInputProps = {
@@ -50,16 +50,13 @@ export default function QrScanInput({
   const readPhoto = async (file: File) => {
     setPhotoError(null);
     setReading(true);
-    const url = URL.createObjectURL(file);
     try {
-      const reader = new BrowserQRCodeReader();
-      const result = await reader.decodeFromImageUrl(url);
-      const found = applyScan(result.getText());
+      const text = await readQrFromPhoto(file);
+      const found = text ? applyScan(text) : false;
       if (!found) setPhotoError(t('qrScanner.photoNoCode'));
     } catch {
       setPhotoError(t('qrScanner.photoNoCode'));
     } finally {
-      URL.revokeObjectURL(url);
       setReading(false);
     }
   };
