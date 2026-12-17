@@ -76,7 +76,7 @@ export default function QrScanInput({
 
   const closeScanner = () => {
     setScannerOpen(false);
-    if (panelRef.current) panelRef.current.hidden = true;
+    if (panelRef.current) panelRef.current.style.display = 'none';
     releaseCamera();
   };
 
@@ -106,7 +106,7 @@ export default function QrScanInput({
     // Phones reject it when it waits for a render or a second request.
     const pending = requestScanCamera();
     setCameraError(null);
-    panel.hidden = false;
+    panel.style.display = 'flex';
     setScannerOpen(true);
     releaseCamera();
     video.muted = true;

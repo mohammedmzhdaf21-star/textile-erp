@@ -36,8 +36,8 @@ export default function QrScannerModal({
   return (
     <div
       ref={panelRef}
-      hidden={!open}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center"
+      style={{ display: open ? 'flex' : 'none' }}
     >
       <div
         className="w-full max-w-lg rounded-3xl bg-white p-4 shadow-2xl"
