@@ -17,6 +17,7 @@ const WorkCamera: React.FC<WorkCameraProps> = ({ kind, onSend }) => {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const sendingRef = useRef(false);
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -97,11 +98,13 @@ const WorkCamera: React.FC<WorkCameraProps> = ({ kind, onSend }) => {
   };
 
   const send = async () => {
-    if (!imageBase64 || busy) return;
+    if (!imageBase64 || sendingRef.current) return;
+    const shot = imageBase64;
+    sendingRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      await onSend(imageBase64);
+      await onSend(shot);
       setImageBase64(null);
       setPreviewUrl(null);
       setPhase('live');
@@ -110,6 +113,7 @@ const WorkCamera: React.FC<WorkCameraProps> = ({ kind, onSend }) => {
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : t('works.errors.FAILED'));
     } finally {
+      sendingRef.current = false;
       setBusy(false);
     }
   };
