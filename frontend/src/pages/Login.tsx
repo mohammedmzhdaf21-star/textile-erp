@@ -75,7 +75,7 @@ export default function Login() {
           <p
             className="mt-4 text-3xl font-bold text-black"
             dir="rtl"
-            style={{ fontFamily: '"Noto Sans Arabic", sans-serif' }}
+            style={{ fontFamily: '"IBM Plex Sans Arabic", sans-serif', fontWeight: 700 }}
           >
             {t("login.shopName")}
           </p>

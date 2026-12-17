@@ -66,6 +66,9 @@ describe('tailor receipt', () => {
       dir: 'rtl',
     });
     assert.match(html, /dir="rtl"/);
+    assert.match(html, /IBM Plex Sans Arabic/);
+    assert.match(html, /font-weight: 500/);
+    assert.match(html, /font-weight: 700/);
     assert.match(html, /&lt;Lana &amp; Co&gt;/);
     assert.doesNotMatch(html, /<Lana & Co>/);
   });
