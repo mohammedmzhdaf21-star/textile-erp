@@ -125,10 +125,20 @@ export function scanCameraMessageKey(error: unknown): ScanCameraMessageKey {
 
 type GetUserMedia = (constraints: MediaStreamConstraints) => Promise<MediaStream>;
 
+export const plainCameraConstraints: MediaStreamConstraints = { audio: false, video: true };
+export const backCameraConstraints: MediaStreamConstraints = {
+  audio: false,
+  video: { facingMode: { ideal: 'environment' } },
+};
+
+function stopTracks(stream: MediaStream) {
+  stream.getTracks().forEach((track) => track.stop());
+}
+
 /**
- * Ask for the camera during the tap that opened the scanner.
- * A later effect is too late for phones: the browser answers with
- * "not allowed by the user agent" even when the person did not deny it.
+ * Ask for any camera first. A back-camera constraint is what some phones
+ * reject with "not allowed by the user agent" before they show a prompt.
+ * After permission is granted, switch to the back camera when it is there.
  */
 export async function requestScanCamera(getUserMedia?: GetUserMedia): Promise<MediaStream> {
   const request =
@@ -142,21 +152,11 @@ export async function requestScanCamera(getUserMedia?: GetUserMedia): Promise<Me
       return navigator.mediaDevices.getUserMedia(constraints);
     });
 
-  const attempts: MediaStreamConstraints[] = [
-    { audio: false, video: { facingMode: { ideal: 'environment' } } },
-    { audio: false, video: true },
-  ];
-  let last: unknown;
-  for (const constraints of attempts) {
-    try {
-      return await request(constraints);
-    } catch (error) {
-      last = error;
-      const name = error && typeof error === 'object' && 'name' in error ? String((error as { name?: unknown }).name) : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
-        throw error;
-      }
-    }
+  const opened = await request(plainCameraConstraints);
+  stopTracks(opened);
+  try {
+    return await request(backCameraConstraints);
+  } catch {
+    return request(plainCameraConstraints);
   }
-  throw last instanceof Error ? last : Object.assign(new Error('camera unavailable'), { name: 'NotFoundError' });
 }
