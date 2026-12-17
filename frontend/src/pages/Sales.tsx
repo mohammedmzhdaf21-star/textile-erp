@@ -16,7 +16,7 @@ import {
   availableMetersForScanItem,
   cutPieceForSale,
 } from '../lib/pieceCut';
-import { completeCuttingTasksAfterRollToPiece, maybeCreateCuttingTaskAfterPieceSale } from '../lib/cuttingTasks';
+import { completeCuttingTasksAfterRollToPiece } from '../lib/cuttingTasks';
 import { getColorLabel } from '../lib/colorLabels';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 import { BRANCH_CODE_BY_ID, BRANCH_ID_BY_CODE, getSalesBranches, resolveBranchId } from '../lib/inventoryCodes';
@@ -27,7 +27,6 @@ import {
   itemSubCode,
   type RollInventoryItem,
 } from '../lib/rollToPiece';
-import type { BranchCode } from '../lib/taskSettings';
 import {
   formatPackageComponentsSold,
   formatPackageStockSummary,
@@ -992,11 +991,11 @@ const SalesView: React.FC = () => {
       // Retry once on server/network errors
       let attempt = 0;
       const maxAttempts = 2;
-      let saleId: string | undefined;
+      let rollCutWorks = 0;
       while (attempt < maxAttempts) {
         try {
           const saleResponse = await api.post('/sales', payload);
-          saleId = saleResponse.data?.sale?.id;
+          rollCutWorks = Number(saleResponse.data?.sale?.rollCutWorks ?? 0);
           break;
         } catch (postErr: any) {
           attempt += 1;
@@ -1010,21 +1009,7 @@ const SalesView: React.FC = () => {
           throw postErr;
         }
       }
-      let cuttingTasksCreated = 0;
-      for (const line of cart) {
-        if (line.type !== 'inventory' || line.soldAsUnit !== 'PIECE') continue;
-        try {
-          const task = await maybeCreateCuttingTaskAfterPieceSale({
-            soldItemId: line.inventoryItemId,
-            saleId,
-            branchCode: (line.sourceBranch as BranchCode) || (branch as BranchCode),
-            assignedTo: 'Inventory team',
-          });
-          if (task) cuttingTasksCreated += 1;
-        } catch (taskError) {
-          console.warn('Failed to evaluate cutting task after piece sale', taskError);
-        }
-      }
+      const cuttingTasksCreated = rollCutWorks;
       setSuccessMessage(
         cuttingTasksCreated > 0
           ? t('sales.saleCreatedWithTasks', { branch, total: formatCurrency(saleTotal), count: cuttingTasksCreated })

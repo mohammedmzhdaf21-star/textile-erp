@@ -21,6 +21,7 @@ import {
   type WorkStatus,
   WorkFlowError,
 } from './branchWorkFlow';
+import { noteWithoutRollCutMarker } from './rollCutTask';
 import {
   allowedSecondsFromMinutes,
   fallbackPausedSeconds,
@@ -197,7 +198,7 @@ function toDto(row: WorkRow): BranchWorkDto {
     branch: branchIdToCode(row.branchId) || row.branch.code,
     branchName: row.branch.name,
     title: row.title,
-    note: row.note,
+    note: noteWithoutRollCutMarker(row.note),
     requirement: row.requirement === 'optional' ? 'optional' : 'required',
     status: row.status as WorkStatus,
     createdAt: row.createdAt.toISOString(),
