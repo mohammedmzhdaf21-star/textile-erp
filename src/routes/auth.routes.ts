@@ -1,7 +1,14 @@
 import { Router, Request, Response } from 'express';
 import { loginUser, logoutUser, refreshAccessToken, registerEmployee, listPublicBranches } from '../lib/auth';
+import { isClosedDatabaseConnection } from '../lib/databaseConnection';
 import { getEmployeeAuthProfile } from '../lib/employees';
 import { authenticate } from '../middleware/authenticate';
+
+const RECONNECT_MESSAGE = 'The shop database is reconnecting. Try again.';
+
+function databaseUnavailable(error: unknown, message: string) {
+  return isClosedDatabaseConnection(error) || message.includes('reconnecting');
+}
 
 const router = Router();
 
@@ -81,6 +88,9 @@ router.post('/login', async (req: Request, res: Response) => {
   } catch (error: any) {
     const msg = error.message || 'Login failed';
 
+    if (databaseUnavailable(error, msg)) {
+      return res.status(503).json({ error: RECONNECT_MESSAGE });
+    }
     if (error.code === 'DEVICE_SIGN_IN_PENDING') {
       return res.status(403).json({ error: msg, code: error.code });
     }
