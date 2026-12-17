@@ -31,6 +31,19 @@ select,
 textarea,
 label {
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+button:not(.sidebar-toggle):active {
+  transform: scale(0.98);
+}
+
+button.sidebar-toggle {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Kurdish uses IBM Plex Sans Arabic: Medium for text, Bold for emphasis. */
@@ -159,6 +172,7 @@ html[lang="ckb"] b {
   .app-shell__main {
     min-height: 100vh;
     padding-left: 0;
+    transition: padding-left 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .app-shell__main--with-sidebar {
@@ -185,13 +199,12 @@ html[lang="ckb"] b {
       inset 0 1px 0 rgba(255, 255, 255, 0.85);
     transform: translateX(0);
     opacity: 1;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-panel--closed {
     transform: translateX(calc(-100% - 12px));
-    opacity: 0;
     pointer-events: none;
-    box-shadow: none;
   }
 
   .sidebar-panel--open {
@@ -231,18 +244,6 @@ html[lang="ckb"] b {
   .sidebar-panel__footer {
   }
 
-  .sidebar-panel--closed .sidebar-nav-item,
-  .sidebar-panel--closed .sidebar-panel__footer {
-    opacity: 0;
-    transform: translateX(-12px);
-  }
-
-  .sidebar-panel--open .sidebar-nav-item,
-  .sidebar-panel--open .sidebar-panel__footer {
-    opacity: 1;
-    transform: translateX(0);
-  }
-
   .sidebar-nav-item {
   }
 
@@ -250,6 +251,7 @@ html[lang="ckb"] b {
     @apply fixed inset-0 z-30 border-0 bg-black/25 p-0 lg:hidden;
     opacity: 0;
     pointer-events: none;
+    transition: opacity 0.32s ease;
   }
 
   .sidebar-backdrop--visible {
@@ -267,18 +269,17 @@ html[lang="ckb"] b {
       0 10px 40px rgba(15, 15, 15, 0.28),
       0 0 0 1px rgba(233, 30, 99, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  }
-
-  .sidebar-toggle:active {
-    transform: none;
+    left: 1rem;
+    transform: translateX(0);
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-toggle--open {
-    left: calc(16rem - 1.35rem);
+    transform: translateX(calc(16rem - 2.35rem));
   }
 
   .sidebar-toggle--closed {
-    left: 1rem;
+    transform: translateX(0);
   }
 
   .sidebar-toggle__glow {
@@ -302,6 +303,7 @@ html[lang="ckb"] b {
   .sidebar-toggle__line {
     @apply block h-[2px] w-4 rounded-full bg-white;
     box-shadow: 0 0 8px rgba(233, 30, 99, 0.45);
+    transition: transform 0.2s ease, opacity 0.2s ease, width 0.2s ease;
   }
 
   .sidebar-toggle--open .sidebar-toggle__line--top {
@@ -346,7 +348,7 @@ html[lang="ckb"] b {
     }
 
     .sidebar-toggle--open {
-      left: calc(16rem - 1.1rem);
+      transform: translateX(calc(16rem - 2.1rem));
     }
   }
 

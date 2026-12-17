@@ -12,7 +12,7 @@ const SidebarToggle: React.FC<SidebarToggleProps> = ({ isOpen, onToggle }) => {
   return (
     <button
       type="button"
-      onPointerDown={(event) => {
+      onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
         onToggle();
