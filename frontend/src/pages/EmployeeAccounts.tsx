@@ -385,32 +385,45 @@ export default function EmployeeAccounts() {
                 </span>
               </label>
             ) : null}
-            {showAccessPanel ? (
-              <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={form.allowedSections.includes("tailors")}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    setForm((current) => ({
-                      ...current,
-                      allowedSections: checked
-                        ? current.allowedSections.includes("tailors")
-                          ? current.allowedSections
-                          : [...current.allowedSections, "tailors"]
-                        : current.allowedSections.filter((section) => section !== "tailors"),
-                    }));
-                  }}
-                />
-                <span>
-                  <span className="font-medium text-gray-700">{t("employeeAccounts.canSeeTailors")}</span>
-                  <span className="mt-0.5 block text-xs text-gray-500">
-                    {t("employeeAccounts.canSeeTailorsHint")}
-                  </span>
-                </span>
-              </label>
-            ) : null}
+            {showAccessPanel
+              ? (
+                  [
+                    ["tailors", "employeeAccounts.canSeeTailors", "employeeAccounts.canSeeTailorsHint"],
+                    [
+                      "attendanceCheckIn",
+                      "employeeAccounts.canSeeCheckIn",
+                      "employeeAccounts.canSeeCheckInHint",
+                    ],
+                    ["attendance", "employeeAccounts.canSeeBranchQr", "employeeAccounts.canSeeBranchQrHint"],
+                  ] as const
+                ).map(([key, labelKey, hintKey]) => (
+                  <label
+                    key={key}
+                    className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={form.allowedSections.includes(key)}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setForm((current) => ({
+                          ...current,
+                          allowedSections: checked
+                            ? current.allowedSections.includes(key)
+                              ? current.allowedSections
+                              : [...current.allowedSections, key]
+                            : current.allowedSections.filter((section) => section !== key),
+                        }));
+                      }}
+                    />
+                    <span>
+                      <span className="font-medium text-gray-700">{t(labelKey)}</span>
+                      <span className="mt-0.5 block text-xs text-gray-500">{t(hintKey)}</span>
+                    </span>
+                  </label>
+                ))
+              : null}
             <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
               <input
                 type="checkbox"
@@ -545,11 +558,22 @@ export default function EmployeeAccounts() {
                       )}
                       {employee.role !== "ADMIN" &&
                         employee.role !== "MANAGER" &&
-                        employee.allowedSections?.includes("tailors") && (
-                        <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">
-                          {t("employeeAccounts.canSeeTailors")}
-                        </span>
-                      )}
+                        (
+                          [
+                            ["tailors", "employeeAccounts.canSeeTailors"],
+                            ["attendanceCheckIn", "employeeAccounts.canSeeCheckIn"],
+                            ["attendance", "employeeAccounts.canSeeBranchQr"],
+                          ] as const
+                        ).map(([key, labelKey]) =>
+                          employee.allowedSections?.includes(key) ? (
+                            <span
+                              key={key}
+                              className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800"
+                            >
+                              {t(labelKey)}
+                            </span>
+                          ) : null
+                        )}
                       {employee.isTailor && (
                         <span className="rounded-full bg-magenta-100 px-2.5 py-0.5 text-xs font-semibold text-magenta-700">
                           {t("employeeAccounts.tailorAccount")}

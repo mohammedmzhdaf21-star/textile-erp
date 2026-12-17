@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { authenticate, requireRole } from '../middleware/authenticate';
+import { authenticate } from '../middleware/authenticate';
 import {
+  canViewAttendanceTablet,
   getOrCreateDailyAttendanceQr,
   listAttendanceRecords,
   recordAttendanceCheckIn,
@@ -10,8 +11,13 @@ const router = Router();
 
 router.use(authenticate);
 
-router.get('/qr', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
+router.get('/qr', async (req: Request, res: Response) => {
   try {
+    const allowed = await canViewAttendanceTablet(req.user!.userId, req.user!.role);
+    if (!allowed) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
     const branchId = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
     if (!branchId) {
       return res.status(400).json({ error: 'branchId is required' });
@@ -57,12 +63,14 @@ router.get('/records', async (req: Request, res: Response) => {
     const employeeId =
       typeof req.query.employeeId === 'string' ? req.query.employeeId.trim() : undefined;
 
+    const canViewBranchTablet = await canViewAttendanceTablet(req.user!.userId, req.user!.role);
     const records = await listAttendanceRecords({
       viewerId: req.user!.userId,
       viewerRole: req.user!.role,
       branchId,
       attendanceDay,
       employeeId,
+      canViewBranchTablet,
     });
 
     return res.status(200).json({ records });

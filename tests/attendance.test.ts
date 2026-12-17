@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   ATTENDANCE_RESET_HOUR,
+  allowsAttendanceTablet,
   buildAttendanceQrValue,
   getAttendanceDayKey,
   getAttendanceWindow,
@@ -32,6 +33,16 @@ describe('getAttendanceWindow', () => {
     assert.equal(validFrom.toISOString(), '2026-09-10T03:00:00.000Z');
     assert.equal(validUntil.toISOString(), '2026-09-11T02:59:59.999Z');
     assert.equal(ATTENDANCE_RESET_HOUR, 6);
+  });
+});
+
+describe('allowsAttendanceTablet', () => {
+  it('lets an admin open the tablet and hides it from a restricted employee', () => {
+    assert.equal(allowsAttendanceTablet('ADMIN', null), true);
+    assert.equal(allowsAttendanceTablet('MANAGER', ['sales']), true);
+    assert.equal(allowsAttendanceTablet('EMPLOYEE', ['sales', 'taskEmployee']), false);
+    assert.equal(allowsAttendanceTablet('EMPLOYEE', ['sales', 'attendance']), true);
+    assert.equal(allowsAttendanceTablet('TRUSTEE', null), true);
   });
 });
 

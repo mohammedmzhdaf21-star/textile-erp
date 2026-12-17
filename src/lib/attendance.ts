@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { prisma } from './prisma';
-import { roleHasFullAccess } from './employeeSections';
+import { parseAllowedSections, roleHasFullAccess } from './employeeSections';
 
 export const ATTENDANCE_RESET_HOUR = 6;
 export const ATTENDANCE_TIMEZONE = process.env.ATTENDANCE_TIMEZONE || 'Asia/Baghdad';
@@ -205,6 +205,25 @@ async function assertBranchExists(branchId: string) {
   return branch;
 }
 
+/** Admins, managers, and accounts granted the branch QR section can open the tablet. */
+export function allowsAttendanceTablet(
+  role: string,
+  sections: readonly string[] | null | undefined
+) {
+  if (roleHasFullAccess(role)) return true;
+  if (!sections || sections.length === 0) return true;
+  return sections.includes('attendance');
+}
+
+export async function canViewAttendanceTablet(employeeId: string, role: string) {
+  if (roleHasFullAccess(role)) return true;
+  const employee = await prisma.employee.findUnique({
+    where: { id: employeeId },
+    select: { allowedSections: true },
+  });
+  return allowsAttendanceTablet(role, parseAllowedSections(employee?.allowedSections));
+}
+
 export async function getOrCreateDailyAttendanceQr(branchId: string, now: Date = new Date()) {
   await assertBranchExists(branchId);
 
@@ -380,6 +399,7 @@ export async function listAttendanceRecords(input: {
   branchId?: string;
   attendanceDay?: string;
   employeeId?: string;
+  canViewBranchTablet?: boolean;
 }) {
   const day = input.attendanceDay ?? getAttendanceDayKey();
   const where: {
@@ -392,7 +412,7 @@ export async function listAttendanceRecords(input: {
     where.branchId = input.branchId;
   }
 
-  if (roleHasFullAccess(input.viewerRole)) {
+  if (roleHasFullAccess(input.viewerRole) || input.canViewBranchTablet) {
     if (input.employeeId) {
       where.employeeId = input.employeeId;
     }

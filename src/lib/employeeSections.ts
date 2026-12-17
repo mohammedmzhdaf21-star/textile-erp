@@ -30,7 +30,6 @@ export const DEFAULT_EMPLOYEE_SECTIONS: EmployeeSectionKey[] = [
   'dailySales',
   'historySales',
   'taskEmployee',
-  'attendanceCheckIn',
   'customerQueue',
 ];
 

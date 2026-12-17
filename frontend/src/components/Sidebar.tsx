@@ -67,7 +67,7 @@ const navigation: Array<NavItem | NavGroup> = [
     id: 'attendance',
     labelKey: 'nav.attendance',
     items: [
-      { to: '/attendance', labelKey: 'nav.attendanceQr', end: true, adminOnly: true },
+      { to: '/attendance', labelKey: 'nav.attendanceQr', end: true },
       { to: '/attendance/check-in', labelKey: 'nav.attendanceCheckIn', end: true },
     ],
   },
