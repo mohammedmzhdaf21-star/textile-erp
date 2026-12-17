@@ -42,6 +42,52 @@ export function pauseTimer(timer: WorkTimer, nowMs: number): WorkTimer {
   };
 }
 
+export type TimerMark = {
+  action: 'play' | 'pause';
+  at: string;
+  elapsedSeconds: number;
+};
+
+export function parseTimerMarks(value: unknown): TimerMark[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const row = item as Record<string, unknown>;
+    const action = row.action === 'play' || row.action === 'pause' ? row.action : null;
+    const at = typeof row.at === 'string' ? row.at : '';
+    const elapsedSeconds = typeof row.elapsedSeconds === 'number' ? Math.max(0, Math.floor(row.elapsedSeconds)) : null;
+    if (!action || !Number.isFinite(Date.parse(at)) || elapsedSeconds == null) return [];
+    return [{ action, at, elapsedSeconds }];
+  });
+}
+
+/** Seconds the clock stayed paused between a pause and the next play, or until the task was finished. */
+export function pausedSecondsFromMarks(marks: TimerMark[], finishedAt?: string | null): number {
+  const ordered = marks.slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  let paused = 0;
+  for (let index = 0; index < ordered.length; index += 1) {
+    const mark = ordered[index]!;
+    if (mark.action !== 'pause') continue;
+    const next = ordered[index + 1];
+    const end = next ? Date.parse(next.at) : finishedAt ? Date.parse(finishedAt) : Number.NaN;
+    const start = Date.parse(mark.at);
+    if (Number.isFinite(end) && end > start) paused += Math.floor((end - start) / 1000);
+  }
+  return paused;
+}
+
+/** For a finished task that has no saved pause and play marks. */
+export function fallbackPausedSeconds(input: {
+  playedSeconds: number;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+}): number | null {
+  if (!input.startedAt || !input.finishedAt) return null;
+  const span = Math.floor((Date.parse(input.finishedAt) - Date.parse(input.startedAt)) / 1000);
+  if (!Number.isFinite(span) || span < 0) return null;
+  return Math.max(0, span - Math.max(0, Math.floor(input.playedSeconds)));
+}
+
 export function formatClock(totalSeconds: number): string {
   const sign = totalSeconds < 0 ? '-' : '';
   const abs = Math.abs(Math.trunc(totalSeconds));

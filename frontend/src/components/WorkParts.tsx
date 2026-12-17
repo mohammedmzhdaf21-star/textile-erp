@@ -94,6 +94,33 @@ export function WorkGallery({
   );
 }
 
+export function WorkTimerLog({ work }: { work: BranchWork }) {
+  const { t } = useTranslation();
+  const played = work.playedSeconds ?? 0;
+  const paused = work.pausedSeconds ?? 0;
+  const marks = work.timerEvents ?? [];
+  if (played === 0 && paused === 0 && marks.length === 0) return null;
+
+  return (
+    <div className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+      <p className="text-sm font-semibold text-black">{t('works.history.played', { time: formatClock(played) })}</p>
+      <p className="mt-1 text-sm font-semibold text-black">{t('works.history.paused', { time: formatClock(paused) })}</p>
+      {marks.length > 0 ? (
+        <ul className="mt-3 space-y-1 text-sm text-gray-700">
+          {marks.map((mark, index) => (
+            <li key={`${mark.at}-${index}`} className="flex justify-between gap-3">
+              <span>{mark.action === 'pause' ? t('works.history.pauseMark') : t('works.history.playMark')}</span>
+              <span className="text-end font-medium text-black">
+                {formatWorkTime(mark.at)} · {t('works.history.usedAtMark', { time: formatClock(mark.elapsedSeconds) })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function WorkTimes({ work }: { work: BranchWork }) {
   const { t } = useTranslation();
   const rows: Array<[string, string | null]> = [
