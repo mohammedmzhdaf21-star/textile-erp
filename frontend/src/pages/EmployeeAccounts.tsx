@@ -32,7 +32,6 @@ const DEFAULT_SECTIONS: DashboardSectionKey[] = [
   "dailySales",
   "historySales",
   "taskEmployee",
-  "tailors",
 ];
 
 const emptyForm = () => ({
@@ -386,14 +385,48 @@ export default function EmployeeAccounts() {
                 </span>
               </label>
             ) : null}
+            {showAccessPanel ? (
+              <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={form.allowedSections.includes("tailors")}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setForm((current) => ({
+                      ...current,
+                      allowedSections: checked
+                        ? current.allowedSections.includes("tailors")
+                          ? current.allowedSections
+                          : [...current.allowedSections, "tailors"]
+                        : current.allowedSections.filter((section) => section !== "tailors"),
+                    }));
+                  }}
+                />
+                <span>
+                  <span className="font-medium text-gray-700">{t("employeeAccounts.canSeeTailors")}</span>
+                  <span className="mt-0.5 block text-xs text-gray-500">
+                    {t("employeeAccounts.canSeeTailorsHint")}
+                  </span>
+                </span>
+              </label>
+            ) : null}
             <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
               <input
                 type="checkbox"
                 className="mt-0.5"
                 checked={form.isTailor}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, isTailor: event.target.checked }))
-                }
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setForm((current) => ({
+                    ...current,
+                    isTailor: checked,
+                    allowedSections:
+                      checked && !current.allowedSections.includes("tailors")
+                        ? [...current.allowedSections, "tailors"]
+                        : current.allowedSections,
+                  }));
+                }}
               />
               <span>
                 <span className="font-medium text-gray-700">{t("employeeAccounts.tailorAccount")}</span>
@@ -508,6 +541,13 @@ export default function EmployeeAccounts() {
                       {employee.canEditInventory && employee.role !== "ADMIN" && employee.role !== "MANAGER" && (
                         <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">
                           {t("employeeAccounts.canEditInventory")}
+                        </span>
+                      )}
+                      {employee.role !== "ADMIN" &&
+                        employee.role !== "MANAGER" &&
+                        employee.allowedSections?.includes("tailors") && (
+                        <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">
+                          {t("employeeAccounts.canSeeTailors")}
                         </span>
                       )}
                       {employee.isTailor && (
