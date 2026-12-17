@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import WorkCamera from '../components/WorkCamera';
-import { statusText, WorkClock, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
 import { formatClock as formatTaskClock } from '../lib/workTimer';
 import { useShopBranches } from '../lib/useShopBranches';
@@ -289,8 +289,6 @@ const TaskEmployee: React.FC = () => {
             onPlay={() => void setTimer('play')}
           />
           <WorkTimes work={detail} />
-          <WorkGallery workId={detail.id} photos={detail.beforePhotos} label={t('works.history.beforePhotos', { count: detail.beforePhotos.length })} />
-          <WorkGallery workId={detail.id} photos={detail.afterPhotos} label={t('works.history.afterPhotos', { count: detail.afterPhotos.length })} />
 
           {detail.status === 'open' ? (
             <div className="mt-4 grid gap-2">
