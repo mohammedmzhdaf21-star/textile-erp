@@ -55,5 +55,16 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
     assert.match(ensureSrc, /9>&-/);
     assert.match(supervisorSrc, /https:\/\/\[\^\\s/);
     assert.match(watchdogSrc, /https:\/\/\[\^\\s/);
+    assert.match(watchdogSrc, /error code: 1033/);
+    assert.match(watchdogSrc, /repair_public_camera/);
+    assert.match(watchdogSrc, /public camera still unusable after repair/);
+    assert.doesNotMatch(
+      watchdogSrc,
+      /textile-bots systemd unit inactive"\n  fi\n  exit 0/
+    );
+    assert.match(supervisorSrc, /error code: 1033/);
+    assert.match(ensureSrc, /error code: 1033/);
+    assert.match(ensureSrc, /camera_url_usable_for_webview "\$url"/);
+    assert.match(ensureSrc, /still not usable in Telegram WebView/);
   });
 });

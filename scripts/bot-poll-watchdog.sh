@@ -49,7 +49,56 @@ restart_systemd_bots() {
   systemctl restart textile-bots >>"$LOG" 2>&1 || true
 }
 
+camera_response_unusable() {
+  local code="$1"
+  local body="$2"
+  if [[ "$code" != "200" ]]; then
+    return 0
+  fi
+  if printf '%s' "$body" | grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error|Visit Site|You are about to visit|ERR_NGROK'; then
+    return 0
+  fi
+  if ! printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js'; then
+    return 0
+  fi
+  return 1
+}
+
+repair_public_camera() {
+  local local_code public_url cam_tmp pub_code cam_body
+  local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3099/ 2>/dev/null || true)"
+  [[ "$local_code" == "200" ]] || return 0
+  public_url="$(camera_public_url || true)"
+  cam_tmp="$(mktemp)"
+  pub_code="000"
+  cam_body=""
+  if [[ -n "${public_url:-}" ]]; then
+    pub_code="$(curl -sS -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' -o "$cam_tmp" -w '%{http_code}' --max-time 12 "${public_url%/}/" 2>/dev/null || true)"
+    cam_body="$(head -c 1200 "$cam_tmp" 2>/dev/null || true)"
+  fi
+  rm -f "$cam_tmp"
+  if [[ -z "${public_url:-}" ]] || camera_response_unusable "${pub_code:-000}" "$cam_body"; then
+    log "public camera not usable in Telegram WebView (HTTP ${pub_code:-000}) — repair HTTPS tunnel"
+    CAMERA_HTTPS_SKIP_BOT_RESTART=1 bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG" 2>&1 || true
+    public_url="$(camera_public_url || true)"
+    cam_tmp="$(mktemp)"
+    pub_code="000"
+    cam_body=""
+    if [[ -n "${public_url:-}" ]]; then
+      pub_code="$(curl -sS -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' -o "$cam_tmp" -w '%{http_code}' --max-time 12 "${public_url%/}/" 2>/dev/null || true)"
+      cam_body="$(head -c 1200 "$cam_tmp" 2>/dev/null || true)"
+    fi
+    rm -f "$cam_tmp"
+    if [[ -z "${public_url:-}" ]] || camera_response_unusable "${pub_code:-000}" "$cam_body"; then
+      log "public camera still unusable after repair (HTTP ${pub_code:-000}) url=${public_url:-missing}"
+    else
+      log "public camera restored ${public_url}"
+    fi
+  fi
+}
+
 # Vultr production runs systemd (no PM2). Restart the unit when polls go stale.
+# Camera repair must still run here. An early exit used to leave a Cloudflare 1033 URL in place.
 if [[ ! -x "$PM2" ]]; then
   if systemd_unit_active && [[ -f "$HEARTBEAT" ]]; then
     age="$(heartbeat_age)"
@@ -61,6 +110,7 @@ if [[ ! -x "$PM2" ]]; then
   else
     log "ERROR: pm2 missing at $PM2 and textile-bots systemd unit inactive"
   fi
+  repair_public_camera
   exit 0
 fi
 
@@ -149,21 +199,11 @@ else
   fi
 fi
 
-local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3099/ 2>/dev/null || echo 000)"
+local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3099/ 2>/dev/null || true)"
 if [[ "$local_code" == "200" ]]; then
-  public_url="$(camera_public_url || true)"
-  if [[ -n "${public_url:-}" ]]; then
-    cam_tmp="$(mktemp)"
-    pub_code="$(curl -sS -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' -o "$cam_tmp" -w '%{http_code}' --max-time 12 "${public_url%/}/" 2>/dev/null || echo 000)"
-    cam_body="$(head -c 1200 "$cam_tmp" 2>/dev/null || true)"
-    rm -f "$cam_tmp"
-    if [[ "$pub_code" != "200" ]] || ! printf '%s' "$cam_body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js' || printf '%s' "$cam_body" | grep -qiE 'Visit Site|You are about to visit|ERR_NGROK'; then
-      log "public camera not usable in Telegram WebView (HTTP ${pub_code}) — repair HTTPS tunnel"
-      CAMERA_HTTPS_SKIP_BOT_RESTART=1 bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG" 2>&1 || true
-    fi
-  fi
+  repair_public_camera
 else
-  log "local camera HTTP ${local_code} — restart textile-telegram-bot"
+  log "local camera HTTP ${local_code:-000} — restart textile-telegram-bot"
   "$PM2" restart textile-telegram-bot --update-env >>"$LOG" 2>&1 || true
 fi
 

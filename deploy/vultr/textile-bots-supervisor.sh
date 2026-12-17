@@ -99,7 +99,7 @@ camera_url_webview_ok() {
   body="$(head -c 1200 "$tmp" 2>/dev/null || true)"
   rm -f "$tmp"
   [[ "$code" == "200" ]] || return 1
-  if printf '%s' "$body" | grep -qiE 'Visit Site|You are about to visit|ERR_NGROK'; then
+  if printf '%s' "$body" | grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error|Visit Site|You are about to visit|ERR_NGROK'; then
     return 1
   fi
   printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js'

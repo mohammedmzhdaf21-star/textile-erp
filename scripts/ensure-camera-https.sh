@@ -49,7 +49,13 @@ pm2_cmd() {
 
 http_code() {
   local url="$1"
-  curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$url" 2>/dev/null || echo 000
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$url" 2>/dev/null || true)"
+  if [[ "$code" =~ ^[0-9]{3}$ ]]; then
+    echo "$code"
+  else
+    echo 000
+  fi
 }
 
 # Telegram iOS Mini App uses a Safari-like UA. ngrok-free serves an interstitial to those
@@ -60,10 +66,14 @@ camera_url_usable_for_webview() {
   local url="$1"
   local tmp code body
   tmp="$(mktemp)"
-  code="$(curl -s -A "$IPHONE_SAFARI_UA" -o "$tmp" -w '%{http_code}' --max-time 15 "${url%/}/" 2>/dev/null || echo 000)"
+  code="$(curl -s -A "$IPHONE_SAFARI_UA" -o "$tmp" -w '%{http_code}' --max-time 15 "${url%/}/" 2>/dev/null || true)"
   body="$(head -c 800 "$tmp" 2>/dev/null || true)"
   rm -f "$tmp"
   if [[ "$code" != "200" ]]; then
+    return 1
+  fi
+  # Cloudflare Tunnel error pages, including 1033, must never stay as the Mini App URL.
+  if printf '%s' "$body" | grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error'; then
     return 1
   fi
   # ngrok free browser warning / interstitial
@@ -213,7 +223,7 @@ _start_quick_tunnel_once() {
       break
     fi
     url="$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$QUICK_LOG" 2>/dev/null | tail -1 || true)"
-    if [[ -n "$url" && "$(http_code "${url}/")" == "200" ]]; then
+    if [[ -n "$url" ]] && camera_url_usable_for_webview "$url"; then
       echo "$url"
       return 0
     fi
@@ -337,11 +347,19 @@ PUBLIC="$(start_quick_tunnel)" || {
   exit 1
 }
 TARGET="${PUBLIC%/}"
+if ! camera_url_usable_for_webview "$TARGET"; then
+  log "ensure-camera-https: ERROR new tunnel URL is not the Mini App (${TARGET}) — not writing CAMERA_WEBAPP_URL"
+  exit 1
+fi
 write_camera_url "$TARGET"
 log "ensure-camera-https: CAMERA_WEBAPP_URL=$TARGET"
 for _ in $(seq 1 20); do
-  [[ "$(http_code "${TARGET}/")" == "200" ]] && break
+  camera_url_usable_for_webview "$TARGET" && break
   sleep 1
 done
+if ! camera_url_usable_for_webview "$TARGET"; then
+  log "ensure-camera-https: ERROR CAMERA_WEBAPP_URL still not usable in Telegram WebView ($TARGET)"
+  exit 1
+fi
 pm2_restart_bot
 log "ensure-camera-https: done"
