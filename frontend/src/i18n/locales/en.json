@@ -1450,7 +1450,8 @@
     "camera": {
       "beforeTitle": "Before photo (camera only)",
       "afterTitle": "After photo (camera only)",
-      "liveOnly": "The photo has to be taken now with the camera. Gallery and files are not accepted.",
+      "liveOnly": "The photo has to be taken now with the camera. Gallery and files are not accepted. Each send needs a new photo.",
+      "sentNext": "Sent. Take a new photo for the next one.",
       "unsupported": "This device has no camera.",
       "denied": "The camera could not be opened. Allow camera access.\n{{detail}}",
       "notReady": "The camera is not ready yet.",
@@ -1550,6 +1551,7 @@
       "NOT_COMPLETED": "Only a finished task can be changed or revoked.",
       "PHOTO_TOO_SMALL": "The photo is too small.",
       "PHOTO_INVALID": "The photo has to be taken with the camera.",
+      "PHOTO_DUPLICATE": "That picture was already sent. Take a new one.",
       "PHOTO_MISSING": "The photo was not found.",
       "FORBIDDEN": "You cannot do that.",
       "BAD_SCOPE": "Unknown list."

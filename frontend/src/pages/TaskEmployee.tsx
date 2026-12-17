@@ -354,7 +354,7 @@ function PhotoCapture({
   return (
     <div className="mt-4">
       <p className="text-sm">{hint}</p>
-      {count < 10 ? <WorkCamera kind={kind} onSend={onSend} /> : <p className="mt-3 text-sm">{t('works.point.photoFull')}</p>}
+      {count < 10 ? <WorkCamera key={`${kind}-${count}`} kind={kind} onSend={onSend} /> : <p className="mt-3 text-sm">{t('works.point.photoFull')}</p>}
       {count >= 3 ? (
         <button
           type="button"

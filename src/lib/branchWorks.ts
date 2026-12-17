@@ -389,6 +389,14 @@ async function addWorkPhoto(id: string, userId: string, kind: 'before' | 'after'
       const state = toState(row);
       if (kind === 'before') addBeforePhoto(state, userId);
       else addAfterPhoto(state, userId);
+      const alreadySent = row.photos.some((photo) => {
+        if (photo.kind !== kind) return false;
+        const stored = readStoredFile(photo.path);
+        return stored ? fs.readFileSync(stored).equals(buffer) : false;
+      });
+      if (alreadySent) {
+        throw new WorkFlowError('PHOTO_DUPLICATE', 'ئەم وێنەیە پێشتر نێردراوە. وێنەیەکی نوێ بگرە.');
+      }
       ensurePhotosDir();
       fs.writeFileSync(absolute, buffer);
       wrote = true;

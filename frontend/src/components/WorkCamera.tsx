@@ -102,6 +102,11 @@ const WorkCamera: React.FC<WorkCameraProps> = ({ kind, onSend }) => {
     setError(null);
     try {
       await onSend(imageBase64);
+      setImageBase64(null);
+      setPreviewUrl(null);
+      setPhase('live');
+      setStatus(t('works.camera.sentNext'));
+      void startCamera();
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : t('works.errors.FAILED'));
     } finally {
