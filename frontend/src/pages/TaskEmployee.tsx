@@ -51,30 +51,21 @@ const TaskEmployee: React.FC = () => {
 
   const openByBranch = (code: string) => openWorks.filter((work) => work.branch === code);
 
-  const showOpen = async (code?: string | null) => {
+  const showOpen = (code?: string | null) => {
     setMessage(null);
     setError(null);
-    let rows = openWorks;
-    try {
-      rows = (await load()).openRows;
-    } catch (loadError) {
-      setError(workErrorMessage(loadError, t));
-      return;
-    }
     if (code) {
       setBranchCode(code);
       setScreen('open');
-      return;
+    } else if (openWorks.length === 0) {
+      setScreen('branches');
+    } else {
+      const openBranches = branches.filter((branch) => openWorks.some((work) => work.branch === branch.code));
+      const nextCode = openBranches.length === 1 ? openBranches[0].code : null;
+      setBranchCode(nextCode);
+      setScreen(nextCode ? 'open' : 'branches');
     }
-    if (rows.length === 0) {
-      setScreen('home');
-      setError(t('works.point.noneOpen'));
-      return;
-    }
-    const openBranches = branches.filter((branch) => rows.some((work) => work.branch === branch.code));
-    const nextCode = code ?? (openBranches.length === 1 ? openBranches[0].code : null);
-    setBranchCode(nextCode);
-    setScreen(nextCode ? 'open' : 'branches');
+    void load().catch((loadError) => setError(workErrorMessage(loadError, t)));
   };
 
   const openDetail = (work: BranchWork) => {
@@ -181,12 +172,13 @@ const TaskEmployee: React.FC = () => {
   const homeRows = [
     [
       { id: 'tasks', label: t('works.buttons.tasks'), onClick: () => void showOpen() },
-      { id: 'mine', label: t('works.buttons.myTasks'), onClick: () => { setMessage(null); setError(null); void load().then(() => setScreen('mine')).catch((loadError) => setError(workErrorMessage(loadError, t))); } },
+      { id: 'mine', label: t('works.buttons.myTasks'), onClick: () => { setMessage(null); setError(null); setScreen('mine'); void load().catch((loadError) => setError(workErrorMessage(loadError, t))); } },
     ],
     [
       { id: 'branches', label: t('works.buttons.branches'), onClick: () => { setMessage(null); setError(null); setBranchCode(null); setScreen('branches'); } },
       { id: 'help', label: t('works.buttons.help'), onClick: () => { setMessage(null); setScreen('home'); } },
     ],
+    [{ id: 'refresh', label: t('common.refresh'), onClick: () => { setMessage(null); setError(null); void load().catch((loadError) => setError(workErrorMessage(loadError, t))); } }],
   ];
 
   return (

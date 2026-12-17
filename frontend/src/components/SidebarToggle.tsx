@@ -12,7 +12,11 @@ const SidebarToggle: React.FC<SidebarToggleProps> = ({ isOpen, onToggle }) => {
   return (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggle();
+      }}
       aria-expanded={isOpen}
       aria-label={isOpen ? t('sidebar.closeMenu') : t('sidebar.openMenu')}
       className={`sidebar-toggle ${isOpen ? 'sidebar-toggle--open' : 'sidebar-toggle--closed'}`}

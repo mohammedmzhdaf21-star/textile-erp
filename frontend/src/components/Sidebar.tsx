@@ -105,9 +105,10 @@ function initialExpandedGroups(pathname: string) {
 type SidebarProps = {
   isOpen: boolean;
   onNavigate?: () => void;
+  blockNavUntil?: React.MutableRefObject<number>;
 };
 
-const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate }) => {
+const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, blockNavUntil }) => {
   const { t } = useTranslation();
   const location = useLocation();
   const user = getCurrentUser();
@@ -156,7 +157,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate }) => {
     return () => window.removeEventListener('branch-tasks-updated', refreshCount);
   }, []);
 
-  const handleNavigate = () => {
+  const handleNavigate = (event: React.MouseEvent) => {
+    if (blockNavUntil && performance.now() < blockNavUntil.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (window.innerWidth < 1024) {
       onNavigate?.();
     }

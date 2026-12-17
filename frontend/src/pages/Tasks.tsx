@@ -31,15 +31,15 @@ const Tasks: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       setWorks(await fetchBranchWorks({ scope: 'all' }));
       setError(null);
     } catch (loadError) {
       setError(workErrorMessage(loadError, t));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [t]);
 
@@ -222,6 +222,7 @@ const Tasks: React.FC = () => {
             { id: 'tasks', label: t('works.buttons.tasks'), onClick: openWorksMenu },
           ],
           [{ id: 'timers', label: t('works.buttons.timers'), onClick: startTimers }],
+          [{ id: 'refresh', label: t('common.refresh'), onClick: () => void load(true) }],
           [{ id: 'help', label: t('works.buttons.help'), onClick: () => setScreen('home') }],
         ]
       : [
@@ -234,6 +235,7 @@ const Tasks: React.FC = () => {
             { id: 'remove', label: t('works.buttons.remove'), onClick: startRemove },
           ],
           [{ id: 'timers', label: t('works.buttons.timers'), onClick: startTimers }],
+          [{ id: 'refresh', label: t('common.refresh'), onClick: () => void load(true) }],
           [{ id: 'back', label: t('works.buttons.back'), onClick: () => setScreen('home') }],
         ];
 
