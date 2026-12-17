@@ -17,6 +17,7 @@ import {
   saveAfterPhoto,
   saveBeforePhoto,
   sendWorkBackForChange,
+  setWorkTimer,
   takeBranchWork,
 } from '../lib/branchWorks';
 
@@ -80,6 +81,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Resp
       title: String(req.body?.title || ''),
       note: typeof req.body?.note === 'string' ? req.body.note : '',
       requirement: req.body?.requirement === 'optional' ? 'optional' : 'required',
+      minutes: Number(req.body?.minutes),
     });
     return res.status(201).json({ work });
   } catch (error) {
@@ -135,6 +137,19 @@ router.post('/:id/before-photo', async (req: Request, res: Response) => {
 router.post('/:id/before-accept', async (req: Request, res: Response) => {
   try {
     const work = await acceptBeforeWorkPhotos(String(req.params.id), req.user!.userId);
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post('/:id/timer', async (req: Request, res: Response) => {
+  try {
+    const action = req.body?.action === 'pause' ? 'pause' : req.body?.action === 'play' ? 'play' : null;
+    if (!action) {
+      return res.status(400).json({ error: 'Unknown timer action', code: 'TIMER_ACTION' });
+    }
+    const work = await setWorkTimer(String(req.params.id), req.user!.userId, action);
     return res.status(200).json({ work });
   } catch (error) {
     return sendError(res, error);

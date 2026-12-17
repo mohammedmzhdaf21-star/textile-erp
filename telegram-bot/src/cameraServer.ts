@@ -3,7 +3,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TelegramApi } from './api.js';
-import { ensurePhotosDir, setAfterPhoto, setBeforePhoto } from './erakekan.js';
+import { ensurePhotosDir, rememberTimerMessage, setAfterPhoto, setBeforePhoto, workTimerText } from './erakekan.js';
+import { pointCheckDoneKeyboard } from './keyboards.js';
 import { clearPointSession } from './sessions.js';
 import { signCameraToken, validateCameraToken, validateWebAppInitData } from './webappAuth.js';
 
@@ -235,11 +236,14 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 resize_keyboard: true,
               };
 
+        const clock = kind === 'before' ? workTimerText(result.work) : '';
         const caption =
           kind === 'before'
             ? [
                 '✅ وێنەی پێش — ئەرک قبوڵکرا',
                 `ئەرک: ${result.work.title}`,
+                '',
+                clock,
                 '',
                 'کاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای بۆ داخستنی ئەرک.',
               ].join('\n')
@@ -247,6 +251,8 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
                 '🏁 وێنەی دوای — ئەرک تەواوکرا / داخرا',
                 `ئەرک: ${result.work.title}`,
                 `لق: ${result.branch.name}`,
+                '',
+                workTimerText(result.work),
               ].join('\n');
 
         // Must deliver the image into Telegram chat — this is what the user views.
@@ -274,6 +280,19 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
           } catch (retryError: any) {
             deliverError = retryError?.message || deliverError;
             console.error('[camera] sendPhoto retry failed:', deliverError);
+          }
+        }
+
+        if (delivered && kind === 'before') {
+          const clock = workTimerText(result.work);
+          const live = await options.api.sendMessage(
+            auth.userId,
+            [`کاتی ئەرک: ${result.work.title}`, '', clock, '', 'دەتوانیت بوستێنیت یان دەست پێبکەیتەوە.'].join('\n'),
+            { reply_markup: pointCheckDoneKeyboard(result.branch.id, result.work.id, true) }
+          );
+          const messageId = Number((live as { message_id?: number }).message_id);
+          if (Number.isInteger(messageId)) {
+            rememberTimerMessage(result.branch.id, result.work.id, String(auth.userId), messageId);
           }
         }
 

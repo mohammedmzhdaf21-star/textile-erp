@@ -21,6 +21,7 @@ import {
   type WorkStatus,
   WorkFlowError,
 } from './branchWorkFlow';
+import { allowedSecondsFromMinutes, pauseTimer, playTimer, type WorkTimer } from './workTimer';
 
 const photosRoot = path.join(process.cwd(), 'uploads', 'branch-works');
 
@@ -46,6 +47,9 @@ export type BranchWorkDto = {
   afterPhotos: Array<{ id: string; at: string }>;
   hasBeforePhoto: boolean;
   hasAfterPhoto: boolean;
+  allowedSeconds: number | null;
+  timerAccumulatedSeconds: number;
+  timerRunningSince: string | null;
 };
 
 type StoredPhoto = {
@@ -74,6 +78,9 @@ type WorkRow = {
   completedAt: Date | null;
   zeroCount: number;
   sentBackForChange: boolean;
+  allowedSeconds: number | null;
+  timerAccumulatedSeconds: number;
+  timerRunningSince: Date | null;
   branch: { id: string; code: string; name: string };
   takenBy: { id: string; name: string } | null;
   photos: StoredPhoto[];
@@ -179,6 +186,21 @@ function toDto(row: WorkRow): BranchWorkDto {
     afterPhotos: photoList(row, 'after'),
     hasBeforePhoto: photoList(row, 'before').length > 0,
     hasAfterPhoto: photoList(row, 'after').length > 0,
+    allowedSeconds: row.allowedSeconds ?? null,
+    timerAccumulatedSeconds: row.timerAccumulatedSeconds ?? 0,
+    timerRunningSince: row.timerRunningSince?.toISOString() ?? null,
+  };
+}
+
+function timerOf(row: {
+  allowedSeconds?: number | null;
+  timerAccumulatedSeconds?: number | null;
+  timerRunningSince?: Date | null;
+}): WorkTimer {
+  return {
+    allowedSeconds: row.allowedSeconds ?? null,
+    accumulatedSeconds: row.timerAccumulatedSeconds ?? 0,
+    runningSince: row.timerRunningSince?.toISOString() ?? null,
   };
 }
 
@@ -262,8 +284,15 @@ export async function createBranchWork(input: {
   title: string;
   note?: string;
   requirement?: 'required' | 'optional';
+  minutes?: number;
   createdAt?: Date;
 }) {
+  let allowedSeconds: number;
+  try {
+    allowedSeconds = allowedSecondsFromMinutes(input.minutes ?? NaN);
+  } catch {
+    throw new WorkFlowError('MINUTES_INVALID', 'کاتی ئەرک دەبێت لە ١ خولەکەوە تا ١٢ کاتژمێر بێت.');
+  }
   const branch = await requireBranch(input.branch);
   const existing = await prisma.branchWork.findMany({
     where: { branchId: branch.id },
@@ -287,6 +316,9 @@ export async function createBranchWork(input: {
       note: draft.note,
       requirement: input.requirement === 'optional' ? 'optional' : 'required',
       status: 'listed',
+      allowedSeconds,
+      timerAccumulatedSeconds: 0,
+      timerRunningSince: null,
       createdAt: input.createdAt ?? now,
     },
     include: workInclude,
@@ -362,6 +394,8 @@ export async function takeBranchWork(id: string, userId: string) {
         afterPhotoAt: null,
         completedAt: null,
         sentBackForChange: false,
+        timerAccumulatedSeconds: 0,
+        timerRunningSince: null,
       },
     });
     if (updated.count !== 1) {
@@ -428,7 +462,12 @@ export async function acceptBeforeWorkPhotos(id: string, userId: string) {
     if (next.status === row.status) return;
     await tx.branchWork.update({
       where: { id },
-      data: { status: 'before', beforePhotoAt: now },
+      data: {
+        status: 'before',
+        beforePhotoAt: now,
+        timerAccumulatedSeconds: 0,
+        timerRunningSince: row.timerRunningSince ?? now,
+      },
     });
   });
   return toDto(await requireRow(id));
@@ -492,6 +531,8 @@ export async function revokeCompletedWork(id: string) {
         completedAt: null,
         sentBackForChange: false,
         zeroCount: next.zeroCount,
+        timerAccumulatedSeconds: 0,
+        timerRunningSince: null,
       },
     });
     if (updated.count !== 1) {
@@ -514,9 +555,38 @@ export async function finishBranchWork(id: string, userId: string) {
     if (next.status === row.status && next.doneCheckedAt === toState(row).doneCheckedAt) {
       return;
     }
+    const frozen = pauseTimer(timerOf(row), now.getTime());
     await tx.branchWork.update({
       where: { id },
-      data: { status: 'done_checked', doneCheckedAt: now },
+      data: {
+        status: 'done_checked',
+        doneCheckedAt: now,
+        timerAccumulatedSeconds: frozen.accumulatedSeconds,
+        timerRunningSince: null,
+      },
+    });
+  });
+  return toDto(await requireRow(id));
+}
+
+export async function setWorkTimer(id: string, userId: string, action: 'play' | 'pause') {
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.branchWork.findUnique({ where: { id } });
+    if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+    if (row.takenById !== userId) {
+      throw new WorkFlowError('NOT_TAKER_TIMER', 'تەنها وەرگری ئەرک دەتوانێت کاتەکە بوەستێنێت یان دەست پێبکاتەوە.');
+    }
+    if (row.status !== 'before') {
+      throw new WorkFlowError('TIMER_CLOSED', 'کاتەکە تەنها لەکاتی کارکردندا دەجوڵێت.');
+    }
+    const next = action === 'pause' ? pauseTimer(timerOf(row), now.getTime()) : playTimer(timerOf(row), now.toISOString());
+    await tx.branchWork.update({
+      where: { id },
+      data: {
+        timerAccumulatedSeconds: next.accumulatedSeconds,
+        timerRunningSince: next.runningSince ? new Date(next.runningSince) : null,
+      },
     });
   });
   return toDto(await requireRow(id));

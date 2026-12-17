@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pauseTimer, playTimer, timerReport, type WorkTimer } from './workTimer.js';
 
 /** listed (info only) → open (point) → taken → before → done_checked → completed */
 export type WorkStatus =
@@ -39,6 +40,11 @@ export type WorkItem = {
   doneCheckedAt: string | null;
   afterPhoto: WorkPhoto | null;
   completedAt: string | null;
+  allowedSeconds: number | null;
+  timerAccumulatedSeconds: number;
+  timerRunningSince: string | null;
+  timerChatId: string | null;
+  timerMessageId: number | null;
 };
 
 export type Branch = {
@@ -146,7 +152,24 @@ function parseWork(raw: Record<string, unknown>): WorkItem | null {
     doneCheckedAt: raw.doneCheckedAt == null ? null : String(raw.doneCheckedAt),
     afterPhoto: parsePhoto(raw.afterPhoto),
     completedAt: raw.completedAt == null ? null : String(raw.completedAt),
+    allowedSeconds: Number.isInteger(raw.allowedSeconds) ? Number(raw.allowedSeconds) : null,
+    timerAccumulatedSeconds: Number.isInteger(raw.timerAccumulatedSeconds) ? Number(raw.timerAccumulatedSeconds) : 0,
+    timerRunningSince: raw.timerRunningSince == null ? null : String(raw.timerRunningSince),
+    timerChatId: raw.timerChatId == null ? null : String(raw.timerChatId),
+    timerMessageId: Number.isInteger(raw.timerMessageId) ? Number(raw.timerMessageId) : null,
   };
+}
+
+function asTimer(work: WorkItem): WorkTimer {
+  return {
+    allowedSeconds: work.allowedSeconds,
+    accumulatedSeconds: work.timerAccumulatedSeconds,
+    runningSince: work.timerRunningSince,
+  };
+}
+
+export function workTimerText(work: WorkItem, nowMs = Date.now()): string {
+  return timerReport(asTimer(work), nowMs);
 }
 
 function parseWorks(raw: unknown): WorkItem[] {
@@ -191,6 +214,11 @@ function migrateBranchWorks(entry: Record<string, unknown>): WorkItem[] {
         doneCheckedAt: null,
         afterPhoto: null,
         completedAt: null,
+        allowedSeconds: null,
+        timerAccumulatedSeconds: 0,
+        timerRunningSince: null,
+        timerChatId: null,
+        timerMessageId: null,
       });
     }
   }
@@ -336,7 +364,8 @@ export function removeBranch(nameOrId: string): Branch {
 export function addWork(
   branchNameOrId: string,
   title: string,
-  note = ''
+  note = '',
+  allowedSeconds: number | null = null
 ): { branch: Branch; work: WorkItem } {
   const cleanedTitle = normalizeName(title);
   if (!cleanedTitle) throw new Error('ناوی ئەرک پێویستە');
@@ -363,6 +392,11 @@ export function addWork(
     doneCheckedAt: null,
     afterPhoto: null,
     completedAt: null,
+    allowedSeconds,
+    timerAccumulatedSeconds: 0,
+    timerRunningSince: null,
+    timerChatId: null,
+    timerMessageId: null,
   };
   branch.works.push(work);
   writeStore(store);
@@ -517,6 +551,10 @@ export function takeWork(
       doneCheckedAt: null,
       afterPhoto: null,
       completedAt: null,
+      timerAccumulatedSeconds: 0,
+      timerRunningSince: null,
+      timerChatId: null,
+      timerMessageId: null,
     };
   });
 }
@@ -541,10 +579,13 @@ export function setBeforePhoto(
     if (work.status !== 'taken') {
       throw new Error('ئێستا کاتی وێنەی پێش نییە — سەرەتا ئەرک وەربگرە.');
     }
+    const now = new Date().toISOString();
     return {
       ...work,
       status: 'before',
       beforePhoto: photo,
+      timerAccumulatedSeconds: 0,
+      timerRunningSince: work.timerRunningSince ?? now,
     };
   });
 }
@@ -565,12 +606,66 @@ export function checkWorkDone(
     if (work.status !== 'before' || !work.beforePhoto) {
       throw new Error('سەرەتا وێنەی پێش بنێرە، پاشان «تەواوبوونی ئەرک» دابگرە.');
     }
+    const now = new Date();
+    const frozen = pauseTimer(asTimer(work), now.getTime());
     return {
       ...work,
       status: 'done_checked',
-      doneCheckedAt: new Date().toISOString(),
+      doneCheckedAt: now.toISOString(),
+      timerAccumulatedSeconds: frozen.accumulatedSeconds,
+      timerRunningSince: null,
+      timerChatId: null,
+      timerMessageId: null,
     };
   });
+}
+
+export function setWorkTimer(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  userId: number,
+  action: 'play' | 'pause'
+): { branch: Branch; work: WorkItem } {
+  return mutateWork(branchNameOrId, workIdOrTitle, (work) => {
+    if (work.takenBy?.userId !== userId) {
+      throw new Error('تەنها کەسی وەرگر دەتوانێت کاتەکە بوەستێنێت یان دەست پێبکاتەوە.');
+    }
+    if (work.status !== 'before') {
+      throw new Error('کاتەکە تەنها لەکاتی کارکردندا دەجوڵێت.');
+    }
+    const now = new Date();
+    const next = action === 'pause' ? pauseTimer(asTimer(work), now.getTime()) : playTimer(asTimer(work), now.toISOString());
+    return {
+      ...work,
+      timerAccumulatedSeconds: next.accumulatedSeconds,
+      timerRunningSince: next.runningSince,
+    };
+  });
+}
+
+export function rememberTimerMessage(
+  branchNameOrId: string,
+  workIdOrTitle: string,
+  chatId: string,
+  messageId: number
+): void {
+  mutateWork(branchNameOrId, workIdOrTitle, (work) => ({
+    ...work,
+    timerChatId: chatId,
+    timerMessageId: messageId,
+  }));
+}
+
+export function listLiveTimers(): Array<{ branch: Branch; work: WorkItem }> {
+  const rows: Array<{ branch: Branch; work: WorkItem }> = [];
+  for (const branch of listBranches()) {
+    for (const work of branch.works) {
+      if (work.status === 'before' && work.timerRunningSince && work.timerMessageId != null && work.timerChatId) {
+        rows.push({ branch, work });
+      }
+    }
+  }
+  return rows;
 }
 
 export function setAfterPhoto(

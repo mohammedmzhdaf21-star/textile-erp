@@ -4,10 +4,14 @@ import {
   findBranch,
   findWork,
   listBranches,
+  listLiveTimers,
   listOpenWorks,
   listUserActiveWorks,
+  rememberTimerMessage,
+  setWorkTimer,
   statusLabel,
   takeWork,
+  workTimerText,
 } from './erakekan.js';
 import { buildCameraUrl } from './cameraServer.js';
 import {
@@ -48,12 +52,46 @@ function takerFromUser(user: TelegramUser) {
 }
 
 export class StandaloneTelegramBot {
+  private lastClockText = new Map<string, string>();
+
   constructor(
     private readonly api: TelegramApi,
     private readonly profile: BotProfile,
     private readonly cameraPublicUrl: string | null = null,
     private readonly botToken: string = ''
   ) {}
+
+  startLiveClock() {
+    setInterval(() => {
+      void this.refreshLiveClocks();
+    }, 1000);
+  }
+
+  private progressText(branchName: string, title: string, note: string, status: string, who: string, clock: string) {
+    return [`ئەرک`, '', `لق: ${branchName}`, `ناو: ${title}${note}`, `دۆخ: ${status}${who}`, '', clock].join('\n');
+  }
+
+  private async refreshLiveClocks() {
+    for (const { branch, work } of listLiveTimers()) {
+      if (!work.timerChatId || work.timerMessageId == null) continue;
+      const clock = workTimerText(work);
+      const note = work.note ? `\nتێبینی: ${work.note}` : '';
+      const who = work.takenBy ? `\nوەرگر: ${work.takenBy.name}` : '';
+      const text = `${this.progressText(branch.name, work.title, note, statusLabel(work.status), who, clock)}\n\nکاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە.`;
+      if (this.lastClockText.get(work.id) === text) continue;
+      try {
+        await this.api.editMessageText(work.timerChatId, work.timerMessageId, text, {
+          reply_markup: pointCheckDoneKeyboard(branch.id, work.id, true),
+        });
+        this.lastClockText.set(work.id, text);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.toLowerCase().includes('not modified')) {
+          this.lastClockText.set(work.id, text);
+        }
+      }
+    }
+  }
 
   private cameraPrompt(
     branchId: string,
@@ -226,6 +264,36 @@ export class StandaloneTelegramBot {
       return;
     }
 
+    if (parsed.kind === 'pause' || parsed.kind === 'play') {
+      try {
+        const result = setWorkTimer(
+          parsed.branchId,
+          parsed.workId,
+          user.id,
+          parsed.kind === 'pause' ? 'pause' : 'play'
+        );
+        const clock = workTimerText(result.work);
+        const text = [
+          `ئەرک: ${result.work.title}`,
+          `لق: ${result.branch.name}`,
+          '',
+          clock,
+          '',
+          parsed.kind === 'pause' ? 'کاتەکە وەستا.' : 'کاتەکە دەستی پێکردەوە.',
+        ].join('\n');
+        rememberTimerMessage(result.branch.id, result.work.id, String(chatId), messageId);
+        this.lastClockText.set(result.work.id, text);
+        await this.api.editMessageText(chatId, messageId, text, {
+          reply_markup: pointCheckDoneKeyboard(result.branch.id, result.work.id, Boolean(result.work.timerRunningSince)),
+        });
+      } catch (error: any) {
+        await this.api.sendMessage(chatId, error.message || 'کاتەکە نەگۆڕدرا', {
+          reply_markup: pointHomeKeyboard(),
+        });
+      }
+      return;
+    }
+
     if (parsed.kind === 'done') {
       try {
         const result = checkWorkDone(parsed.branchId, parsed.workId, user.id);
@@ -234,17 +302,21 @@ export class StandaloneTelegramBot {
           branchId: result.branch.id,
           workId: result.work.id,
         });
+        const clock = workTimerText(result.work);
         await this.api.editMessageText(
           chatId,
           messageId,
           [
             `تەواوبوون تۆمارکرا: ${result.work.title}`,
             '',
+            clock,
+            '',
             'ئێستا وێنەی دوای بنێرە (کامێرا) بۆ داخستنی ئەرک.',
             'دوای وێنەی دوای، ئەرک دەبێتە تەواوکرا.',
           ].join('\n'),
           { reply_markup: pointAwaitAfterKeyboard(result.branch.id, result.work.id) }
         );
+        this.lastClockText.delete(result.work.id);
         const prompt = this.afterCameraPrompt(result.branch.id, result.work.id, user.id);
         await this.api.sendMessage(chatId, prompt.text, {
           reply_markup: prompt.reply_markup,
@@ -381,12 +453,13 @@ export class StandaloneTelegramBot {
     }
 
     if (work.takenBy?.userId === userId && work.status === 'before') {
-      await this.api.editMessageText(
-        chatId,
-        messageId,
-        `${header}\n\nوێنەی پێش تۆمارکرا — ئەرک قبوڵکرا.\nکاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای.`,
-        { reply_markup: pointCheckDoneKeyboard(branch.id, work.id) }
-      );
+      const clock = workTimerText(work);
+      const text = `${header}\n\n${clock}\n\nوێنەی پێش تۆمارکرا — ئەرک قبوڵکرا.\nکاتێک تەواو بوویت «تەواوبوونی ئەرک» دابگرە، پاشان وێنەی دوای.`;
+      rememberTimerMessage(branch.id, work.id, String(chatId), messageId);
+      this.lastClockText.set(work.id, text);
+      await this.api.editMessageText(chatId, messageId, text, {
+        reply_markup: pointCheckDoneKeyboard(branch.id, work.id, Boolean(work.timerRunningSince)),
+      });
       return;
     }
 

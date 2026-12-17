@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWorkPhoto, type BranchWork, type WorkStatus } from '../lib/branchWorksApi';
+import { elapsedSeconds, formatClock, remainingSeconds } from '../lib/workTimer';
 
 export function workHeading(t: (key: string) => string, work: { title: string; requirement?: string }) {
   const tag = t(work.requirement === 'optional' ? 'works.requirement.optional' : 'works.requirement.required');
@@ -112,6 +113,85 @@ export function WorkTimes({ work }: { work: BranchWork }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+export function WorkClock({
+  work,
+  canControl = false,
+  onPause,
+  onPlay,
+}: {
+  work: BranchWork;
+  canControl?: boolean;
+  onPause?: () => void;
+  onPlay?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  const running = Boolean(work.timerRunningSince);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [running, work.id, work.timerRunningSince]);
+
+  if (work.allowedSeconds == null) return null;
+
+  const remaining = remainingSeconds(work, now);
+  const used = elapsedSeconds(work, now);
+  const negative = remaining != null && remaining < 0;
+  const started =
+    running ||
+    work.timerAccumulatedSeconds > 0 ||
+    work.status === 'before' ||
+    work.status === 'done_checked' ||
+    work.status === 'completed';
+  const display = remaining == null ? formatClock(used) : formatClock(remaining);
+
+  return (
+    <div className="mt-4 rounded-2xl border border-gray-200 bg-gray-50 p-4 text-center">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+        {running ? t('works.timer.running') : started ? t('works.timer.paused') : t('works.timer.ready')}
+      </p>
+      <p className={`mt-1 font-mono text-5xl font-bold tabular-nums ${negative ? 'text-red-600' : 'text-black'}`}>
+        {display}
+      </p>
+      <p className="mt-2 text-sm text-gray-700">
+        {t('works.timer.allowed', { time: formatClock(work.allowedSeconds) })}
+        {started ? ` · ${t('works.timer.used', { time: formatClock(used) })}` : ''}
+      </p>
+      {started && remaining != null ? (
+        <p className={`mt-1 text-sm font-semibold ${negative ? 'text-red-700' : 'text-gray-800'}`}>
+          {negative
+            ? t('works.timer.over', { time: formatClock(Math.abs(remaining)) })
+            : t('works.timer.left', { time: formatClock(remaining) })}
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-gray-600">{t('works.timer.startsOnAccept')}</p>
+      )}
+      {canControl && work.status === 'before' ? (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            className="rounded-xl border border-gray-300 bg-white px-3 py-3 text-sm font-semibold disabled:opacity-50"
+            onClick={onPause}
+            disabled={!running}
+          >
+            {t('works.timer.pause')}
+          </button>
+          <button
+            type="button"
+            className="rounded-xl bg-black px-3 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            onClick={onPlay}
+            disabled={running}
+          >
+            {t('works.timer.play')}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

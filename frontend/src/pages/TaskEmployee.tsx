@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import WorkCamera from '../components/WorkCamera';
-import { statusText, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
+import { formatClock as formatTaskClock } from '../lib/workTimer';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   acceptAfterPhotosApi,
@@ -11,6 +12,7 @@ import {
   beforePhotoApi,
   fetchBranchWorks,
   finishBranchWorkApi,
+  setWorkTimerApi,
   takeBranchWorkApi,
   workErrorMessage,
   type BranchWork,
@@ -102,12 +104,42 @@ const TaskEmployee: React.FC = () => {
     }
   };
 
+  const setTimer = async (action: 'play' | 'pause') => {
+    if (!detail) return;
+    try {
+      const saved = await setWorkTimerApi(detail.id, action);
+      setDetail(saved);
+      setError(null);
+    } catch (timerError) {
+      setError(workErrorMessage(timerError, t));
+    }
+  };
+
   const markDone = async (work: BranchWork) => {
     try {
       const finished = await finishBranchWorkApi(work.id);
       await load();
       setDetail(finished);
-      setMessage(t('works.point.finished', { title: workHeading(t, finished) }));
+      setMessage(
+        [
+          t('works.point.finished', { title: workHeading(t, finished) }),
+          '',
+          t('works.timer.sent', {
+            allowed: finished.allowedSeconds == null ? '—' : formatTaskClock(finished.allowedSeconds),
+            used: formatTaskClock(finished.timerAccumulatedSeconds),
+            result:
+              finished.allowedSeconds == null
+                ? ''
+                : finished.timerAccumulatedSeconds > finished.allowedSeconds
+                  ? t('works.timer.over', {
+                      time: formatTaskClock(finished.timerAccumulatedSeconds - finished.allowedSeconds),
+                    })
+                  : t('works.timer.left', {
+                      time: formatTaskClock(finished.allowedSeconds - finished.timerAccumulatedSeconds),
+                    }),
+          }),
+        ].join('\n')
+      );
       setError(null);
     } catch (doneError) {
       setError(workErrorMessage(doneError, t));
@@ -258,6 +290,12 @@ const TaskEmployee: React.FC = () => {
               who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
             })}
           </pre>
+          <WorkClock
+            work={detail}
+            canControl={mineUser}
+            onPause={() => void setTimer('pause')}
+            onPlay={() => void setTimer('play')}
+          />
           <WorkTimes work={detail} />
           <WorkGallery workId={detail.id} photos={detail.beforePhotos} label={t('works.history.beforePhotos', { count: detail.beforePhotos.length })} />
           <WorkGallery workId={detail.id} photos={detail.afterPhotos} label={t('works.history.afterPhotos', { count: detail.afterPhotos.length })} />

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { statusText, WorkGallery, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkGallery, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
 import {
   changeBranchWorkApi,
@@ -67,6 +67,7 @@ const TaskHistory: React.FC = () => {
           {detail.zeroCount > 0 ? (
             <p className="mt-3 text-sm text-red-700">{t('works.history.zeroNote', { count: detail.zeroCount })}</p>
           ) : null}
+          <WorkClock work={detail} />
           <WorkTimes work={detail} />
           {canReview ? <ReviewButtons work={detail} onReview={review} /> : null}
           <WorkGallery
