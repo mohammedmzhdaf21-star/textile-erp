@@ -1509,7 +1509,7 @@
       "listedButton": "{{name}} ({{count}} unsent)",
       "assignPrompt": "Choose tasks — branch \"{{branch}}\"\n{{count}} tasks — each one is a button.\nTap to select (✅), tap again to clear it.\nThen Send selected or Send all.",
       "sent": "✅ {{count}} tasks sent to the employees\nBranch: {{branch}}",
-      "sentHint": "They now show for employees to take.",
+      "sentHint": "They now show for employees to take. The task stays in this list, so you can send it again.",
       "pickBranch": "Choose the branch first.",
       "whichRemoveBranch": "Remove a task from which branch?",
       "removePrompt": "Choose the task to remove from \"{{branch}}\":",

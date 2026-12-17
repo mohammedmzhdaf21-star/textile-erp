@@ -117,11 +117,37 @@ export function assertUniqueTitle(existingTitles: string[], title: string): stri
   return cleaned;
 }
 
-/** Assign listed works so they show on the point as open. All-or-nothing. */
+let copySeq = 0;
+
+function openCopy(work: WorkState, id: string, now: string): WorkState {
+  return {
+    ...work,
+    id,
+    status: 'open',
+    createdAt: now,
+    assignedAt: now,
+    takenById: null,
+    takenAt: null,
+    beforeCount: 0,
+    beforePhoto: null,
+    doneCheckedAt: null,
+    afterCount: 0,
+    afterPhoto: null,
+    completedAt: null,
+    zeroCount: 0,
+    sentBackForChange: false,
+  };
+}
+
+/** Send listed tasks to the point as new open copies. The listed task stays. */
 export function assignListedWorks(
   works: WorkState[],
   workIds: string[],
-  now: string
+  now: string,
+  newId: () => string = () => {
+    copySeq += 1;
+    return `open-${copySeq}`;
+  }
 ): { works: WorkState[]; assigned: WorkState[] } {
   const uniqueIds = [...new Set(workIds.map(String).filter(Boolean))];
   if (uniqueIds.length === 0) {
@@ -143,9 +169,9 @@ export function assignListedWorks(
         `ئەرکی "${work.title}" ئامادەی ناردن نییە (${statusLabel(work.status)}).`
       );
     }
-    const updated: WorkState = { ...work, status: 'open', assignedAt: now };
-    next[index] = updated;
-    assigned.push(updated);
+    const copy = openCopy(work, newId(), now);
+    next.push(copy);
+    assigned.push(copy);
   }
 
   return { works: next, assigned };
