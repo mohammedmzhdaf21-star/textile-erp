@@ -473,6 +473,8 @@ model BranchWork {
   timerRunningSince DateTime?
   /// Each play and pause: { action, at, elapsedSeconds }.
   timerEvents Json @default("[]")
+  /// Piece created or increased when this roll-cut task saved its cut.
+  rollCutPieceId String? @db.VarChar(255)
   photos         BranchWorkPhoto[]
 
   @@index([branchId, status])

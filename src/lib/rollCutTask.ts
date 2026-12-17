@@ -65,6 +65,40 @@ export function noteWithoutRollCutMarker(note: string) {
     .trim();
 }
 
+export function parseRollCutMarker(note: string): { code: number; designCode: string; colorId: string } | null {
+  const line = note
+    .split('\n')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('auto-roll-cut:'));
+  if (!line) return null;
+  const match = /^auto-roll-cut:(\d+):([^:]*):([^;]+);?$/.exec(line);
+  if (!match) return null;
+  return {
+    code: Number(match[1]),
+    designCode: normalizeDesignCode(match[2]),
+    colorId: match[3],
+  };
+}
+
+export type ShelfPieceCandidate = {
+  id: string;
+  pieceLength: number;
+  quantity: number;
+  isPiecePackage?: boolean | null;
+};
+
+/** Piece of this family, design, and color. Quantity 0 still counts. Same length is preferred. */
+export function pickShelfPiece(pieces: ShelfPieceCandidate[], cutMeters: number) {
+  const shelf = pieces.filter((piece) => !piece.isPiecePackage);
+  const sameLength = (piece: ShelfPieceCandidate) => Math.abs(piece.pieceLength - cutMeters) < 0.001;
+  return (
+    shelf.find((piece) => sameLength(piece) && piece.quantity > 0) ??
+    shelf.find((piece) => sameLength(piece) && piece.quantity <= 0) ??
+    shelf.find((piece) => piece.quantity <= 0) ??
+    null
+  );
+}
+
 type RollCutWorkResult = {
   id: string;
   created: boolean;

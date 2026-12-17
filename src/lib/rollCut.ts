@@ -6,7 +6,7 @@ import {
   resolvePieceInstanceKey,
 } from './inventoryCodes';
 import { isBelowRemnantThreshold, meterStockUpdateAfterDeduction } from './inventoryRules';
-import { completeOpenRollCutWork } from './rollCutTask';
+import { completeOpenRollCutWork, pickShelfPiece } from './rollCutTask';
 
 export interface CutRollInput {
   rollId: string;
@@ -14,6 +14,10 @@ export interface CutRollInput {
   cutMeters: number;
   uniquePiece?: boolean;
   qrCodeDataUrl?: string;
+  /** Roll-cut task: add to the shelf piece of this family, design, and color, including quantity 0. */
+  matchShelfPiece?: boolean;
+  /** When set, the cut is stored on this task in the same transaction. */
+  taskWorkId?: string;
 }
 
 export interface CutRollResult {
@@ -82,6 +86,7 @@ export async function cutRollToPiece(
       qrCodeValue: string | null;
       qrCodeDataUrl: string | null;
     } | null = null;
+    let matchedPieceLength: number | undefined;
 
     if (!createAsRemnant && !uniquePiece) {
       const familyPieces = await tx.inventoryItem.findMany({
@@ -96,28 +101,51 @@ export async function cutRollToPiece(
         },
       });
 
-      const sameLength = (item: (typeof familyPieces)[number]) => {
-        const packageKey = item.packageKey ?? '';
-        if (packageKey.startsWith('piece-')) return false;
-        return Math.abs(parseFloat(item.pieceLength.toString()) - cutMeters) < 0.001;
-      };
+      if (input.matchShelfPiece) {
+        const picked = pickShelfPiece(
+          familyPieces.map((item) => ({
+            id: item.id,
+            pieceLength: parseFloat(item.pieceLength.toString()),
+            quantity: item.quantity,
+            isPiecePackage: item.isPiecePackage,
+          })),
+          cutMeters
+        );
+        const row = picked ? familyPieces.find((item) => item.id === picked.id) : undefined;
+        if (row) {
+          existingPiece = {
+            id: row.id,
+            version: row.version,
+            quantity: row.quantity,
+            qrCodeValue: row.qrCodeValue,
+            qrCodeDataUrl: row.qrCodeDataUrl,
+          };
+          matchedPieceLength = parseFloat(row.pieceLength.toString());
+        }
+      } else {
+        const sameLength = (item: (typeof familyPieces)[number]) => {
+          const packageKey = item.packageKey ?? '';
+          if (packageKey.startsWith('piece-')) return false;
+          return Math.abs(parseFloat(item.pieceLength.toString()) - cutMeters) < 0.001;
+        };
 
-      existingPiece =
-        familyPieces.filter(sameLength).find((item) => item.quantity === 0) ??
-        familyPieces.find(sameLength) ??
-        familyPieces
-          .filter(
+        existingPiece =
+          familyPieces.filter(sameLength).find((item) => item.quantity === 0) ??
+          familyPieces.find(sameLength) ??
+          familyPieces
+            .filter(
+              (item) =>
+                Math.abs(parseFloat(item.pieceLength.toString()) - cutMeters) < 0.001 &&
+                item.quantity === 0
+            )
+            .find((item) => !(item.packageKey ?? '').startsWith('piece-')) ??
+          familyPieces.find(
             (item) =>
               Math.abs(parseFloat(item.pieceLength.toString()) - cutMeters) < 0.001 &&
               item.quantity === 0
-          )
-          .find((item) => !(item.packageKey ?? '').startsWith('piece-')) ??
-        familyPieces.find(
-          (item) =>
-            Math.abs(parseFloat(item.pieceLength.toString()) - cutMeters) < 0.001 &&
-            item.quantity === 0
-        ) ??
-        null;
+          ) ??
+          null;
+      }
     }
 
     let pieceItemId: string;
@@ -235,6 +263,11 @@ export async function cutRollToPiece(
         },
         data: {
           quantity: { increment: 1 },
+          ...(input.matchShelfPiece &&
+          matchedPieceLength != null &&
+          Math.abs(matchedPieceLength - cutMeters) >= 0.001
+            ? { pieceLength: new Prisma.Decimal(cutMeters.toFixed(2)) }
+            : {}),
           ...(qrCodeDataUrl && !existingPiece.qrCodeDataUrl
             ? { qrCodeValue, qrCodeDataUrl }
             : {}),
@@ -278,6 +311,16 @@ export async function cutRollToPiece(
 
     const updatedRoll = await tx.inventoryItem.findUnique({ where: { id: roll.id } });
     if (!updatedRoll) throw new Error('Roll not found after cut');
+
+    if (input.taskWorkId) {
+      const saved = await tx.branchWork.updateMany({
+        where: { id: input.taskWorkId, rollCutPieceId: null },
+        data: { rollCutPieceId: pieceItemId },
+      });
+      if (saved.count !== 1) {
+        throw new Error('This task already saved a cut');
+      }
+    }
 
     if (!createAsRemnant) {
       await completeOpenRollCutWork(tx, {

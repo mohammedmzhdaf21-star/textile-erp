@@ -22,7 +22,9 @@ import {
   type WorkStatus,
   WorkFlowError,
 } from './branchWorkFlow';
-import { noteWithoutRollCutMarker } from './rollCutTask';
+import { cutRollToPiece } from './rollCut';
+import { isBelowRemnantThreshold } from './inventoryRules';
+import { normalizeDesignCode, noteWithoutRollCutMarker, parseRollCutMarker } from './rollCutTask';
 import {
   allowedSecondsFromMinutes,
   fallbackPausedSeconds,
@@ -64,6 +66,8 @@ export type BranchWorkDto = {
   timerEvents: TimerMark[];
   playedSeconds: number;
   pausedSeconds: number;
+  rollCut: boolean;
+  rollCutPieceId: string | null;
 };
 
 type StoredPhoto = {
@@ -96,6 +100,7 @@ type WorkRow = {
   timerAccumulatedSeconds: number;
   timerRunningSince: Date | null;
   timerEvents?: unknown;
+  rollCutPieceId?: string | null;
   branch: { id: string; code: string; name: string };
   takenBy: { id: string; name: string } | null;
   photos: StoredPhoto[];
@@ -222,6 +227,8 @@ function toDto(row: WorkRow): BranchWorkDto {
     timerEvents: timing.marks,
     playedSeconds: timing.played,
     pausedSeconds: timing.paused,
+    rollCut: parseRollCutMarker(row.note) !== null,
+    rollCutPieceId: row.rollCutPieceId ?? null,
   };
 }
 
@@ -661,11 +668,107 @@ export async function revokeCompletedWork(id: string) {
   return toDto(await requireRow(id));
 }
 
+export async function cutAssignedRoll(id: string, userId: string, rollId: string, cutMeters: number) {
+  const row = await prisma.branchWork.findUnique({ where: { id } });
+  if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+  if (row.takenById !== userId) {
+    throw new WorkFlowError('NOT_TAKER_DONE', 'تەنها وەرگری ئەرک دەتوانێت تۆپەکە ببڕێت.');
+  }
+  if (row.status !== 'before') {
+    throw new WorkFlowError('NEED_BEFORE', 'سەرەتا وێنەکانی پێش قبوڵ بکە، پاشان تۆپەکە ببڕە.');
+  }
+  const marker = parseRollCutMarker(row.note);
+  if (!marker) {
+    throw new WorkFlowError('NOT_ROLL_CUT', 'ئەم ئەرکە بڕینی تۆپ نییە.');
+  }
+  if (row.rollCutPieceId) {
+    return savedRollCut(id, row.rollCutPieceId);
+  }
+
+  const meters = Number(cutMeters);
+  if (!Number.isFinite(meters) || meters <= 0) {
+    throw new WorkFlowError('CUT_METERS', 'مەترێکی دروست بنووسە.');
+  }
+  if (isBelowRemnantThreshold(meters)) {
+    throw new WorkFlowError('CUT_TOO_SHORT', 'لانیکەم ٢ مەتر ببڕە تا ببێتە پارچە.');
+  }
+
+  const roll = await prisma.inventoryItem.findUnique({ where: { id: rollId.trim() } });
+  if (!roll || roll.isArchived || roll.type !== 'ROLL') {
+    throw new WorkFlowError('ROLL_REQUIRED', 'QR ی تۆپێک سکان بکە.');
+  }
+  if (
+    roll.branchId !== row.branchId ||
+    roll.code !== marker.code ||
+    roll.colorId !== marker.colorId ||
+    normalizeDesignCode(roll.designCode) !== marker.designCode
+  ) {
+    throw new WorkFlowError(
+      'ROLL_MISMATCH',
+      'ئەم تۆپە هی ئەم ئەرکە نییە. تۆپی هەمان کۆد و دیزاین و ڕەنگ سکان بکە.'
+    );
+  }
+  const available = roll.meters ? Number(roll.meters.toString()) : 0;
+  if (meters > available + 0.001) {
+    throw new WorkFlowError('CUT_EXCEEDS', 'مەترەکە لە تۆپەکە زیاترە.');
+  }
+
+  try {
+    const result = await cutRollToPiece(
+      {
+        rollId: roll.id,
+        version: roll.version,
+        cutMeters: meters,
+        uniquePiece: false,
+        matchShelfPiece: true,
+        taskWorkId: id,
+      },
+      userId
+    );
+    return {
+      work: toDto(await requireRow(id)),
+      pieceItemId: result.pieceItemId,
+      qrCodeDataUrl: result.qrCodeDataUrl,
+      addedToExisting: result.addedToExisting,
+      createAsRemnant: result.createAsRemnant,
+    };
+  } catch (error) {
+    if (error instanceof WorkFlowError) throw error;
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('already saved')) {
+      const fresh = await prisma.branchWork.findUnique({ where: { id } });
+      if (fresh?.rollCutPieceId) return savedRollCut(id, fresh.rollCutPieceId);
+    }
+    if (message.includes('exceeds')) throw new WorkFlowError('CUT_EXCEEDS', 'مەترەکە لە تۆپەکە زیاترە.');
+    if (message.includes('modified')) {
+      throw new WorkFlowError('ROLL_CHANGED', 'تۆپەکە گۆڕدرا. دووبارە سکان بکە.');
+    }
+    throw error;
+  }
+}
+
+async function savedRollCut(id: string, pieceItemId: string) {
+  const piece = await prisma.inventoryItem.findUnique({ where: { id: pieceItemId } });
+  return {
+    work: toDto(await requireRow(id)),
+    pieceItemId,
+    qrCodeDataUrl: piece?.qrCodeDataUrl ?? null,
+    addedToExisting: true,
+    createAsRemnant: piece?.type === 'REMANENT',
+  };
+}
+
 export async function finishBranchWork(id: string, userId: string) {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     const row = await tx.branchWork.findUnique({ where: { id } });
     if (!row) throw new WorkFlowError('WORK_NOT_FOUND', 'ئەم ئەرکە نەماوە.');
+    if (parseRollCutMarker(row.note) && !row.rollCutPieceId) {
+      throw new WorkFlowError(
+        'NEED_ROLL_CUT',
+        'سەرەتا QR ی تۆپ سکان بکە، مەتر بنووسە و پاشەکەوت بکە، پاشان تەواوبوونی ئەرک.'
+      );
+    }
     const next = checkWorkDone(toState(row), userId, now.toISOString());
     if (next.status === row.status && next.doneCheckedAt === toState(row).doneCheckedAt) {
       return;

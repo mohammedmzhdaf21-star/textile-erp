@@ -6,6 +6,7 @@ import { WorkFlowError } from '../lib/branchWorkFlow';
 import {
   acceptAfterWorkPhotos,
   acceptBeforeWorkPhotos,
+  cutAssignedRoll,
   assignBranchWorks,
   countBranchWorks,
   createBranchWork,
@@ -170,6 +171,20 @@ router.post('/:id/done', async (req: Request, res: Response) => {
   try {
     const work = await finishBranchWork(String(req.params.id), req.user!.userId);
     return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post('/:id/roll-cut', async (req: Request, res: Response) => {
+  try {
+    const result = await cutAssignedRoll(
+      String(req.params.id),
+      req.user!.userId,
+      String(req.body?.rollId || ''),
+      Number(req.body?.cutMeters)
+    );
+    return res.status(200).json(result);
   } catch (error) {
     return sendError(res, error);
   }

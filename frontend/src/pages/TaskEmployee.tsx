@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import RollCutTaskStep from '../components/RollCutTaskStep';
 import WorkCamera from '../components/WorkCamera';
 import { statusText, WorkClock, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
@@ -314,17 +315,20 @@ const TaskEmployee: React.FC = () => {
           ) : null}
 
           {mineUser && detail.status === 'taken' ? (
-            <PhotoCapture
-              kind="before"
-              count={detail.beforePhotos.length}
-              hint={t('works.point.beforeRule', { count: detail.beforePhotos.length })}
-              acceptLabel={t('works.buttons.acceptBefore')}
-              onSend={(image) => sendPhoto('before', image)}
-              onAccept={() => void acceptPhotos('before')}
-            />
+            <>
+              <PhotoCapture
+                kind="before"
+                count={detail.beforePhotos.length}
+                hint={t('works.point.beforeRule', { count: detail.beforePhotos.length })}
+                acceptLabel={t('works.buttons.acceptBefore')}
+                onSend={(image) => sendPhoto('before', image)}
+                onAccept={() => void acceptPhotos('before')}
+              />
+              {detail.rollCut ? <p className="mt-3 text-sm">{t('works.rollCut.afterBefore')}</p> : null}
+            </>
           ) : null}
 
-          {mineUser && detail.status === 'before' ? (
+          {mineUser && detail.status === 'before' && !detail.rollCut ? (
             <div className="mt-4 grid gap-2">
               <p className="whitespace-pre-wrap text-sm">{t('works.point.accepted')}</p>
               <button
@@ -335,6 +339,31 @@ const TaskEmployee: React.FC = () => {
                 {t('works.buttons.done')}
               </button>
             </div>
+          ) : null}
+
+          {mineUser && detail.status === 'before' && detail.rollCut ? (
+            <>
+              <RollCutTaskStep
+                work={detail}
+                onSaved={(work) => {
+                  setDetail(work);
+                  void load();
+                }}
+              />
+              {detail.rollCutPieceId ? (
+                <div className="mt-4 grid gap-2">
+                  <button
+                    type="button"
+                    className="rounded-xl bg-green-700 px-3 py-3 text-sm font-semibold text-white"
+                    onClick={() => void markDone(detail)}
+                  >
+                    {t('works.buttons.done')}
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm">{t('works.rollCut.finishAfterSave')}</p>
+              )}
+            </>
           ) : null}
 
           {detail.sentBackForChange ? <p className="mt-4 text-sm text-amber-800">{t('works.point.sentBack')}</p> : null}
