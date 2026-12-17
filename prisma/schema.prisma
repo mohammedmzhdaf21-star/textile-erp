@@ -157,6 +157,9 @@ model TailorMeasurement {
   commissionStatus CommissionEntryStatus @default(PENDING)
   givenOn      DateTime @db.Date
   returnOn     DateTime @db.Date
+  audioPath    String?  @db.VarChar(500)
+  audioMime    String?  @db.VarChar(40)
+  audioRecordedAt DateTime?
   createdById  String?
   createdBy    Employee? @relation("TailorCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt    DateTime @default(now())

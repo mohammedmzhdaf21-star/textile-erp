@@ -229,6 +229,17 @@
     "empty": "No customer sizes yet.",
     "noResults": "No customers match that search.",
     "code": "Code",
+    "audioRecord": "Record audio",
+    "audioStop": "Stop {{time}}",
+    "audioPlay": "Play audio",
+    "audioRerecord": "Record again",
+    "audioSaving": "Saving the audio…",
+    "audioSaved": "Saved for this code. Play it back any time.",
+    "audioReplaceConfirm": "Replace the audio for code {{code}}?",
+    "audioTooShort": "That recording is too short. Record it again.",
+    "audioMicDenied": "The microphone was blocked. Record from this device.",
+    "audioUnsupported": "This browser cannot record audio.",
+    "audioFailed": "Could not save the audio.",
     "removeConfirm": "Delete code {{code}}? That code will not be used again.",
     "removed": "Deleted code {{code}}.",
     "loadFailed": "Could not load customer sizes.",
@@ -245,7 +256,9 @@
       "GARMENTS_INVALID": "Each chosen item needs a piece count. ژێر کراس is one piece or two pieces.",
       "SELLER_REQUIRED": "Choose the employee who sold the cloth.",
       "SELLER_INVALID": "That employee cannot receive the tailor commission.",
-      "COMMISSION_PAID": "This commission is already paid, so the price, clothes, and employee stay as they are."
+      "COMMISSION_PAID": "This commission is already paid, so the price, clothes, and employee stay as they are.",
+      "AUDIO_INVALID": "That audio was not accepted. Record it again.",
+      "AUDIO_MISSING": "No audio is saved for this code."
     }
   },
   "customerQueue": {

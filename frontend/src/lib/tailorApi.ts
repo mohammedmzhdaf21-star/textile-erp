@@ -28,6 +28,8 @@ export type TailorMeasurement = {
   clothPieces: number;
   givenOn: string;
   returnOn: string;
+  hasAudio: boolean;
+  audioRecordedAt: string | null;
   createdAt: string;
   updatedAt: string;
   createdByName: string | null;
@@ -73,6 +75,18 @@ export async function updateTailorMeasurement(id: string, draft: TailorMeasureme
 
 export async function deleteTailorMeasurement(id: string) {
   const { data } = await api.delete<{ code: number }>(`/tailor-measurements/${id}`);
+  return data;
+}
+
+export async function saveTailorAudio(id: string, audioBase64: string) {
+  const { data } = await api.post<{ item: TailorMeasurement }>(`/tailor-measurements/${id}/audio`, {
+    audioBase64,
+  });
+  return data.item;
+}
+
+export async function fetchTailorAudio(id: string) {
+  const { data } = await api.get<Blob>(`/tailor-measurements/${id}/audio`, { responseType: 'blob' });
   return data;
 }
 

@@ -30,6 +30,7 @@ import {
   printTailorReceipt,
   todayInBaghdad,
 } from '../lib/tailorReceipt';
+import TailorAudio from '../components/TailorAudio';
 
 const emptyDraft = (): TailorMeasurementDraft => ({
   customerName: '',
@@ -223,6 +224,12 @@ const Tailors: React.FC = () => {
       const translated = t(key);
       setError(translated === key ? t('tailors.saveFailed') : translated);
     }
+  }
+
+  function applyAudio(saved: TailorMeasurement) {
+    setItems((current) => current.map((item) => (item.id === saved.id ? saved : item)));
+    setReceipt((current) => (current?.id === saved.id ? saved : current));
+    setEditing((current) => (current?.id === saved.id ? saved : current));
   }
 
   function handlePrintReceipt(item: TailorMeasurement) {
@@ -543,7 +550,10 @@ const Tailors: React.FC = () => {
               <tbody>
                 {items.map((item) => (
                   <tr key={item.id} className="border-b border-gray-100">
-                    <td className="px-2 py-3 font-bold text-black">{item.code}</td>
+                    <td className="px-2 py-3 align-top font-bold text-black">
+                      <div>{item.code}</div>
+                      <TailorAudio measurement={item} onChange={applyAudio} />
+                    </td>
                     <td className="px-2 py-3">{item.customerName}</td>
                     <td className="max-w-xs px-2 py-3">
                       {item.garments.length === 0
@@ -611,6 +621,7 @@ const Tailors: React.FC = () => {
             </p>
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.code')}</p>
             <p className="text-5xl font-bold text-black">{receipt.code}</p>
+            <TailorAudio measurement={receipt} onChange={applyAudio} />
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.customerName')}</p>
             <p className="text-2xl font-semibold text-black">{receipt.customerName}</p>
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.givenOn')}</p>
