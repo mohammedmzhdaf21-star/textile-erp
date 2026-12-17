@@ -68,8 +68,19 @@ export function getCurrentUser(): User | null {
   }
 }
 
+export const AUTH_USER_UPDATED = "auth-user-updated";
+
 export function updateStoredUser(user: User) {
   localStorage.setItem("user", JSON.stringify(user));
+  window.dispatchEvent(new Event(AUTH_USER_UPDATED));
+}
+
+export async function refreshCurrentUser() {
+  const response = await api.get<{ user: User }>("/auth/me");
+  if (response.data.user) {
+    updateStoredUser(response.data.user);
+  }
+  return response.data.user;
 }
 
 export function isAuthenticated(): boolean {

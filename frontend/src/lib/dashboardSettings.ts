@@ -134,6 +134,9 @@ export const canAccessRoute = (
   if (userHasFullAccess(user)) return true;
 
   const serverSections = user.allowedSections;
+  if (route === '/tailors') {
+    return Boolean(serverSections?.includes('tailors'));
+  }
   if (serverSections && serverSections.length > 0) {
     return dashboardSections.some(
       (section) => section.route === route && serverSections.includes(section.key)

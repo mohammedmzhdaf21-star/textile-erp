@@ -30,12 +30,20 @@ import Attendance from './pages/Attendance';
 import AttendanceCheckIn from './pages/AttendanceCheckIn';
 import CustomerQueue from './pages/CustomerQueue';
 import Tailors from './pages/Tailors';
-import { getCurrentUser, isAuthenticated } from './lib/auth';
+import { AUTH_USER_UPDATED, getCurrentUser, isAuthenticated, refreshCurrentUser } from './lib/auth';
 import { canAccessAdminRoute, canAccessRoute } from './lib/dashboardSettings';
 
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const user = getCurrentUser();
+  const [userVersion, setUserVersion] = React.useState(0);
+  const user = React.useMemo(() => getCurrentUser(), [userVersion, location.pathname]);
+
+  React.useEffect(() => {
+    const sync = () => setUserVersion((current) => current + 1);
+    window.addEventListener(AUTH_USER_UPDATED, sync);
+    void refreshCurrentUser().catch(() => undefined);
+    return () => window.removeEventListener(AUTH_USER_UPDATED, sync);
+  }, []);
 
   if (!isAuthenticated()) {
     return <Navigate to="/login" replace />;

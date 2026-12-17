@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation } from 'react-router-dom';
 import { canAccessRoute } from '../lib/dashboardSettings';
-import { canManageEmployeeAccounts, getCurrentUser } from '../lib/auth';
+import { AUTH_USER_UPDATED, canManageEmployeeAccounts, getCurrentUser } from '../lib/auth';
 import { fetchBranchWorkCounts } from '../lib/branchWorksApi';
 import LanguageSwitcher from './LanguageSwitcher';
 
@@ -112,7 +112,14 @@ type SidebarProps = {
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, onClose, blockNavUntil }) => {
   const { t } = useTranslation();
   const location = useLocation();
-  const user = getCurrentUser();
+  const [accessVersion, setAccessVersion] = useState(0);
+  const user = useMemo(() => getCurrentUser(), [accessVersion]);
+
+  useEffect(() => {
+    const sync = () => setAccessVersion((current) => current + 1);
+    window.addEventListener(AUTH_USER_UPDATED, sync);
+    return () => window.removeEventListener(AUTH_USER_UPDATED, sync);
+  }, []);
   const [openTaskCount, setOpenTaskCount] = useState(0);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() =>
     initialExpandedGroups(location.pathname)
