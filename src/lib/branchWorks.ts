@@ -326,6 +326,29 @@ export async function createBranchWork(input: {
   return toDto(row);
 }
 
+export async function updateBranchWorkMinutes(id: string, minutes: number) {
+  let allowedSeconds: number;
+  try {
+    allowedSeconds = allowedSecondsFromMinutes(minutes);
+  } catch {
+    throw new WorkFlowError('MINUTES_INVALID', 'کاتی ئەرک دەبێت لە ١ خولەکەوە تا ١٢ کاتژمێر بێت.');
+  }
+  const row = await requireRow(id);
+  if (row.status !== 'listed' && row.status !== 'open') {
+    throw new WorkFlowError('TIMER_LOCKED', 'کاتەکە پێش دەستپێکردنی ئەرک لەلایەن کارمەندەوە دەگۆڕدرێت.');
+  }
+  await prisma.branchWork.updateMany({
+    where: {
+      branchId: row.branchId,
+      title: row.title,
+      status: { in: ['listed', 'open'] },
+      timerRunningSince: null,
+    },
+    data: { allowedSeconds },
+  });
+  return toDto(await requireRow(id));
+}
+
 export async function assignBranchWorks(input: {
   branch: string;
   workIds?: string[];

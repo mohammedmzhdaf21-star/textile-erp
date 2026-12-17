@@ -1423,6 +1423,7 @@
       "assign": "Send to point",
       "list": "Task list",
       "remove": "Remove task",
+      "timers": "Task times",
       "back": "Back",
       "myTasks": "My tasks",
       "take": "Take task",
@@ -1451,6 +1452,7 @@
     },
     "timer": {
       "minutes": "Minutes for this task",
+      "minuteUnit": "min",
       "minutesHint": "The clock counts down from this. After zero it keeps going as a negative time.",
       "ready": "Not started",
       "running": "Counting",
@@ -1462,6 +1464,12 @@
       "left": "{{time}} left",
       "over": "{{time}} over",
       "startsOnAccept": "The clock starts when the before photos are accepted.",
+      "section": "Set the minutes for each task in \"{{branch}}\". The same time is used every time that task is sent.",
+      "pickBranch": "Which branch do you want to set task times for?",
+      "save": "Save time",
+      "saved": "Time saved for {{title}}: {{minutes}} minutes.",
+      "empty": "This branch has no tasks yet. Add a task first.",
+      "branchButton": "{{name}} ({{count}} tasks)",
       "sent": "Time\nAllowed: {{allowed}}\nUsed: {{used}}\n{{result}}"
     },
     "times": {
@@ -1490,7 +1498,7 @@
       "sending": "Sending..."
     },
     "manager": {
-      "help": "Add a task, then choose one or more and send them to the employees.\n\n1) Branches — the shop branches\n2) Tasks — add a task\n3) Send to point — send several tasks to employees, by branch\n\nOn the employee side: take → before photo (accepts the task) → task finished → after photo (closes the task)",
+      "help": "Add a task, set its time, then choose one or more and send them to the employees.\n\n1) Branches — the shop branches\n2) Tasks — add a task\n3) Task times — minutes for each task in each branch\n4) Send to point — send several tasks to employees, by branch\n\nOn the employee side: take → before photo (accepts the task) → task finished → after photo (closes the task)",
       "noBranches": "There are no branches yet.",
       "branchCount": "{{count}} tasks ({{open}} open)",
       "listHint": "Add a task, then use Send to point.",
@@ -1587,6 +1595,7 @@
       "NOT_TAKER_TIMER": "Only the person who took the task can pause or play the clock.",
       "TIMER_CLOSED": "The clock only runs while the task is in progress.",
       "TIMER_ACTION": "Unknown clock action.",
+      "TIMER_LOCKED": "The time can be changed before the employee starts the task.",
       "FORBIDDEN": "You cannot do that.",
       "BAD_SCOPE": "Unknown list."
     }

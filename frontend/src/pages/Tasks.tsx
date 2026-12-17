@@ -7,11 +7,12 @@ import {
   createBranchWorkApi,
   fetchBranchWorks,
   removeBranchWorkApi,
+  updateBranchWorkMinutesApi,
   workErrorMessage,
   type BranchWork,
 } from '../lib/branchWorksApi';
 
-type Screen = 'home' | 'branches' | 'works' | 'add' | 'assign' | 'remove' | 'detail';
+type Screen = 'home' | 'branches' | 'works' | 'add' | 'assign' | 'remove' | 'timers' | 'detail';
 
 const Tasks: React.FC = () => {
   const { t } = useTranslation();
@@ -25,6 +26,7 @@ const Tasks: React.FC = () => {
   const [note, setNote] = useState('');
   const [requirement, setRequirement] = useState<'required' | 'optional'>('required');
   const [minutes, setMinutes] = useState('30');
+  const [timerDrafts, setTimerDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -97,6 +99,47 @@ const Tasks: React.FC = () => {
     setError(null);
     setBranchCode(branches.length === 1 ? branches[0].code : null);
     setScreen('remove');
+  };
+
+  const timerTasks = (code: string) => {
+    const rows = works.filter((work) => work.branch === code);
+    const listed = rows.filter((work) => work.status === 'listed');
+    const listedTitles = new Set(listed.map((work) => work.title));
+    const seen = new Set<string>();
+    const openOnly = rows.filter((work) => {
+      if (work.status !== 'open' || listedTitles.has(work.title) || seen.has(work.title)) return false;
+      seen.add(work.title);
+      return true;
+    });
+    return [...listed, ...openOnly];
+  };
+
+  const startTimers = () => {
+    setMessage(null);
+    setError(null);
+    if (branches.length === 0) {
+      setError(t('works.manager.noBranches'));
+      return;
+    }
+    const drafts: Record<string, string> = {};
+    for (const work of works) {
+      drafts[work.id] = work.allowedSeconds ? String(Math.round(work.allowedSeconds / 60)) : '';
+    }
+    setTimerDrafts(drafts);
+    setBranchCode(branches.length === 1 ? branches[0].code : null);
+    setScreen('timers');
+  };
+
+  const saveTimer = async (work: BranchWork) => {
+    const nextMinutes = Number(timerDrafts[work.id]);
+    try {
+      await updateBranchWorkMinutesApi(work.id, nextMinutes);
+      await load();
+      showMessage(t('works.timer.saved', { title: workHeading(t, work), minutes: nextMinutes }));
+    } catch (saveError) {
+      setMessage(null);
+      setError(workErrorMessage(saveError, t));
+    }
   };
 
   const addWork = async (event: React.FormEvent) => {
@@ -174,6 +217,7 @@ const Tasks: React.FC = () => {
             { id: 'branches', label: t('works.buttons.branches'), onClick: () => setScreen('branches') },
             { id: 'tasks', label: t('works.buttons.tasks'), onClick: openWorksMenu },
           ],
+          [{ id: 'timers', label: t('works.buttons.timers'), onClick: startTimers }],
           [{ id: 'help', label: t('works.buttons.help'), onClick: () => setScreen('home') }],
         ]
       : [
@@ -185,6 +229,7 @@ const Tasks: React.FC = () => {
             { id: 'list', label: t('works.buttons.list'), onClick: () => setScreen('works') },
             { id: 'remove', label: t('works.buttons.remove'), onClick: startRemove },
           ],
+          [{ id: 'timers', label: t('works.buttons.timers'), onClick: startTimers }],
           [{ id: 'back', label: t('works.buttons.back'), onClick: () => setScreen('home') }],
         ];
 
@@ -276,6 +321,9 @@ const Tasks: React.FC = () => {
                             </div>
                             <div className="text-gray-600">
                               [{statusText(t, work.status)}]
+                              {work.allowedSeconds
+                                ? ` · ${Math.round(work.allowedSeconds / 60)} ${t('works.timer.minuteUnit')}`
+                                : ''}
                               {work.takenBy ? ` ${work.takenBy.name}` : ''}
                             </div>
                           </button>
@@ -468,6 +516,69 @@ const Tasks: React.FC = () => {
                   ))
                 )}
               </ul>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {screen === 'timers' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {!branchCode ? (
+            <>
+              <p className="text-sm">{t('works.timer.pickBranch')}</p>
+              <div className="mt-3 grid gap-2">
+                {branches.map((branch) => (
+                  <button
+                    key={branch.id}
+                    type="button"
+                    className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                    onClick={() => setBranchCode(branch.code)}
+                  >
+                    {t('works.timer.branchButton', { name: branch.name, count: timerTasks(branch.code).length })}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="whitespace-pre-wrap text-sm">{t('works.timer.section', { branch: branchName(branchCode) })}</p>
+              {timerTasks(branchCode).length === 0 ? (
+                <p className="mt-3 text-sm text-gray-600">{t('works.timer.empty')}</p>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {timerTasks(branchCode).map((work) => (
+                    <li key={work.id} className="rounded-2xl border border-gray-200 p-3">
+                      <p className="text-sm font-semibold text-black">{workHeading(t, work)}</p>
+                      <label className="mt-2 block text-xs font-medium text-gray-600">{t('works.timer.minutes')}</label>
+                      <div className="mt-1 flex gap-2">
+                        <input
+                          value={timerDrafts[work.id] ?? ''}
+                          onChange={(event) =>
+                            setTimerDrafts((current) => ({ ...current, [work.id]: event.target.value }))
+                          }
+                          type="number"
+                          min={1}
+                          max={720}
+                          step={1}
+                          className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
+                        />
+                        <button
+                          type="button"
+                          className="shrink-0 rounded-xl bg-black px-3 py-2 text-sm font-semibold text-white"
+                          onClick={() => void saveTimer(work)}
+                        >
+                          {t('works.timer.save')}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {branches.length > 1 ? (
+                <button type="button" className="mt-4 text-sm font-semibold text-magenta-700" onClick={() => setBranchCode(null)}>
+                  {t('works.timer.pickBranch')}
+                </button>
+              ) : null}
             </>
           )}
         </section>

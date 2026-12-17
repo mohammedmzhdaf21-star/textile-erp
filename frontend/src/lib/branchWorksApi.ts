@@ -71,6 +71,12 @@ export async function assignBranchWorksApi(input: { branch: string; workIds?: st
   return data.works;
 }
 
+export async function updateBranchWorkMinutesApi(id: string, minutes: number) {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/minutes`, { minutes });
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
 export async function removeBranchWorkApi(id: string) {
   const { data } = await api.delete<{ work: BranchWork }>(`/branch-works/${id}`);
   window.dispatchEvent(new Event('branch-tasks-updated'));

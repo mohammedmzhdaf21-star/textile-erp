@@ -19,6 +19,7 @@ import {
   sendWorkBackForChange,
   setWorkTimer,
   takeBranchWork,
+  updateBranchWorkMinutes,
 } from '../lib/branchWorks';
 
 const router = Router();
@@ -106,6 +107,15 @@ router.post('/assign', requireRole('ADMIN', 'MANAGER'), async (req: Request, res
 router.delete('/:id', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
   try {
     const work = await removeBranchWork(String(req.params.id));
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post('/:id/minutes', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
+  try {
+    const work = await updateBranchWorkMinutes(String(req.params.id), Number(req.body?.minutes));
     return res.status(200).json({ work });
   } catch (error) {
     return sendError(res, error);
