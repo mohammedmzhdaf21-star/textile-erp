@@ -125,22 +125,13 @@ export function scanCameraMessageKey(error: unknown): ScanCameraMessageKey {
 
 type GetUserMedia = (constraints: MediaStreamConstraints) => Promise<MediaStream>;
 
-export const plainCameraConstraints: MediaStreamConstraints = { audio: false, video: true };
-export const backCameraConstraints: MediaStreamConstraints = {
+/** One camera request. A second request is what phones reject after the tap has ended. */
+export const scanCameraConstraints: MediaStreamConstraints = {
   audio: false,
   video: { facingMode: { ideal: 'environment' } },
 };
 
-function stopTracks(stream: MediaStream) {
-  stream.getTracks().forEach((track) => track.stop());
-}
-
-/**
- * Ask for any camera first. A back-camera constraint is what some phones
- * reject with "not allowed by the user agent" before they show a prompt.
- * After permission is granted, switch to the back camera when it is there.
- */
-export async function requestScanCamera(getUserMedia?: GetUserMedia): Promise<MediaStream> {
+export function requestScanCamera(getUserMedia?: GetUserMedia): Promise<MediaStream> {
   const request =
     getUserMedia ??
     ((constraints: MediaStreamConstraints) => {
@@ -151,12 +142,5 @@ export async function requestScanCamera(getUserMedia?: GetUserMedia): Promise<Me
       }
       return navigator.mediaDevices.getUserMedia(constraints);
     });
-
-  const opened = await request(plainCameraConstraints);
-  stopTracks(opened);
-  try {
-    return await request(backCameraConstraints);
-  } catch {
-    return request(plainCameraConstraints);
-  }
+  return request(scanCameraConstraints);
 }

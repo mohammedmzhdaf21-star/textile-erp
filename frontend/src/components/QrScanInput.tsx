@@ -103,6 +103,9 @@ export default function QrScanInput({
     if (!video || !panel) return;
 
     busyRef.current = true;
+    // The camera request has to be the first thing the tap does.
+    // Phones reject it when it waits for a render or a second request.
+    const pending = requestScanCamera();
     setCameraError(null);
     setPhotoError(null);
     panel.hidden = false;
@@ -111,10 +114,6 @@ export default function QrScanInput({
     video.muted = true;
     video.playsInline = true;
     video.setAttribute('playsinline', 'true');
-
-    // Called directly from the tap. Phones reject the camera when this
-    // request is deferred to a later render.
-    const pending = requestScanCamera();
     pending
       .then(async (stream) => {
         streamRef.current = stream;
