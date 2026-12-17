@@ -396,6 +396,8 @@
     "activeAccount": "Active account",
     "tailorAccount": "Tailor account",
     "tailorAccountHint": "Sales calls for a tailor are sent only to this account.",
+    "canSeeTailors": "Can see the tailor section",
+    "canSeeTailorsHint": "This account can open the tailor page. Leave it off to hide that section.",
     "canEditInventory": "Can edit inventory",
     "canEditInventoryHint": "This person can change inventory items. Admins and managers can always edit.",
     "activeAccountHint": "Controls whether this employee can sign in. Device sign-in approval is separate.",

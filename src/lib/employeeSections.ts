@@ -32,7 +32,6 @@ export const DEFAULT_EMPLOYEE_SECTIONS: EmployeeSectionKey[] = [
   'taskEmployee',
   'attendanceCheckIn',
   'customerQueue',
-  'tailors',
 ];
 
 export const parseAllowedSections = (value: unknown): EmployeeSectionKey[] | null => {
