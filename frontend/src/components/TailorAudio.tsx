@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { fetchTailorAudio, saveTailorAudio, type TailorMeasurement } from '../lib/tailorApi';
@@ -39,15 +39,19 @@ type TailorAudioProps = {
   onChange?: (item: TailorMeasurement) => void;
   onPending?: (audioBase64: string | null) => void;
   pendingAudioBase64?: string | null;
+  haltToken?: number;
+};
+
+export type TailorAudioHandle = {
+  isRecording: () => boolean;
+  stopRecording: () => Promise<string | null>;
 };
 
 /** Record one voice note for this customer code, then play it back. */
-const TailorAudio: React.FC<TailorAudioProps> = ({
-  measurement = null,
-  onChange,
-  onPending,
-  pendingAudioBase64 = null,
-}) => {
+const TailorAudio = forwardRef<TailorAudioHandle, TailorAudioProps>(function TailorAudio(
+  { measurement = null, onChange, onPending, pendingAudioBase64 = null, haltToken = 0 },
+  ref
+) {
   const { t } = useTranslation();
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -62,6 +66,9 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
   const timerRef = useRef<number | null>(null);
   const limitRef = useRef<number | null>(null);
   const urlRef = useRef<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const disposed = useRef(false);
+  const stopWait = useRef<((value: string | null) => void) | null>(null);
 
   const stopTracks = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -75,16 +82,50 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
     limitRef.current = null;
   };
 
+  const silence = (updateState: boolean) => {
+    const player = audioRef.current;
+    if (player) {
+      player.pause();
+      player.currentTime = 0;
+    }
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    urlRef.current = null;
+    if (updateState) setAudioUrl(null);
+  };
+
   useEffect(() => {
     return () => {
+      disposed.current = true;
       clearTimers();
-      recorderRef.current?.stop();
-      stopTracks();
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      silence(false);
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.onstop = () => stopTracks();
+        recorder.stop();
+      } else {
+        stopTracks();
+      }
     };
     // The recorder belongs to this customer row.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!haltToken) return;
+    silence(true);
+  }, [haltToken]);
+
+  useImperativeHandle(ref, () => ({
+    isRecording: () => Boolean(recorderRef.current && recorderRef.current.state !== 'inactive'),
+    stopRecording: () => {
+      const recorder = recorderRef.current;
+      if (!recorder || recorder.state === 'inactive') return Promise.resolve(null);
+      return new Promise((resolve) => {
+        stopWait.current = resolve;
+        recorder.stop();
+      });
+    },
+  }));
 
   const explain = (cause: unknown) => {
     if (axios.isAxiosError(cause)) {
@@ -112,20 +153,18 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
       const audioBase64 = await fileToBase64(blob);
       if (!measurement) {
         onPending?.(audioBase64);
-        rememberLocal(blob);
+        if (!stopWait.current) rememberLocal(blob);
         setNotice(t('tailors.audioReady'));
-        return;
+        return audioBase64;
       }
       const saved = await saveTailorAudio(measurement.id, audioBase64);
       onChange?.(saved);
       setNotice(t('tailors.audioSaved'));
-      if (urlRef.current) {
-        URL.revokeObjectURL(urlRef.current);
-        urlRef.current = null;
-        setAudioUrl(null);
-      }
+      silence(true);
+      return audioBase64;
     } catch (uploadError) {
       setError(explain(uploadError));
+      return null;
     } finally {
       setBusy(false);
     }
@@ -150,6 +189,7 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
     }
     setError(null);
     setNotice(null);
+    silence(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       streamRef.current = stream;
@@ -163,14 +203,22 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
         stopTracks();
         setRecording(false);
         recorderRef.current = null;
+        if (disposed.current) {
+          stopWait.current?.(null);
+          stopWait.current = null;
+          return;
+        }
         const taken = Date.now() - startedAtRef.current;
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mime });
         chunksRef.current = [];
+        const waiting = stopWait.current;
+        stopWait.current = null;
         if (taken < MIN_MS || blob.size < 400) {
           setError(t('tailors.audioTooShort'));
+          waiting?.(null);
           return;
         }
-        void upload(blob);
+        void upload(blob).then((saved) => waiting?.(saved));
       };
       recorderRef.current = recorder;
       startedAtRef.current = Date.now();
@@ -190,11 +238,10 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
 
   const play = async () => {
     const canPlay = Boolean(measurement?.hasAudio || pendingAudioBase64 || audioUrl);
-    if (!canPlay || busy) return;
+    if (!canPlay || busy || recording) return;
     setError(null);
-    if (audioUrl && !measurement?.hasAudio) {
-      const player = document.getElementById(`tailor-audio-${measurement?.id ?? 'next'}`) as HTMLAudioElement | null;
-      if (player) void player.play();
+    if (audioUrl) {
+      audioRef.current?.play();
       return;
     }
     setBusy(true);
@@ -245,13 +292,11 @@ const TailorAudio: React.FC<TailorAudioProps> = ({
           {t('tailors.audioPlay')}
         </button>
       ) : null}
-      {audioUrl ? (
-        <audio id={`tailor-audio-${measurement?.id ?? 'next'}`} className="mt-2 w-full" src={audioUrl} controls autoPlay />
-      ) : null}
+      {audioUrl ? <audio ref={audioRef} className="mt-2 w-full" src={audioUrl} controls /> : null}
       {notice ? <p className="mt-1 text-xs text-green-700">{notice}</p> : null}
       {error ? <p className="mt-1 text-xs text-red-700">{error}</p> : null}
     </div>
   );
-};
+});
 
 export default TailorAudio;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import axios from 'axios';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +31,7 @@ import {
   printTailorReceipt,
   todayInBaghdad,
 } from '../lib/tailorReceipt';
-import TailorAudio from '../components/TailorAudio';
+import TailorAudio, { type TailorAudioHandle } from '../components/TailorAudio';
 
 const emptyDraft = (): TailorMeasurementDraft => ({
   customerName: '',
@@ -80,6 +80,8 @@ const Tailors: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<TailorMeasurement | null>(null);
   const [pendingAudioBase64, setPendingAudioBase64] = useState<string | null>(null);
+  const [audioHalt, setAudioHalt] = useState(0);
+  const audioRef = useRef<TailorAudioHandle>(null);
   const [sellers, setSellers] = useState<Array<{ id: string; name: string }>>([]);
 
   const load = useCallback(
@@ -188,19 +190,22 @@ const Tailors: React.FC = () => {
       return;
     }
     const creating = !editing;
+    const recordedNow = await audioRef.current?.stopRecording();
+    const clip = recordedNow || pendingAudioBase64;
     try {
       let saved = editing
         ? await updateTailorMeasurement(editing.id, draft)
         : await createTailorMeasurement(draft);
-      if (creating && pendingAudioBase64) {
-        const clip = pendingAudioBase64;
+      if (creating && clip) {
         setPendingAudioBase64(null);
         try {
           saved = await saveTailorAudio(saved.id, clip);
         } catch {
+          setPendingAudioBase64(clip);
           setError(t('tailors.audioFailed'));
         }
       }
+      setAudioHalt((current) => current + 1);
       setMessage(
         creating
           ? t('tailors.saved', { code: saved.code })
@@ -223,6 +228,7 @@ const Tailors: React.FC = () => {
     if (!window.confirm(t('tailors.removeConfirm', { code: item.code }))) return;
     setError(null);
     setMessage(null);
+    setAudioHalt((current) => current + 1);
     try {
       await deleteTailorMeasurement(item.id);
       if (editing?.id === item.id) cancelEdit();
@@ -297,9 +303,14 @@ const Tailors: React.FC = () => {
               {t('tailors.audioForCode', { code: editing ? editing.code : nextCode })}
             </p>
             {editing ? (
-              <TailorAudio measurement={editing} onChange={applyAudio} />
+              <TailorAudio ref={audioRef} measurement={editing} onChange={applyAudio} haltToken={audioHalt} />
             ) : (
-              <TailorAudio onPending={setPendingAudioBase64} pendingAudioBase64={pendingAudioBase64} />
+              <TailorAudio
+                ref={audioRef}
+                onPending={setPendingAudioBase64}
+                pendingAudioBase64={pendingAudioBase64}
+                haltToken={audioHalt}
+              />
             )}
           </div>
         )}
@@ -554,7 +565,7 @@ const Tailors: React.FC = () => {
                 <p className="text-xs uppercase tracking-wide text-gray-500">{t('tailors.code')}</p>
                 <p className="text-4xl font-bold leading-none text-black">{item.code}</p>
                 <p className="mt-1 text-sm text-gray-700">{item.customerName}</p>
-                <TailorAudio measurement={item} onChange={applyAudio} />
+                <TailorAudio measurement={item} onChange={applyAudio} haltToken={audioHalt} />
               </div>
             ))}
           </div>
@@ -653,7 +664,7 @@ const Tailors: React.FC = () => {
             </p>
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.code')}</p>
             <p className="text-5xl font-bold text-black">{receipt.code}</p>
-            <TailorAudio measurement={receipt} onChange={applyAudio} />
+            <TailorAudio measurement={receipt} onChange={applyAudio} haltToken={audioHalt} />
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.customerName')}</p>
             <p className="text-2xl font-semibold text-black">{receipt.customerName}</p>
             <p className="mt-4 text-xs uppercase tracking-wide text-gray-500">{t('tailors.givenOn')}</p>
