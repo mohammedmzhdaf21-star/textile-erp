@@ -142,10 +142,13 @@ local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.
 if [[ "$local_code" == "200" ]]; then
   public_url="$(camera_public_url || true)"
   if [[ -n "${public_url:-}" ]]; then
-    pub_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 -H 'ngrok-skip-browser-warning: 1' "$public_url" 2>/dev/null || echo 000)"
-    if [[ "$pub_code" != "200" ]]; then
-      log "public camera HTTP ${pub_code} (local ok) — restart textile-ngrok-camera"
-      "$PM2" restart textile-ngrok-camera --update-env >>"$LOG" 2>&1 || true
+    cam_tmp="$(mktemp)"
+    pub_code="$(curl -sS -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' -o "$cam_tmp" -w '%{http_code}' --max-time 12 "${public_url%/}/" 2>/dev/null || echo 000)"
+    cam_body="$(head -c 1200 "$cam_tmp" 2>/dev/null || true)"
+    rm -f "$cam_tmp"
+    if [[ "$pub_code" != "200" ]] || ! printf '%s' "$cam_body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js' || printf '%s' "$cam_body" | grep -qiE 'Visit Site|You are about to visit|ERR_NGROK'; then
+      log "public camera not usable in Telegram WebView (HTTP ${pub_code}) — repair HTTPS tunnel"
+      CAMERA_HTTPS_SKIP_BOT_RESTART=1 bash "$ROOT/scripts/ensure-camera-https.sh" >>"$LOG" 2>&1 || true
     fi
   fi
 else

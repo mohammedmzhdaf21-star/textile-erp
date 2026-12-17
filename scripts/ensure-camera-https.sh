@@ -30,6 +30,14 @@ NAMED_BASE="${ERP_PUBLIC_URL:-https://erp.kutalimzhda.com}"
 
 mkdir -p "$ROOT/deploy" "$ROOT/deploy/bin"
 
+# One repair at a time. The supervisor and poll watchdog may both notice a dead URL.
+LOCK_FILE="/tmp/textile-camera-https.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  printf '%s ensure-camera-https: already running\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" | tee -a "$LOG_FILE"
+  exit 0
+fi
+
 log() {
   printf '%s %s\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" "$*" | tee -a "$LOG_FILE"
 }
@@ -157,9 +165,10 @@ _start_quick_tunnel_once() {
   : >"$QUICK_LOG"
   if command -v tmux >/dev/null 2>&1 && [[ -f /exec-daemon/tmux.portal.conf ]]; then
     tmux -f /exec-daemon/tmux.portal.conf new-session -d -s "$SESSION" -c "$ROOT" -- \
-      bash -lc "\"$CF_BIN\" tunnel --url ${LOCAL_ORIGIN} --protocol http2 2>&1 | tee \"$QUICK_LOG\""
+      bash -lc "\"$CF_BIN\" tunnel --url ${LOCAL_ORIGIN} --protocol http2 --no-autoupdate 2>&1 | tee \"$QUICK_LOG\""
   else
-    nohup "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 >"$QUICK_LOG" 2>&1 &
+    # Auto-update exits the quick tunnel and leaves CAMERA_WEBAPP_URL pointing at a dead host.
+    nohup "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 --no-autoupdate >"$QUICK_LOG" 2>&1 &
   fi
 
   local url="" saw_429=0

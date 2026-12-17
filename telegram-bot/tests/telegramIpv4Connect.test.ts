@@ -35,4 +35,20 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
       /if \[\[ ! -x "\$PM2" \]\]; then\n  log "ERROR: pm2 missing/
     );
   });
+
+  it('repairs the public camera URL when the Telegram WebView page is down', () => {
+    const supervisorSrc = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../deploy/vultr/textile-bots-supervisor.sh'),
+      'utf8'
+    );
+    const ensureSrc = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/ensure-camera-https.sh'),
+      'utf8'
+    );
+    assert.match(watchdogSrc, /iPhone; CPU iPhone OS 15_7/);
+    assert.match(watchdogSrc, /ensure-camera-https\.sh/);
+    assert.match(supervisorSrc, /camera public URL not usable in Telegram WebView/);
+    assert.match(supervisorSrc, /ensure-camera-https\.sh/);
+    assert.match(ensureSrc, /--no-autoupdate/);
+  });
 });
