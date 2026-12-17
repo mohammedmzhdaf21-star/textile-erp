@@ -146,15 +146,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate }) => {
 
   useEffect(() => {
     const refreshCount = () => {
-      const manager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
       void fetchBranchWorkCounts()
-        .then((counts) => setOpenTaskCount(manager ? counts.listed + counts.open : counts.open + counts.mine))
+        .then((counts) => setOpenTaskCount(counts.open + counts.active))
         .catch(() => setOpenTaskCount(0));
     };
     refreshCount();
     window.addEventListener('branch-tasks-updated', refreshCount);
     return () => window.removeEventListener('branch-tasks-updated', refreshCount);
-  }, [user?.role]);
+  }, []);
 
   const handleNavigate = () => {
     if (window.innerWidth < 1024) {
