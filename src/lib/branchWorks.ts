@@ -21,7 +21,16 @@ import {
   type WorkStatus,
   WorkFlowError,
 } from './branchWorkFlow';
-import { allowedSecondsFromMinutes, pauseTimer, playTimer, type WorkTimer } from './workTimer';
+import {
+  allowedSecondsFromMinutes,
+  fallbackPausedSeconds,
+  parseTimerMarks,
+  pauseTimer,
+  pausedSecondsFromMarks,
+  playTimer,
+  type TimerMark,
+  type WorkTimer,
+} from './workTimer';
 
 const photosRoot = path.join(process.cwd(), 'uploads', 'branch-works');
 
@@ -50,6 +59,9 @@ export type BranchWorkDto = {
   allowedSeconds: number | null;
   timerAccumulatedSeconds: number;
   timerRunningSince: string | null;
+  timerEvents: TimerMark[];
+  playedSeconds: number;
+  pausedSeconds: number;
 };
 
 type StoredPhoto = {
@@ -81,6 +93,7 @@ type WorkRow = {
   allowedSeconds: number | null;
   timerAccumulatedSeconds: number;
   timerRunningSince: Date | null;
+  timerEvents?: unknown;
   branch: { id: string; code: string; name: string };
   takenBy: { id: string; name: string } | null;
   photos: StoredPhoto[];
@@ -163,7 +176,22 @@ function photoList(row: WorkRow, kind: 'before' | 'after') {
   return [{ id: kind === 'before' ? 'legacy-before' : 'legacy-after', at: (legacyAt ?? row.createdAt).toISOString() }];
 }
 
+function timerSummary(row: WorkRow) {
+  const marks = parseTimerMarks(row.timerEvents);
+  const played = row.timerAccumulatedSeconds ?? 0;
+  const finishedAt = row.doneCheckedAt?.toISOString() ?? row.completedAt?.toISOString() ?? null;
+  const paused = marks.length
+    ? pausedSecondsFromMarks(marks, finishedAt)
+    : fallbackPausedSeconds({
+        playedSeconds: played,
+        startedAt: row.beforePhotoAt?.toISOString() ?? null,
+        finishedAt,
+      }) ?? 0;
+  return { marks, played, paused };
+}
+
 function toDto(row: WorkRow): BranchWorkDto {
+  const timing = timerSummary(row);
   return {
     id: row.id,
     branch: branchIdToCode(row.branchId) || row.branch.code,
@@ -189,6 +217,9 @@ function toDto(row: WorkRow): BranchWorkDto {
     allowedSeconds: row.allowedSeconds ?? null,
     timerAccumulatedSeconds: row.timerAccumulatedSeconds ?? 0,
     timerRunningSince: row.timerRunningSince?.toISOString() ?? null,
+    timerEvents: timing.marks,
+    playedSeconds: timing.played,
+    pausedSeconds: timing.paused,
   };
 }
 
@@ -465,6 +496,7 @@ export async function takeBranchWork(id: string, userId: string) {
         sentBackForChange: false,
         timerAccumulatedSeconds: 0,
         timerRunningSince: null,
+        timerEvents: [],
       },
     });
     if (updated.count !== 1) {
@@ -536,6 +568,7 @@ export async function acceptBeforeWorkPhotos(id: string, userId: string) {
         beforePhotoAt: now,
         timerAccumulatedSeconds: 0,
         timerRunningSince: row.timerRunningSince ?? now,
+        timerEvents: [{ action: 'play', at: now.toISOString(), elapsedSeconds: 0 }],
       },
     });
   });
@@ -602,6 +635,7 @@ export async function revokeCompletedWork(id: string) {
         zeroCount: next.zeroCount,
         timerAccumulatedSeconds: 0,
         timerRunningSince: null,
+        timerEvents: [],
       },
     });
     if (updated.count !== 1) {
@@ -625,6 +659,10 @@ export async function finishBranchWork(id: string, userId: string) {
       return;
     }
     const frozen = pauseTimer(timerOf(row), now.getTime());
+    const marks = parseTimerMarks(row.timerEvents);
+    if (row.timerRunningSince) {
+      marks.push({ action: 'pause', at: now.toISOString(), elapsedSeconds: frozen.accumulatedSeconds });
+    }
     await tx.branchWork.update({
       where: { id },
       data: {
@@ -632,6 +670,7 @@ export async function finishBranchWork(id: string, userId: string) {
         doneCheckedAt: now,
         timerAccumulatedSeconds: frozen.accumulatedSeconds,
         timerRunningSince: null,
+        timerEvents: marks,
       },
     });
   });
@@ -650,11 +689,19 @@ export async function setWorkTimer(id: string, userId: string, action: 'play' | 
       throw new WorkFlowError('TIMER_CLOSED', 'کاتەکە تەنها لەکاتی کارکردندا دەجوڵێت.');
     }
     const next = action === 'pause' ? pauseTimer(timerOf(row), now.getTime()) : playTimer(timerOf(row), now.toISOString());
+    const changed =
+      next.accumulatedSeconds !== (row.timerAccumulatedSeconds ?? 0) ||
+      Boolean(next.runningSince) !== Boolean(row.timerRunningSince);
+    const marks = parseTimerMarks(row.timerEvents);
+    if (changed) {
+      marks.push({ action, at: now.toISOString(), elapsedSeconds: next.accumulatedSeconds });
+    }
     await tx.branchWork.update({
       where: { id },
       data: {
         timerAccumulatedSeconds: next.accumulatedSeconds,
         timerRunningSince: next.runningSince ? new Date(next.runningSince) : null,
+        timerEvents: marks,
       },
     });
   });

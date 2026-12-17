@@ -30,6 +30,9 @@ export type BranchWork = {
   allowedSeconds: number | null;
   timerAccumulatedSeconds: number;
   timerRunningSince: string | null;
+  timerEvents?: Array<{ action: 'play' | 'pause'; at: string; elapsedSeconds: number }>;
+  playedSeconds?: number;
+  pausedSeconds?: number;
 };
 
 export type BranchWorkCounts = {

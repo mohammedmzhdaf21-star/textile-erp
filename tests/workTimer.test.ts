@@ -3,8 +3,11 @@ import { describe, it } from 'node:test';
 import {
   allowedSecondsFromMinutes,
   elapsedSeconds,
+  fallbackPausedSeconds,
   formatClock,
+  parseTimerMarks,
   pauseTimer,
+  pausedSecondsFromMarks,
   playTimer,
   remainingSeconds,
 } from '../src/lib/workTimer';
@@ -35,6 +38,24 @@ describe('task countdown', () => {
     const again = playTimer(paused, '2026-12-17T10:02:00.000Z');
     assert.equal(elapsedSeconds(again, Date.parse('2026-12-17T10:02:10.000Z')), 50);
     assert.equal(remainingSeconds(again, Date.parse('2026-12-17T10:02:10.000Z')), 70);
+  });
+
+  it('adds up the paused gaps between play and pause', () => {
+    const marks = parseTimerMarks([
+      { action: 'play', at: '2026-12-17T10:00:00.000Z', elapsedSeconds: 0 },
+      { action: 'pause', at: '2026-12-17T10:01:00.000Z', elapsedSeconds: 60 },
+      { action: 'play', at: '2026-12-17T10:04:00.000Z', elapsedSeconds: 60 },
+      { action: 'pause', at: '2026-12-17T10:06:00.000Z', elapsedSeconds: 180 },
+    ]);
+    assert.equal(pausedSecondsFromMarks(marks, '2026-12-17T10:06:00.000Z'), 180);
+    assert.equal(
+      fallbackPausedSeconds({
+        playedSeconds: 180,
+        startedAt: '2026-12-17T10:00:00.000Z',
+        finishedAt: '2026-12-17T10:06:00.000Z',
+      }),
+      180
+    );
   });
 
   it('rejects a time limit outside 1 minute to 12 hours', () => {

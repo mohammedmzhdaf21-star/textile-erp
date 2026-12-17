@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { statusText, WorkClock, WorkGallery, WorkTimes, workHeading } from '../components/WorkParts';
+import { statusText, WorkClock, WorkGallery, WorkTimerLog, WorkTimes, workHeading } from '../components/WorkParts';
+import { formatClock } from '../lib/workTimer';
 import { getCurrentUser } from '../lib/auth';
 import {
   changeBranchWorkApi,
@@ -77,6 +78,7 @@ const TaskHistory: React.FC = () => {
             <p className="mt-3 text-sm text-red-700">{t('works.history.zeroNote', { count: detail.zeroCount })}</p>
           ) : null}
           <WorkClock work={detail} />
+          <WorkTimerLog work={detail} />
           <WorkTimes work={detail} />
           {canReview ? <ReviewButtons work={detail} onReview={review} /> : null}
           <WorkGallery
@@ -113,6 +115,13 @@ const TaskHistory: React.FC = () => {
                       {work.branchName}
                       {work.takenBy ? ` — ${work.takenBy.name}` : ''}
                     </div>
+                    {(work.playedSeconds || work.pausedSeconds || (work.timerEvents && work.timerEvents.length > 0)) ? (
+                      <div className="text-gray-800">
+                        {t('works.history.played', { time: formatClock(work.playedSeconds || 0) })}
+                        {' · '}
+                        {t('works.history.paused', { time: formatClock(work.pausedSeconds || 0) })}
+                      </div>
+                    ) : null}
                   </button>
                   {canReview ? <ReviewButtons work={work} onReview={review} /> : null}
                 </li>

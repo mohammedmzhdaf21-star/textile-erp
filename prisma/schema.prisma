@@ -471,6 +471,8 @@ model BranchWork {
   timerAccumulatedSeconds Int @default(0)
   /// Set while the countdown is playing. Null while paused or not started.
   timerRunningSince DateTime?
+  /// Each play and pause: { action, at, elapsedSeconds }.
+  timerEvents Json @default("[]")
   photos         BranchWorkPhoto[]
 
   @@index([branchId, status])
