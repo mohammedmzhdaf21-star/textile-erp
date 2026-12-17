@@ -442,8 +442,10 @@ model BranchWork {
   id             String    @id @default(uuid())
   branchId       String    @db.VarChar(5)
   branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  title          String    @db.VarChar(200)
+  title          String    @db.Text
   note           String    @default("") @db.Text
+  /// required = پێویست, optional = ئارەزوومەندانە
+  requirement    String    @default("required") @db.VarChar(20)
   status         String    @db.VarChar(20)
   createdAt      DateTime  @default(now())
   assignedAt     DateTime?

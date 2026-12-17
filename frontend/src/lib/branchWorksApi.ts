@@ -11,6 +11,7 @@ export type BranchWork = {
   branchName: string;
   title: string;
   note: string;
+  requirement: 'required' | 'optional';
   status: WorkStatus;
   createdAt: string;
   assignedAt: string | null;
@@ -42,7 +43,12 @@ export async function fetchBranchWorkCounts() {
   return data;
 }
 
-export async function createBranchWorkApi(input: { branch: string; title: string; note?: string }) {
+export async function createBranchWorkApi(input: {
+  branch: string;
+  title: string;
+  note?: string;
+  requirement?: 'required' | 'optional';
+}) {
   const { data } = await api.post<{ work: BranchWork }>('/branch-works', input);
   window.dispatchEvent(new Event('branch-tasks-updated'));
   return data.work;

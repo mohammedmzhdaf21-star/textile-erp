@@ -69,6 +69,7 @@ router.post('/', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Resp
       branch: String(req.body?.branch || ''),
       title: String(req.body?.title || ''),
       note: typeof req.body?.note === 'string' ? req.body.note : '',
+      requirement: req.body?.requirement === 'optional' ? 'optional' : 'required',
     });
     return res.status(201).json({ work });
   } catch (error) {

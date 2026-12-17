@@ -26,6 +26,7 @@ export type BranchWorkDto = {
   branchName: string;
   title: string;
   note: string;
+  requirement: 'required' | 'optional';
   status: WorkStatus;
   createdAt: string;
   assignedAt: string | null;
@@ -44,6 +45,7 @@ type WorkRow = {
   branchId: string;
   title: string;
   note: string;
+  requirement: string;
   status: string;
   createdAt: Date;
   assignedAt: Date | null;
@@ -118,6 +120,7 @@ function toDto(row: WorkRow): BranchWorkDto {
     branchName: row.branch.name,
     title: row.title,
     note: row.note,
+    requirement: row.requirement === 'optional' ? 'optional' : 'required',
     status: row.status as WorkStatus,
     createdAt: row.createdAt.toISOString(),
     assignedAt: row.assignedAt?.toISOString() ?? null,
@@ -176,7 +179,7 @@ export async function listBranchWorks(input: {
         : {}),
     },
     include: workInclude,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   return rows.map(toDto);
 }
@@ -203,7 +206,13 @@ export async function countBranchWorks(userId: string) {
   };
 }
 
-export async function createBranchWork(input: { branch: string; title: string; note?: string }) {
+export async function createBranchWork(input: {
+  branch: string;
+  title: string;
+  note?: string;
+  requirement?: 'required' | 'optional';
+  createdAt?: Date;
+}) {
   const branch = await requireBranch(input.branch);
   const existing = await prisma.branchWork.findMany({
     where: { branchId: branch.id },
@@ -225,8 +234,9 @@ export async function createBranchWork(input: { branch: string; title: string; n
       branchId: branch.id,
       title: draft.title,
       note: draft.note,
+      requirement: input.requirement === 'optional' ? 'optional' : 'required',
       status: 'listed',
-      createdAt: now,
+      createdAt: input.createdAt ?? now,
     },
     include: workInclude,
   });

@@ -1418,6 +1418,11 @@
       "sendPhoto": "Send photo",
       "retake": "Take again"
     },
+    "requirement": {
+      "required": "Required",
+      "optional": "Optional",
+      "label": "Mandatory or optional"
+    },
     "status": {
       "listed": "Listed (not sent)",
       "open": "Open — waiting to be taken",

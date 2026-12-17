@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWorkPhoto, type BranchWork, type WorkStatus } from '../lib/branchWorksApi';
 
+export function workHeading(t: (key: string) => string, work: { title: string; requirement?: string }) {
+  const tag = t(work.requirement === 'optional' ? 'works.requirement.optional' : 'works.requirement.required');
+  return `[${tag}] ${work.title}`;
+}
+
 export function formatWorkTime(value: string | null): string {
   if (!value) return '—';
   return new Date(value).toLocaleString(undefined, {

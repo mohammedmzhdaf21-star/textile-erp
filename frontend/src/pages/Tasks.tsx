@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { statusText, WorkKeyboard, WorkPhoto, WorkTimes } from '../components/WorkParts';
+import { statusText, WorkKeyboard, WorkPhoto, WorkTimes, workHeading } from '../components/WorkParts';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   assignBranchWorksApi,
@@ -23,6 +23,7 @@ const Tasks: React.FC = () => {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
+  const [requirement, setRequirement] = useState<'required' | 'optional'>('required');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,14 +105,14 @@ const Tasks: React.FC = () => {
       return;
     }
     try {
-      const work = await createBranchWorkApi({ branch: branchCode, title, note });
+      const work = await createBranchWorkApi({ branch: branchCode, title, note, requirement });
       setTitle('');
       setNote('');
       await load();
       showMessage(
         t('works.manager.added', {
           branch: work.branchName,
-          title: work.title,
+          title: workHeading(t, work),
         })
       );
     } catch (addError) {
@@ -137,7 +138,7 @@ const Tasks: React.FC = () => {
       showMessage(
         [
           t('works.manager.sent', { count: sent.length, branch: branchName(branchCode) }),
-          ...sent.map((work, index) => `${index + 1}. ${work.title}`),
+          ...sent.map((work, index) => `${index + 1}. ${workHeading(t, work)}`),
           '',
           t('works.manager.sentHint'),
         ].join('\n')
@@ -149,7 +150,7 @@ const Tasks: React.FC = () => {
   };
 
   const remove = async (work: BranchWork) => {
-    if (!window.confirm(t('works.manager.removeConfirm', { title: work.title }))) return;
+    if (!window.confirm(t('works.manager.removeConfirm', { title: workHeading(t, work) }))) return;
     try {
       await removeBranchWorkApi(work.id);
       await load();
@@ -263,7 +264,7 @@ const Tasks: React.FC = () => {
                             }}
                           >
                             <div>
-                              {index + 1}. {work.title}
+                              {index + 1}. {workHeading(t, work)}
                               {work.note ? ` — ${work.note}` : ''}
                             </div>
                             <div className="text-gray-600">
@@ -310,6 +311,22 @@ const Tasks: React.FC = () => {
               <p className="whitespace-pre-wrap text-sm">
                 {t('works.manager.addPrompt', { branch: branchName(branchCode || '') })}
               </p>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {(['required', 'optional'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setRequirement(value)}
+                    className={`rounded-xl border px-3 py-3 text-sm font-semibold ${
+                      requirement === value
+                        ? 'border-magenta-500 bg-magenta-500 text-white'
+                        : 'border-gray-300 bg-white text-gray-900'
+                    }`}
+                  >
+                    [{t(`works.requirement.${value}`)}]
+                  </button>
+                ))}
+              </div>
               <label className="mt-4 block text-sm font-medium">{t('works.manager.titleLabel')}</label>
               <input
                 value={title}
@@ -370,7 +387,7 @@ const Tasks: React.FC = () => {
                       className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
                       onClick={() => toggle(work.id)}
                     >
-                      {on ? '✅' : '⬜️'} {index + 1}. {work.title}
+                      {on ? '✅' : '⬜️'} {index + 1}. {workHeading(t, work)}
                     </button>
                   );
                 })}
@@ -426,7 +443,7 @@ const Tasks: React.FC = () => {
                         className="w-full rounded-xl border border-red-200 px-3 py-2 text-start text-sm hover:bg-red-50"
                         onClick={() => void remove(work)}
                       >
-                        • {work.title}
+                        • {workHeading(t, work)}
                       </button>
                     </li>
                   ))
@@ -442,7 +459,7 @@ const Tasks: React.FC = () => {
           <p className="whitespace-pre-wrap text-sm">
             {t('works.detail.header', {
               branch: detail.branchName,
-              title: detail.title,
+              title: workHeading(t, detail),
               note: detail.note ? `\n${t('works.detail.note', { note: detail.note })}` : '',
               status: statusText(t, detail.status),
               who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',

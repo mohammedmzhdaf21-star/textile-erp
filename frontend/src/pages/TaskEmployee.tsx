@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import WorkCamera from '../components/WorkCamera';
-import { statusText, WorkKeyboard, WorkPhoto, WorkTimes } from '../components/WorkParts';
+import { statusText, WorkKeyboard, WorkPhoto, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
@@ -92,7 +92,7 @@ const TaskEmployee: React.FC = () => {
       const taken = await takeBranchWorkApi(work.id);
       await load();
       setDetail(taken);
-      setMessage(t('works.point.taken', { title: taken.title, branch: taken.branchName }));
+      setMessage(t('works.point.taken', { title: workHeading(t, taken), branch: taken.branchName }));
       setError(null);
       setScreen('detail');
     } catch (takeError) {
@@ -105,7 +105,7 @@ const TaskEmployee: React.FC = () => {
       const finished = await finishBranchWorkApi(work.id);
       await load();
       setDetail(finished);
-      setMessage(t('works.point.finished', { title: finished.title }));
+      setMessage(t('works.point.finished', { title: workHeading(t, finished) }));
       setError(null);
     } catch (doneError) {
       setError(workErrorMessage(doneError, t));
@@ -118,7 +118,7 @@ const TaskEmployee: React.FC = () => {
       const saved = kind === 'before' ? await beforePhotoApi(detail.id, imageBase64) : await afterPhotoApi(detail.id, imageBase64);
       await refreshDetail(saved.id);
       setDetail(saved);
-      setMessage(kind === 'before' ? t('works.point.beforeSaved', { title: saved.title }) : t('works.point.afterSaved', { title: saved.title, branch: saved.branchName }));
+      setMessage(kind === 'before' ? t('works.point.beforeSaved', { title: workHeading(t, saved) }) : t('works.point.afterSaved', { title: workHeading(t, saved), branch: saved.branchName }));
       setError(null);
     } catch (photoError) {
       throw new Error(workErrorMessage(photoError, t));
@@ -194,7 +194,7 @@ const TaskEmployee: React.FC = () => {
                     className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
                     onClick={() => openDetail(work)}
                   >
-                    {work.title}
+                    {workHeading(t, work)}
                   </button>
                 ))}
               </div>
@@ -218,7 +218,7 @@ const TaskEmployee: React.FC = () => {
                     className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
                     onClick={() => openDetail(work)}
                   >
-                    {work.title} [{statusText(t, work.status)}]
+                    {workHeading(t, work)} [{statusText(t, work.status)}]
                   </button>
                 ))}
               </div>
@@ -232,7 +232,7 @@ const TaskEmployee: React.FC = () => {
           <pre className="whitespace-pre-wrap text-sm">
             {t('works.detail.header', {
               branch: detail.branchName,
-              title: detail.title,
+              title: workHeading(t, detail),
               note: detail.note ? `\n${t('works.detail.note', { note: detail.note })}` : '',
               status: statusText(t, detail.status),
               who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
