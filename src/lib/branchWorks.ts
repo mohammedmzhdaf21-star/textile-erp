@@ -340,11 +340,26 @@ export async function assignBranchWorks(input: {
     if (input.all && ids.length === 0) {
       throw new WorkFlowError('NONE_LISTED', `لقی "${branch.name}" ئەرکی نەنێردراوی نییە.`);
     }
-    const result = assignListedWorks(states, ids, now.toISOString());
+    const result = assignListedWorks(states, ids, now.toISOString(), () => randomUUID());
     for (const work of result.assigned) {
-      await tx.branchWork.update({
-        where: { id: work.id },
-        data: { status: 'open', assignedAt: now },
+      const source = rows.find((row) => row.id !== work.id && row.title === work.title && row.status === 'listed');
+      if (!source) {
+        throw new WorkFlowError('WORK_NOT_FOUND', `ئەرکی "${work.title}" لەم لقەدا نەدۆزرایەوە`);
+      }
+      await tx.branchWork.create({
+        data: {
+          id: work.id,
+          branchId: branch.id,
+          title: source.title,
+          note: source.note,
+          requirement: source.requirement,
+          status: 'open',
+          allowedSeconds: source.allowedSeconds,
+          timerAccumulatedSeconds: 0,
+          timerRunningSince: null,
+          assignedAt: now,
+          createdAt: now,
+        },
       });
     }
     return result.assigned.map((work) => work.id);

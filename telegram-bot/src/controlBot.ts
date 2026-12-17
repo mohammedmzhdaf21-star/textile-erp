@@ -574,6 +574,7 @@ export class ControlTelegramBot {
           [
             `✅ ${result.assigned.length} ئەرک نێردرا بۆ بۆتی پۆینت`,
             `لق: ${result.branch.name}`,
+            'ئەرکەکان لە لیست دەمێننەوە و دەتوانرێت دووبارە بنێردرێن.',
             ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
           ].join('\n')
         );
@@ -602,6 +603,7 @@ export class ControlTelegramBot {
           messageId,
           [
             `✅ هەموو ${result.assigned.length} ئەرکی لقی "${result.branch.name}" نێردرا بۆ پۆینت`,
+            'ئەرکەکان لە لیست دەمێننەوە و دەتوانرێت دووبارە بنێردرێن.',
             ...result.assigned.map((work, i) => `${i + 1}. ${work.title}`),
           ].join('\n')
         );

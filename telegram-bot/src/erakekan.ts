@@ -277,10 +277,10 @@ function findBranchIndex(store: ErakekanStore, nameOrId: string): number {
 }
 
 function findWorkInBranch(branch: Branch, workIdOrTitle: string): number {
+  const byId = branch.works.findIndex((work) => work.id === workIdOrTitle);
+  if (byId >= 0) return byId;
   const key = normalizeName(workIdOrTitle).toLowerCase();
-  return branch.works.findIndex(
-    (work) => work.id === workIdOrTitle || work.title.toLowerCase() === key
-  );
+  return branch.works.findIndex((work) => work.title.toLowerCase() === key);
 }
 
 function mutateWork(
@@ -450,13 +450,25 @@ export function assignWorksToPoint(
     if (work.status !== 'listed') {
       throw new Error(`ئەرکی "${work.title}" ئامادەی ناردن نییە (${statusLabel(work.status)}).`);
     }
-    const next: WorkItem = {
+    const copy: WorkItem = {
       ...work,
+      id: newId(),
       status: 'open',
+      createdAt: now,
       assignedAt: now,
+      takenBy: null,
+      takenAt: null,
+      beforePhoto: null,
+      doneCheckedAt: null,
+      afterPhoto: null,
+      completedAt: null,
+      timerAccumulatedSeconds: 0,
+      timerRunningSince: null,
+      timerChatId: null,
+      timerMessageId: null,
     };
-    branch.works[workIndex] = next;
-    assigned.push(next);
+    branch.works.push(copy);
+    assigned.push(copy);
   }
 
   writeStore(store);

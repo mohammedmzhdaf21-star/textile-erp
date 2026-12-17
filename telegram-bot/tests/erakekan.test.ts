@@ -89,12 +89,18 @@ describe('ئەرکەکان + لقەکان store', () => {
       const assigned = erakekan.assignWorksToPoint('C', [a.work.id, b.work.id]);
       assert.equal(assigned.assigned.length, 2);
       assert.equal(erakekan.listOpenWorks().length, 2);
-      assert.equal(erakekan.listListedWorks('C').length, 1);
+      assert.equal(erakekan.listListedWorks('C').length, 3);
+      assert.equal(erakekan.findBranch('C')?.works.find((work) => work.id === a.work.id)?.status, 'listed');
+
+      const again = erakekan.assignWorksToPoint('C', [a.work.id]);
+      assert.equal(again.assigned.length, 1);
+      assert.equal(erakekan.listListedWorks('C').length, 3);
+      assert.equal(erakekan.listOpenWorks().length, 3);
 
       const all = erakekan.assignAllListedInBranch('C');
-      assert.equal(all.assigned.length, 1);
-      assert.equal(erakekan.listListedWorks('C').length, 0);
-      assert.equal(erakekan.listOpenWorks().length, 3);
+      assert.equal(all.assigned.length, 3);
+      assert.equal(erakekan.listListedWorks('C').length, 3);
+      assert.equal(erakekan.listOpenWorks().length, 6);
     });
   });
 
@@ -102,10 +108,12 @@ describe('ئەرکەکان + لقەکان store', () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('C');
       const created = erakekan.addWork('C', 'کارێکی تاقیکردنەوە');
-      erakekan.assignWorksToPoint('C', [created.work.id]);
+      const sent = erakekan.assignWorksToPoint('C', [created.work.id]);
+      const sentId = sent.assigned[0]!.id;
       assert.equal(erakekan.listOpenWorks().length, 1);
+      assert.equal(erakekan.listListedWorks('C').length, 1);
 
-      const taken = erakekan.takeWork('C', created.work.id, {
+      const taken = erakekan.takeWork('C', sentId, {
         userId: 42,
         username: 'worker',
         name: 'Worker',
@@ -115,29 +123,29 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(erakekan.listUserActiveWorks(42).length, 1);
 
       assert.throws(() =>
-        erakekan.checkWorkDone('C', created.work.id, 42)
+        erakekan.checkWorkDone('C', sentId, 42)
       );
 
-      const before = erakekan.setBeforePhoto('C', created.work.id, 42, {
+      const before = erakekan.setBeforePhoto('C', sentId, 42, {
         fileId: 'before-file',
         localPath: '/tmp/before.jpg',
         uploadedAt: new Date().toISOString(),
       });
       assert.equal(before.work.status, 'before');
 
-      const done = erakekan.checkWorkDone('C', created.work.id, 42);
+      const done = erakekan.checkWorkDone('C', sentId, 42);
       assert.equal(done.work.status, 'done_checked');
       assert.ok(done.work.doneCheckedAt);
 
       assert.throws(() =>
-        erakekan.setAfterPhoto('C', created.work.id, 99, {
+        erakekan.setAfterPhoto('C', sentId, 99, {
           fileId: 'x',
           localPath: '/tmp/x.jpg',
           uploadedAt: new Date().toISOString(),
         })
       );
 
-      const after = erakekan.setAfterPhoto('C', created.work.id, 42, {
+      const after = erakekan.setAfterPhoto('C', sentId, 42, {
         fileId: 'after-file',
         localPath: '/tmp/after.jpg',
         uploadedAt: new Date().toISOString(),
@@ -148,7 +156,7 @@ describe('ئەرکەکان + لقەکان store', () => {
 
       // completed work must not accept a fresh before photo
       assert.throws(() =>
-        erakekan.setBeforePhoto('C', created.work.id, 42, {
+        erakekan.setBeforePhoto('C', sentId, 42, {
           fileId: 'nope',
           localPath: '/tmp/nope.jpg',
           uploadedAt: new Date().toISOString(),
@@ -161,18 +169,19 @@ describe('ئەرکەکان + لقەکان store', () => {
     await withCleanStore((erakekan) => {
       erakekan.addBranch('R');
       const created = erakekan.addWork('R', 'دووبارە ناردن');
-      erakekan.assignWorksToPoint('R', [created.work.id]);
-      erakekan.takeWork('R', created.work.id, {
+      const sent = erakekan.assignWorksToPoint('R', [created.work.id]);
+      const sentId = sent.assigned[0]!.id;
+      erakekan.takeWork('R', sentId, {
         userId: 7,
         username: null,
         name: 'R',
       });
-      erakekan.setBeforePhoto('R', created.work.id, 7, {
+      erakekan.setBeforePhoto('R', sentId, 7, {
         fileId: 'b1',
         localPath: '/tmp/b1.jpg',
         uploadedAt: new Date().toISOString(),
       });
-      const retry = erakekan.setBeforePhoto('R', created.work.id, 7, {
+      const retry = erakekan.setBeforePhoto('R', sentId, 7, {
         fileId: 'b2',
         localPath: '/tmp/b2.jpg',
         uploadedAt: new Date().toISOString(),
@@ -180,13 +189,13 @@ describe('ئەرکەکان + لقەکان store', () => {
       assert.equal(retry.work.status, 'before');
       assert.equal(retry.work.beforePhoto?.fileId, 'b2');
 
-      erakekan.checkWorkDone('R', created.work.id, 7);
-      erakekan.setAfterPhoto('R', created.work.id, 7, {
+      erakekan.checkWorkDone('R', sentId, 7);
+      erakekan.setAfterPhoto('R', sentId, 7, {
         fileId: 'a1',
         localPath: '/tmp/a1.jpg',
         uploadedAt: new Date().toISOString(),
       });
-      const afterRetry = erakekan.setAfterPhoto('R', created.work.id, 7, {
+      const afterRetry = erakekan.setAfterPhoto('R', sentId, 7, {
         fileId: 'a2',
         localPath: '/tmp/a2.jpg',
         uploadedAt: new Date().toISOString(),
