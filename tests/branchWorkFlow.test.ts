@@ -6,6 +6,8 @@ import {
   blankWork,
   checkWorkDone,
   listedIds,
+  revokeWork,
+  sendBackForAfterPhotos,
   acceptAfterPhotos,
   acceptBeforePhotos,
   addAfterPhoto,
@@ -128,6 +130,36 @@ describe('branch work flow matches the textile bot', () => {
     assert.throws(
       () => addAfterPhoto(before, '7'),
       (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_DONE'
+    );
+  });
+
+  it('sends a finished task back for after photos only, or counts a revoke as zero', () => {
+    const open = assignListedWorks([listed('w', 'پێداچوونەوە')], ['w'], '2026-12-17T01:00:00.000Z').works[0]!;
+    const taken = takeWork(open, '7', '2026-12-17T02:00:00.000Z');
+    const before = acceptBeforePhotos(addPhotos(taken, 'before', 3, '7'), '7', '2026-12-17T02:05:00.000Z');
+    const done = checkWorkDone(before, '7', '2026-12-17T03:00:00.000Z');
+    const closed = acceptAfterPhotos(addPhotos(done, 'after', 3, '7'), '7', '2026-12-17T04:00:00.000Z');
+
+    const changed = sendBackForAfterPhotos(closed);
+    assert.equal(changed.status, 'done_checked');
+    assert.equal(changed.afterCount, 0);
+    assert.equal(changed.beforeCount, 3);
+    assert.equal(changed.takenById, '7');
+    assert.equal(changed.sentBackForChange, true);
+    assert.equal(changed.completedAt, null);
+    const redone = acceptAfterPhotos(addPhotos(changed, 'after', 3, '7'), '7', '2026-12-17T05:00:00.000Z');
+    assert.equal(redone.status, 'completed');
+    assert.equal(redone.sentBackForChange, false);
+
+    const revoked = revokeWork(closed);
+    assert.equal(revoked.status, 'open');
+    assert.equal(revoked.takenById, null);
+    assert.equal(revoked.beforeCount, 0);
+    assert.equal(revoked.afterCount, 0);
+    assert.equal(revoked.zeroCount, 1);
+    assert.throws(
+      () => sendBackForAfterPhotos(revoked),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'NOT_COMPLETED'
     );
   });
 });

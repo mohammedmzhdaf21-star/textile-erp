@@ -20,6 +20,8 @@ export type BranchWork = {
   doneCheckedAt: string | null;
   afterPhotoAt: string | null;
   completedAt: string | null;
+  zeroCount: number;
+  sentBackForChange: boolean;
   takenBy: { id: string; name: string } | null;
   beforePhotos: Array<{ id: string; at: string }>;
   afterPhotos: Array<{ id: string; at: string }>;
@@ -97,6 +99,18 @@ export async function finishBranchWorkApi(id: string) {
 
 export async function afterPhotoApi(id: string, imageBase64: string) {
   const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/after-photo`, { imageBase64 });
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
+export async function changeBranchWorkApi(id: string) {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/change`);
+  window.dispatchEvent(new Event('branch-tasks-updated'));
+  return data.work;
+}
+
+export async function revokeBranchWorkApi(id: string) {
+  const { data } = await api.post<{ work: BranchWork }>(`/branch-works/${id}/revoke`);
   window.dispatchEvent(new Event('branch-tasks-updated'));
   return data.work;
 }

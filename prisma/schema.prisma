@@ -458,6 +458,10 @@ model BranchWork {
   afterPhotoPath String?   @db.VarChar(500)
   afterPhotoAt   DateTime?
   completedAt    DateTime?
+  /// Times a finished task was rejected and counted as zero.
+  zeroCount      Int       @default(0)
+  /// Sent back so the same employee retakes only the after photos.
+  sentBackForChange Boolean @default(false)
   photos         BranchWorkPhoto[]
 
   @@index([branchId, status])

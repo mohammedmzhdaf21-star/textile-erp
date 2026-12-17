@@ -1,13 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { statusText, WorkGallery, WorkTimes, workHeading } from '../components/WorkParts';
-import { fetchBranchWorks, workErrorMessage, type BranchWork } from '../lib/branchWorksApi';
+import { getCurrentUser } from '../lib/auth';
+import {
+  changeBranchWorkApi,
+  fetchBranchWorks,
+  revokeBranchWorkApi,
+  workErrorMessage,
+  type BranchWork,
+} from '../lib/branchWorksApi';
 
 const TaskHistory: React.FC = () => {
   const { t } = useTranslation();
+  const canReview = getCurrentUser()?.role === 'ADMIN' || getCurrentUser()?.role === 'MANAGER';
   const [works, setWorks] = useState<BranchWork[]>([]);
   const [detail, setDetail] = useState<BranchWork | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const rows = await fetchBranchWorks({ scope: 'completed' });
@@ -18,10 +27,28 @@ const TaskHistory: React.FC = () => {
     void load().catch((loadError) => setError(workErrorMessage(loadError, t)));
   }, [load, t]);
 
+  const review = async (work: BranchWork, kind: 'change' | 'revoke') => {
+    const confirmed = window.confirm(t(kind === 'change' ? 'works.history.changeConfirm' : 'works.history.revokeConfirm', { title: workHeading(t, work) }));
+    if (!confirmed) return;
+    try {
+      if (kind === 'change') await changeBranchWorkApi(work.id);
+      else await revokeBranchWorkApi(work.id);
+      setDetail(null);
+      setMessage(t(kind === 'change' ? 'works.history.changed' : 'works.history.revoked', { title: workHeading(t, work) }));
+      setError(null);
+      await load();
+    } catch (reviewError) {
+      setError(workErrorMessage(reviewError, t));
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl p-4">
       <h2 className="text-2xl font-bold text-black">{t('works.history.title')}</h2>
       <p className="mt-1 text-sm text-gray-600">{t('works.history.subtitle')}</p>
+      {message ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{message}</pre>
+      ) : null}
       {error ? (
         <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</pre>
       ) : null}
@@ -37,7 +64,11 @@ const TaskHistory: React.FC = () => {
               who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
             })}
           </pre>
+          {detail.zeroCount > 0 ? (
+            <p className="mt-3 text-sm text-red-700">{t('works.history.zeroNote', { count: detail.zeroCount })}</p>
+          ) : null}
           <WorkTimes work={detail} />
+          {canReview ? <ReviewButtons work={detail} onReview={review} /> : null}
           <WorkGallery
             workId={detail.id}
             photos={detail.beforePhotos}
@@ -63,12 +94,8 @@ const TaskHistory: React.FC = () => {
           ) : (
             <ul className="space-y-2">
               {works.map((work, index) => (
-                <li key={work.id}>
-                  <button
-                    type="button"
-                    className="w-full rounded-xl border border-gray-200 px-3 py-2 text-start text-sm hover:bg-magenta-50"
-                    onClick={() => setDetail(work)}
-                  >
+                <li key={work.id} className="rounded-xl border border-gray-200 px-3 py-2">
+                  <button type="button" className="w-full text-start text-sm hover:text-magenta-700" onClick={() => setDetail(work)}>
                     <div>
                       {index + 1}. {workHeading(t, work)}
                     </div>
@@ -77,6 +104,7 @@ const TaskHistory: React.FC = () => {
                       {work.takenBy ? ` — ${work.takenBy.name}` : ''}
                     </div>
                   </button>
+                  {canReview ? <ReviewButtons work={work} onReview={review} /> : null}
                 </li>
               ))}
             </ul>
@@ -86,5 +114,33 @@ const TaskHistory: React.FC = () => {
     </div>
   );
 };
+
+function ReviewButtons({
+  work,
+  onReview,
+}: {
+  work: BranchWork;
+  onReview: (work: BranchWork, kind: 'change' | 'revoke') => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="mt-2 grid grid-cols-2 gap-2">
+      <button
+        type="button"
+        className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
+        onClick={() => onReview(work, 'change')}
+      >
+        {t('works.history.change')}
+      </button>
+      <button
+        type="button"
+        className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
+        onClick={() => onReview(work, 'revoke')}
+      >
+        {t('works.history.revoke')}
+      </button>
+    </div>
+  );
+}
 
 export default TaskHistory;

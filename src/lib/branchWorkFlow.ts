@@ -41,6 +41,8 @@ export type WorkState = {
   afterCount: number;
   afterPhoto: WorkPhotoStamp | null;
   completedAt: string | null;
+  zeroCount: number;
+  sentBackForChange: boolean;
 };
 
 export class WorkFlowError extends Error {
@@ -99,6 +101,8 @@ export function blankWork(input: {
     afterCount: 0,
     afterPhoto: null,
     completedAt: null,
+    zeroCount: 0,
+    sentBackForChange: false,
   };
 }
 
@@ -169,6 +173,7 @@ export function takeWork(work: WorkState, takerId: string, now: string): WorkSta
     afterCount: 0,
     afterPhoto: null,
     completedAt: null,
+    sentBackForChange: false,
   };
 }
 
@@ -262,5 +267,40 @@ export function acceptAfterPhotos(work: WorkState, userId: string, now: string):
     status: 'completed',
     afterPhoto: { uploadedAt: now },
     completedAt: work.completedAt ?? now,
+    sentBackForChange: false,
+  };
+}
+
+export function sendBackForAfterPhotos(work: WorkState): WorkState {
+  if (work.status !== 'completed') {
+    throw new WorkFlowError('NOT_COMPLETED', 'تەنها ئەرکی تەواوکراو دەگەڕێتەوە بۆ گۆڕین.');
+  }
+  return {
+    ...work,
+    status: 'done_checked',
+    afterCount: 0,
+    afterPhoto: null,
+    completedAt: null,
+    sentBackForChange: true,
+  };
+}
+
+export function revokeWork(work: WorkState): WorkState {
+  if (work.status !== 'completed') {
+    throw new WorkFlowError('NOT_COMPLETED', 'تەنها ئەرکی تەواوکراو ڕەتدەکرێتەوە.');
+  }
+  return {
+    ...work,
+    status: 'open',
+    takenById: null,
+    takenAt: null,
+    beforeCount: 0,
+    beforePhoto: null,
+    doneCheckedAt: null,
+    afterCount: 0,
+    afterPhoto: null,
+    completedAt: null,
+    sentBackForChange: false,
+    zeroCount: work.zeroCount + 1,
   };
 }

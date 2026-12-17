@@ -299,6 +299,11 @@ const TaskEmployee: React.FC = () => {
             </div>
           ) : null}
 
+          {detail.sentBackForChange ? <p className="mt-4 text-sm text-amber-800">{t('works.point.sentBack')}</p> : null}
+          {detail.zeroCount > 0 ? (
+            <p className="mt-4 text-sm text-red-700">{t('works.history.zeroNote', { count: detail.zeroCount })}</p>
+          ) : null}
+
           {mineUser && detail.status === 'done_checked' ? (
             <PhotoCapture
               kind="after"

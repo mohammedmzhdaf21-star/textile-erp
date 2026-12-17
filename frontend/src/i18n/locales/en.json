@@ -1509,6 +1509,7 @@
       "finished": "Finished recorded: {{title}}\n\nNow take 3 to 10 after photos and accept them to close the task.",
       "afterSaved": "After photos accepted — task closed\nTask: {{title}}\nBranch: {{branch}}\n\nIt is saved in Task history.",
       "completed": "This task is completed and saved in Task history.",
+      "sentBack": "This task was sent back. Take new after photos only.",
       "takenByOther": "Someone else has taken this task."
     },
     "history": {
@@ -1516,7 +1517,14 @@
       "subtitle": "Tasks are saved here after the after photos are accepted.",
       "empty": "No finished task yet. A task lands here after its after photos are accepted.",
       "beforePhotos": "Before photos ({{count}})",
-      "afterPhotos": "After photos ({{count}})"
+      "afterPhotos": "After photos ({{count}})",
+      "change": "Change",
+      "revoke": "Revoke",
+      "changeConfirm": "Send \"{{title}}\" back to the employee? Only the after photos are taken again.",
+      "revokeConfirm": "Do not accept \"{{title}}\". It counts as zero and goes back to the employee tasks.",
+      "changed": "Sent back: {{title}}\nThe employee takes new after photos only.",
+      "revoked": "Counted as zero: {{title}}\nIt is back in the employee tasks.",
+      "zeroNote": "Counted as zero {{count}} time(s)."
     },
     "errors": {
       "FAILED": "That did not work.",
@@ -1539,6 +1547,7 @@
       "NEED_DONE": "Tap Task finished first, then take the after photos.",
       "NEED_MORE_AFTER": "At least 3 after photos are required.",
       "TOO_MANY_AFTER": "A task can have at most 10 after photos.",
+      "NOT_COMPLETED": "Only a finished task can be changed or revoked.",
       "PHOTO_TOO_SMALL": "The photo is too small.",
       "PHOTO_INVALID": "The photo has to be taken with the camera.",
       "PHOTO_MISSING": "The photo was not found.",

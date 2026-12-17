@@ -13,8 +13,10 @@ import {
   getWorkPhotoPath,
   listBranchWorks,
   removeBranchWork,
+  revokeCompletedWork,
   saveAfterPhoto,
   saveBeforePhoto,
+  sendWorkBackForChange,
   takeBranchWork,
 } from '../lib/branchWorks';
 
@@ -155,6 +157,24 @@ router.post('/:id/after-photo', async (req: Request, res: Response) => {
       req.user!.userId,
       String(req.body?.imageBase64 || '')
     );
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post('/:id/change', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
+  try {
+    const work = await sendWorkBackForChange(String(req.params.id));
+    return res.status(200).json({ work });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+router.post('/:id/revoke', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
+  try {
+    const work = await revokeCompletedWork(String(req.params.id));
     return res.status(200).json({ work });
   } catch (error) {
     return sendError(res, error);

@@ -13,6 +13,8 @@ import {
   blankWork,
   checkWorkDone,
   listedIds,
+  revokeWork,
+  sendBackForAfterPhotos,
   statusLabel,
   takeWork,
   type WorkState,
@@ -37,6 +39,8 @@ export type BranchWorkDto = {
   doneCheckedAt: string | null;
   afterPhotoAt: string | null;
   completedAt: string | null;
+  zeroCount: number;
+  sentBackForChange: boolean;
   takenBy: { id: string; name: string } | null;
   beforePhotos: Array<{ id: string; at: string }>;
   afterPhotos: Array<{ id: string; at: string }>;
@@ -68,6 +72,8 @@ type WorkRow = {
   afterPhotoPath: string | null;
   afterPhotoAt: Date | null;
   completedAt: Date | null;
+  zeroCount: number;
+  sentBackForChange: boolean;
   branch: { id: string; code: string; name: string };
   takenBy: { id: string; name: string } | null;
   photos: StoredPhoto[];
@@ -108,6 +114,8 @@ function toState(row: {
   doneCheckedAt: Date | null;
   afterPhotoAt: Date | null;
   completedAt: Date | null;
+  zeroCount?: number;
+  sentBackForChange?: boolean;
   photos?: StoredPhoto[];
   beforePhotoPath?: string | null;
   afterPhotoPath?: string | null;
@@ -131,6 +139,8 @@ function toState(row: {
     afterCount: afterRows.length || (row.afterPhotoPath ? 1 : 0),
     afterPhoto: row.afterPhotoAt ? { uploadedAt: row.afterPhotoAt.toISOString() } : null,
     completedAt: row.completedAt?.toISOString() ?? null,
+    zeroCount: row.zeroCount ?? 0,
+    sentBackForChange: Boolean(row.sentBackForChange),
   };
 }
 
@@ -162,6 +172,8 @@ function toDto(row: WorkRow): BranchWorkDto {
     doneCheckedAt: row.doneCheckedAt?.toISOString() ?? null,
     afterPhotoAt: row.afterPhotoAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
+    zeroCount: row.zeroCount ?? 0,
+    sentBackForChange: Boolean(row.sentBackForChange),
     takenBy: row.takenBy ? { id: row.takenBy.id, name: row.takenBy.name } : null,
     beforePhotos: photoList(row, 'before'),
     afterPhotos: photoList(row, 'after'),
@@ -349,6 +361,7 @@ export async function takeBranchWork(id: string, userId: string) {
         afterPhotoPath: null,
         afterPhotoAt: null,
         completedAt: null,
+        sentBackForChange: false,
       },
     });
     if (updated.count !== 1) {
@@ -422,9 +435,65 @@ export async function acceptAfterWorkPhotos(id: string, userId: string) {
     if (next.status === row.status) return;
     await tx.branchWork.update({
       where: { id },
-      data: { status: 'completed', afterPhotoAt: now, completedAt: now },
+      data: { status: 'completed', afterPhotoAt: now, completedAt: now, sentBackForChange: false },
     });
   });
+  return toDto(await requireRow(id));
+}
+
+export async function sendWorkBackForChange(id: string) {
+  const row = await requireRow(id);
+  sendBackForAfterPhotos(toState(row));
+  const afterPhotos = row.photos.filter((photo) => photo.kind === 'after');
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.branchWork.updateMany({
+      where: { id, status: 'completed' },
+      data: {
+        status: 'done_checked',
+        afterPhotoPath: null,
+        afterPhotoAt: null,
+        completedAt: null,
+        sentBackForChange: true,
+      },
+    });
+    if (updated.count !== 1) {
+      throw new WorkFlowError('NOT_COMPLETED', 'تەنها ئەرکی تەواوکراو دەگەڕێتەوە بۆ گۆڕین.');
+    }
+    await tx.branchWorkPhoto.deleteMany({ where: { workId: id, kind: 'after' } });
+  });
+  for (const photo of afterPhotos) unlinkStored(photo.path);
+  unlinkStored(row.afterPhotoPath);
+  return toDto(await requireRow(id));
+}
+
+export async function revokeCompletedWork(id: string) {
+  const row = await requireRow(id);
+  const next = revokeWork(toState(row));
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.branchWork.updateMany({
+      where: { id, status: 'completed' },
+      data: {
+        status: 'open',
+        takenById: null,
+        takenAt: null,
+        beforePhotoPath: null,
+        beforePhotoAt: null,
+        doneCheckedAt: null,
+        afterPhotoPath: null,
+        afterPhotoAt: null,
+        completedAt: null,
+        sentBackForChange: false,
+        zeroCount: next.zeroCount,
+      },
+    });
+    if (updated.count !== 1) {
+      throw new WorkFlowError('NOT_COMPLETED', 'تەنها ئەرکی تەواوکراو ڕەتدەکرێتەوە.');
+    }
+    await tx.branchWorkPhoto.deleteMany({ where: { workId: id } });
+  });
+  for (const photo of row.photos) unlinkStored(photo.path);
+  unlinkStored(row.beforePhotoPath);
+  unlinkStored(row.afterPhotoPath);
   return toDto(await requireRow(id));
 }
 
