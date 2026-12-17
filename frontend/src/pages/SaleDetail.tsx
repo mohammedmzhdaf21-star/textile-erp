@@ -5,6 +5,7 @@ import { formatPackageComponentsSold } from '../lib/piecePackages';
 import { getColorLabel } from '../lib/colorLabels';
 import { useTranslation } from 'react-i18next';
 import { formatCurrency } from '../lib/currency';
+import TailorCallBar from '../components/TailorCallBar';
 import { isImmediatePaymentMethod, resolveSalePaymentLabel } from '../lib/paymentMethod';
 
 type SaleItem = {
@@ -97,6 +98,8 @@ const SaleDetail: React.FC = () => {
           Back
         </button>
       </div>
+
+      {sale ? <TailorCallBar branchId={sale.branch.id} saleId={sale.id} /> : null}
 
       {loading ? (
         <div className="mt-6 rounded-3xl border border-gray-200 bg-white p-6 text-gray-600 shadow-sm">

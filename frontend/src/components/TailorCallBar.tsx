@@ -1,0 +1,56 @@
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { createTailorCall } from '../lib/tailorCallApi';
+
+type TailorCallBarProps = {
+  branchId: string;
+  saleId?: string | null;
+};
+
+const TailorCallBar: React.FC<TailorCallBarProps> = ({ branchId, saleId }) => {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [missingTailor, setMissingTailor] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const callTailor = async () => {
+    if (!branchId || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    setMissingTailor(false);
+    try {
+      const result = await createTailorCall({ branchId, saleId });
+      setMissingTailor(result.tailorCount < 1);
+      setNotice(result.tailorCount > 0 ? t('sales.tailorCall.called') : t('sales.tailorCall.noAccount'));
+    } catch {
+      setError(t('sales.tailorCall.failed'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="mt-4 flex flex-col gap-3 rounded-2xl border border-black bg-black px-4 py-4 text-white sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="text-base font-bold">{t('sales.tailorCall.title')}</p>
+        <p className="mt-1 text-sm text-white/80">{t('sales.tailorCall.hint')}</p>
+        {notice ? (
+          <p className={`mt-2 text-sm font-semibold ${missingTailor ? 'text-amber-200' : 'text-green-300'}`}>{notice}</p>
+        ) : null}
+        {error ? <p className="mt-2 text-sm font-semibold text-red-300">{error}</p> : null}
+      </div>
+      <button
+        type="button"
+        onClick={() => void callTailor()}
+        disabled={busy || !branchId}
+        className="shrink-0 rounded-xl bg-white px-5 py-3 text-sm font-bold text-black disabled:cursor-not-allowed disabled:bg-white/40"
+      >
+        {busy ? t('sales.tailorCall.calling') : t('sales.tailorCall.button')}
+      </button>
+    </section>
+  );
+};
+
+export default TailorCallBar;

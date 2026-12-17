@@ -5,6 +5,7 @@ import api from '../lib/api';
 import { applyShopBranches } from '../lib/inventoryCodes';
 import Sidebar from './Sidebar';
 import SidebarToggle from './SidebarToggle';
+import TailorCallListener from './TailorCallListener';
 
 const SIDEBAR_STORAGE_KEY = 'textile-erp-sidebar-open';
 
@@ -20,14 +21,46 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return stored === null ? true : stored === 'true';
   });
   const blockNavUntil = useRef(0);
+  const guardTimer = useRef<number | null>(null);
+  const [swallowClicks, setSwallowClicks] = useState(false);
 
-  const toggleSidebar = useCallback(() => {
-    blockNavUntil.current = performance.now() + 700;
-    setIsOpen((current) => !current);
+  const armClickGuard = useCallback(() => {
+    blockNavUntil.current = performance.now() + 500;
+    document.body.classList.add('sidebar-closing');
+    setSwallowClicks(true);
+    if (guardTimer.current !== null) window.clearTimeout(guardTimer.current);
+    guardTimer.current = window.setTimeout(() => {
+      document.body.classList.remove('sidebar-closing');
+      setSwallowClicks(false);
+      guardTimer.current = null;
+    }, 500);
+  }, []);
+
+  const openSidebar = useCallback(() => {
+    setIsOpen(true);
   }, []);
 
   const closeSidebar = useCallback(() => {
+    armClickGuard();
     setIsOpen(false);
+  }, [armClickGuard]);
+
+  useEffect(() => {
+    const swallow = (event: Event) => {
+      if (performance.now() >= blockNavUntil.current) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || target.closest('.sidebar-close, .sidebar-toggle')) return;
+      if (target.closest('aside a, aside button')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener('click', swallow, true);
+    document.addEventListener('pointerup', swallow, true);
+    return () => {
+      document.removeEventListener('click', swallow, true);
+      document.removeEventListener('pointerup', swallow, true);
+    };
   }, []);
 
   useEffect(() => {
@@ -67,7 +100,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="app-shell">
-      <Sidebar isOpen={isOpen} onNavigate={closeSidebar} blockNavUntil={blockNavUntil} />
+      <Sidebar isOpen={isOpen} onNavigate={closeSidebar} onClose={closeSidebar} blockNavUntil={blockNavUntil} />
       <button
         type="button"
         aria-hidden={!isOpen}
@@ -75,7 +108,21 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
         className={`sidebar-backdrop ${isOpen ? 'sidebar-backdrop--visible' : ''}`}
         onClick={closeSidebar}
       />
-      <SidebarToggle isOpen={isOpen} onToggle={toggleSidebar} />
+      {swallowClicks ? (
+        <div
+          className="sidebar-click-guard"
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        />
+      ) : null}
+      {isOpen ? null : <SidebarToggle isOpen={false} onToggle={openSidebar} />}
+      <TailorCallListener />
       <main className={`app-shell__main ${isOpen ? 'app-shell__main--with-sidebar' : ''}`}>
         <div className="app-shell__content" data-branches={branchVersion}>{children}</div>
       </main>

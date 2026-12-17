@@ -115,7 +115,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
   try {
-    const { name, email, password, phone, role, assignedWork, allowedSections, branchIds } =
+    const { name, email, password, phone, role, assignedWork, allowedSections, branchIds, isTailor } =
       req.body;
 
     if (!name || !email || !password) {
@@ -130,6 +130,7 @@ router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
       phone: phone ? String(phone) : undefined,
       role: parsedRole,
       assignedWork: assignedWork ? String(assignedWork) : undefined,
+      isTailor: isTailor === true,
       allowedSections: parseSections(allowedSections),
       branchIds: Array.isArray(branchIds) ? branchIds.map(String) : undefined,
       performedById: req.user!.userId,
@@ -144,7 +145,7 @@ router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
 
 router.patch('/:id', requireRole('ADMIN'), async (req: Request, res: Response) => {
   try {
-    const { name, phone, role, assignedWork, allowedSections, branchIds, isActive, password } =
+    const { name, phone, role, assignedWork, allowedSections, branchIds, isActive, password, isTailor } =
       req.body;
 
     const parsedRole = role === undefined ? undefined : parseRole(role);
@@ -157,6 +158,7 @@ router.patch('/:id', requireRole('ADMIN'), async (req: Request, res: Response) =
       phone: phone !== undefined ? (phone ? String(phone) : null) : undefined,
       role: parsedRole ?? undefined,
       assignedWork: assignedWork !== undefined ? String(assignedWork || '') : undefined,
+      isTailor: typeof isTailor === 'boolean' ? isTailor : undefined,
       allowedSections:
         allowedSections === undefined ? undefined : parseSections(allowedSections) ?? [],
       branchIds: Array.isArray(branchIds) ? branchIds.map(String) : undefined,

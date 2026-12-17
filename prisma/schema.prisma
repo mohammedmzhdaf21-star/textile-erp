@@ -507,6 +507,8 @@ model Employee {
   deletedAt           DateTime?
   hireDate            DateTime  @default(now())
   assignedWork        String?   @db.Text
+  /// Sales calls for a tailor are delivered only to these accounts.
+  isTailor            Boolean   @default(false)
   allowedSections     Json?
   approvalStatus      EmployeeApprovalStatus @default(APPROVED)
   approvedAt          DateTime?

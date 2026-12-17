@@ -4,9 +4,10 @@ import api from '../lib/api';
 import { useTranslation } from 'react-i18next';
 import { formatCurrency, formatSignedCurrency } from '../lib/currency';
 import { isImmediatePaymentMethod, resolveSalePaymentLabel } from '../lib/paymentMethod';
-import { BRANCH_ID_BY_CODE } from '../lib/inventoryCodes';
+import { BRANCH_ID_BY_CODE, resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
 import SaleManageActions from '../components/SaleManageActions';
+import TailorCallBar from '../components/TailorCallBar';
 
 type Sale = {
   id: string;
@@ -376,6 +377,7 @@ const HistorySales: React.FC = () => {
           </div>
         </div>
       </div>
+      {selectedBranch ? <TailorCallBar branchId={resolveBranchId(selectedBranch)} /> : null}
 
       <section className="mt-6 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
         <h3 className="text-lg font-semibold text-black">{t('historySales.searchTitle')}</h3>

@@ -33,6 +33,7 @@ import trusteesRoutes from './routes/trustees.routes';
 import attendanceRoutes from './routes/attendance.routes';
 import greetingQueueRoutes from './routes/greetingQueue.routes';
 import tailorMeasurementRoutes from './routes/tailorMeasurements.routes';
+import tailorCallRoutes from './routes/tailorCalls.routes';
 import branchRoutes from './routes/branches.routes';
 import { refreshBranchCodeCache } from './lib/branches';
 import { migrateLegacyCommissionBase, migrateLegacySettingsPrices } from './lib/currency';
@@ -188,6 +189,7 @@ app.use('/api/trustees', trusteesRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/greeting-queue', greetingQueueRoutes);
 app.use('/api/tailor-measurements', tailorMeasurementRoutes);
+app.use('/api/tailor-calls', tailorCallRoutes);
 app.use('/api/branches', branchRoutes);
 
 // ============================================================

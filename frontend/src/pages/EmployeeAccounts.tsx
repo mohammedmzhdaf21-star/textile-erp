@@ -19,6 +19,7 @@ type EmployeeRecord = {
   role: UserRole;
   isActive: boolean;
   assignedWork: string | null;
+  isTailor: boolean;
   allowedSections: DashboardSectionKey[] | null;
   branchIds: string[];
   lastLoginAt: string | null;
@@ -43,6 +44,7 @@ const emptyForm = () => ({
   branchIds: [] as string[],
   allowedSections: [...DEFAULT_SECTIONS] as DashboardSectionKey[],
   isActive: true,
+  isTailor: false,
 });
 
 export default function EmployeeAccounts() {
@@ -117,6 +119,7 @@ export default function EmployeeAccounts() {
         ? [...employee.allowedSections]
         : [...DEFAULT_SECTIONS],
       isActive: employee.isActive,
+      isTailor: employee.isTailor,
     });
     setMessage(null);
     setError(null);
@@ -160,6 +163,7 @@ export default function EmployeeAccounts() {
         branchIds: form.branchIds,
         allowedSections: showAccessPanel ? form.allowedSections : null,
         isActive: form.isActive,
+        isTailor: form.isTailor,
         ...(form.password ? { password: form.password } : {}),
       };
 
@@ -353,6 +357,22 @@ export default function EmployeeAccounts() {
                 </span>
               </span>
             </label>
+            <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={form.isTailor}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, isTailor: event.target.checked }))
+                }
+              />
+              <span>
+                <span className="font-medium text-gray-700">{t("employeeAccounts.tailorAccount")}</span>
+                <span className="mt-0.5 block text-xs text-gray-500">
+                  {t("employeeAccounts.tailorAccountHint")}
+                </span>
+              </span>
+            </label>
           </div>
 
           <label className="mt-4 block text-sm">
@@ -456,6 +476,11 @@ export default function EmployeeAccounts() {
                       <span className="rounded-full bg-black px-2.5 py-0.5 text-xs font-semibold text-white">
                         {roleLabel(employee.role)}
                       </span>
+                      {employee.isTailor && (
+                        <span className="rounded-full bg-magenta-100 px-2.5 py-0.5 text-xs font-semibold text-magenta-700">
+                          {t("employeeAccounts.tailorAccount")}
+                        </span>
+                      )}
                       {!employee.isActive && (
                         <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">
                           {t("employeeAccounts.inactive")}

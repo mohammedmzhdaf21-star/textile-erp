@@ -105,10 +105,11 @@ function initialExpandedGroups(pathname: string) {
 type SidebarProps = {
   isOpen: boolean;
   onNavigate?: () => void;
+  onClose?: () => void;
   blockNavUntil?: React.MutableRefObject<number>;
 };
 
-const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, blockNavUntil }) => {
+const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, onClose, blockNavUntil }) => {
   const { t } = useTranslation();
   const location = useLocation();
   const user = getCurrentUser();
@@ -179,6 +180,25 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, blockNavUntil }) 
     >
       <div className="sidebar-panel__sheen" aria-hidden="true" />
       <div className="sidebar-panel__edge" aria-hidden="true" />
+      <div className="sidebar-panel__header">
+        <button
+          type="button"
+          className="sidebar-close"
+          aria-label={t('sidebar.closeMenu')}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose?.();
+          }}
+        >
+          <span className="sidebar-toggle__icon" aria-hidden="true">
+            <span className="sidebar-toggle__line sidebar-toggle__line--top" />
+            <span className="sidebar-toggle__line sidebar-toggle__line--mid" />
+            <span className="sidebar-toggle__line sidebar-toggle__line--bot" />
+          </span>
+          <span>{t('sidebar.hide')}</span>
+        </button>
+      </div>
       <nav className="sidebar-panel__nav">
         {visibleNavigation.map((nav, index) => {
           if (isNavGroup(nav)) {
