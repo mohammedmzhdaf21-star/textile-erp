@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { noteWithoutRollCutMarker, rollToCutWhenPiecesAreGone } from '../src/lib/rollCutTask';
+import { noteWithoutRollCutMarker, rollCutWorkTitle, rollToCutWhenPiecesAreGone } from '../src/lib/rollCutTask';
 
 const roll = {
   id: 'roll-a',
@@ -61,6 +61,10 @@ test('picks the fullest roll of that design', () => {
     'a'
   );
   assert.equal(chosen?.id, 'long');
+});
+
+test('keeps the design code together in the task title', () => {
+  assert.equal(rollCutWorkTitle({ code: 1, designCode: 'a', colorName: 'Black' }), 'بڕینی تۆپ بۆ پارچە \u2066001-A · Black\u2069');
 });
 
 test('hides the stock marker from the task note', () => {

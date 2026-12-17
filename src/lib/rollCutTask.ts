@@ -33,6 +33,15 @@ export function rollCutMarker(input: { code: number; designCode: string | null |
   return `auto-roll-cut:${input.code}:${normalizeDesignCode(input.designCode)}:${input.colorId};`;
 }
 
+/** Kurdish title with the code, design, and color kept together in right-to-left text. */
+export function rollCutWorkTitle(input: { code: number; designCode: string | null | undefined; colorName?: string | null }) {
+  const design = normalizeDesignCode(input.designCode);
+  const colorName = input.colorName?.trim();
+  const codeText = `${String(input.code).padStart(3, '0')}${design ? `-${design.toUpperCase()}` : ''}`;
+  const detail = colorName ? `${codeText} · ${colorName}` : codeText;
+  return `بڕینی تۆپ بۆ پارچە \u2066${detail}\u2069`;
+}
+
 const OPEN_WORK = ['listed', 'open', 'taken', 'before', 'done_checked'];
 
 type StockItem = {
@@ -104,15 +113,11 @@ export async function ensureRollToPieceWork(
   });
   if (existing) return { id: existing.id, created: false };
 
-  const design = normalizeDesignCode(sold.designCode);
-  const colorName = sold.color?.name?.trim();
-  const base = [
-    'بڕینی تۆپ بۆ پارچە',
-    `${String(sold.code).padStart(3, '0')}${design ? ` ${design.toUpperCase()}` : ''}`,
-    colorName || '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const base = rollCutWorkTitle({
+    code: sold.code,
+    designCode: sold.designCode,
+    colorName: sold.color?.name,
+  });
   const titles = await tx.branchWork.findMany({
     where: { branchId: sold.branchId },
     select: { title: true },
