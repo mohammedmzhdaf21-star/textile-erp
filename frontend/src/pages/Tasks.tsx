@@ -1,421 +1,478 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCurrentUser } from '../lib/auth';
-import { isAutoManagedCuttingTask } from '../lib/cuttingTasks';
+import { statusText, WorkGallery, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
-  getScheduleLabel,
-  getTaskDisplayTitle,
-  getTaskTemplateTitle,
-  isTaskComplete,
-  nextDueAt,
-  recurringTaskTemplates,
-  scheduleOptions,
-  type BranchCode,
-  type BranchTask,
-  type TaskAssignment,
-} from '../lib/taskSettings';
-import {
-  completeTaskApi,
-  createTaskApi,
-  deleteTaskApi,
-  fetchTaskAssignments,
-  fetchTasks,
-  notifyTasksUpdated,
-  reopenTaskApi,
-  upsertTaskAssignmentApi,
-} from '../lib/tasksApi';
+  assignBranchWorksApi,
+  createBranchWorkApi,
+  fetchBranchWorks,
+  removeBranchWorkApi,
+  workErrorMessage,
+  type BranchWork,
+} from '../lib/branchWorksApi';
+
+type Screen = 'home' | 'branches' | 'works' | 'add' | 'assign' | 'remove' | 'detail';
 
 const Tasks: React.FC = () => {
   const { t } = useTranslation();
   const branches = useShopBranches();
-  const user = getCurrentUser();
-  const [selectedBranch, setSelectedBranch] = useState<BranchCode>('A');
-  const [assignments, setAssignments] = useState<TaskAssignment[]>([]);
-  const [tasks, setTasks] = useState<BranchTask[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [templateKey, setTemplateKey] = useState<TaskAssignment['templateKey']>('MOPPING');
-  const selectedTemplate = recurringTaskTemplates.find((template) => template.key === templateKey) || recurringTaskTemplates[0];
-  const [assignedTo, setAssignedTo] = useState(user?.email || '');
+  const [screen, setScreen] = useState<Screen>('home');
+  const [works, setWorks] = useState<BranchWork[]>([]);
+  const [branchCode, setBranchCode] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const [schedule, setSchedule] = useState<TaskAssignment['schedule']>('DAILY');
+  const [requirement, setRequirement] = useState<'required' | 'optional'>('required');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const formatDateTime = (dateString?: string) =>
-    dateString
-      ? new Date(dateString).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-      : t('common.notScheduled');
-
-  const loadData = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
-      const [taskRows, assignmentRows] = await Promise.all([
-        fetchTasks({ branch: selectedBranch }),
-        fetchTaskAssignments(selectedBranch),
-      ]);
-      setTasks(taskRows);
-      setAssignments(assignmentRows);
-    } catch (loadError: unknown) {
-      const msg = loadError instanceof Error ? loadError.message : t('tasks.loadFailed');
-      setError(msg);
+      setWorks(await fetchBranchWorks({ scope: 'all' }));
+      setError(null);
+    } catch (loadError) {
+      setError(workErrorMessage(loadError, t));
     } finally {
       setLoading(false);
     }
-  }, [selectedBranch, t]);
+  }, [t]);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    const onTasksUpdated = () => {
-      void loadData();
-    };
-    window.addEventListener('branch-tasks-updated', onTasksUpdated);
-    return () => window.removeEventListener('branch-tasks-updated', onTasksUpdated);
-  }, [loadData]);
+  const branchName = (code: string) => branches.find((branch) => branch.code === code)?.name || code;
+  const worksFor = (code: string | null) => (code ? works.filter((work) => work.branch === code) : works);
+  const listedFor = (code: string) => works.filter((work) => work.branch === code && work.status === 'listed');
+  const detail = works.find((work) => work.id === detailId) || null;
 
-  const branchAssignments = useMemo(
-    () => assignments.filter((assignment) => assignment.branch === selectedBranch),
-    [assignments, selectedBranch]
+  const branchesWithListed = useMemo(
+    () => branches.filter((branch) => works.some((work) => work.branch === branch.code && work.status === 'listed')),
+    [branches, works]
   );
 
-  const branchTasks = useMemo(
-    () => tasks.filter((task) => task.branch === selectedBranch),
-    [selectedBranch, tasks]
-  );
-
-  const openTasks = branchTasks.filter((task) => !isTaskComplete(task));
-  const doneTasks = branchTasks.filter(isTaskComplete);
-  const cuttingTasks = openTasks.filter((task) => task.templateKey === 'CUTTING_FABRIC_ROLL');
-
-  const assignRecurringTask = async () => {
+  const showMessage = (text: string) => {
     setError(null);
+    setMessage(text);
+  };
+
+  const openWorksMenu = () => {
+    setMessage(null);
+    setError(null);
+    setBranchCode(null);
+    setScreen('works');
+  };
+
+  const startAdd = () => {
+    setMessage(null);
+    setError(null);
+    if (branches.length === 0) {
+      setError(t('works.manager.noBranches'));
+      return;
+    }
+    setBranchCode(branches.length === 1 ? branches[0].code : null);
+    setScreen('add');
+  };
+
+  const startAssign = () => {
+    setMessage(null);
+    setError(null);
+    setSelected([]);
+    if (branchesWithListed.length === 0) {
+      setScreen('works');
+      setError(t('works.manager.noneListed'));
+      return;
+    }
+    if (branchesWithListed.length === 1) setBranchCode(branchesWithListed[0].code);
+    else setBranchCode(null);
+    setScreen('assign');
+  };
+
+  const startRemove = () => {
+    setMessage(null);
+    setError(null);
+    setBranchCode(branches.length === 1 ? branches[0].code : null);
+    setScreen('remove');
+  };
+
+  const addWork = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!branchCode) {
+      setError(t('works.manager.pickBranch'));
+      return;
+    }
     try {
-      const title = t(selectedTemplate.titleKey);
-      const result = await upsertTaskAssignmentApi({
-        branch: selectedBranch,
-        templateKey,
-        title,
-        assignedTo: assignedTo.trim() || t('common.unassigned'),
-        note,
-        schedule,
-      });
-      setAssignments((current) => {
-        const filtered = current.filter((item) => item.id !== result.assignment.id);
-        return [result.assignment, ...filtered];
-      });
-      setTasks((current) => [result.task, ...current]);
-      notifyTasksUpdated();
-      setMessage(
-        t('tasks.assignedMessage', {
-          title: getTaskDisplayTitle(t, {
-            templateKey: result.assignment.templateKey,
-            title: result.assignment.title,
-            code: undefined,
-          }),
-          branch: selectedBranch,
-          schedule: getScheduleLabel(t, result.assignment.schedule),
+      const work = await createBranchWorkApi({ branch: branchCode, title, note, requirement });
+      setTitle('');
+      setNote('');
+      await load();
+      showMessage(
+        t('works.manager.added', {
+          branch: work.branchName,
+          title: workHeading(t, work),
         })
       );
-    } catch (assignError: unknown) {
-      setError(assignError instanceof Error ? assignError.message : t('tasks.saveFailed'));
+    } catch (addError) {
+      setMessage(null);
+      setError(workErrorMessage(addError, t));
     }
   };
 
-  const addManualCuttingTask = async () => {
-    const code = window.prompt(t('tasks.cuttingPrompt'));
-    if (!code) return;
-    setError(null);
+  const toggle = (id: string) => {
+    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  };
+
+  const send = async (all: boolean) => {
+    if (!branchCode) return;
     try {
-      const title = getTaskTemplateTitle(t, 'CUTTING_FABRIC_ROLL', { code });
-      const task = await createTaskApi({
-        branch: selectedBranch,
-        templateKey: 'CUTTING_FABRIC_ROLL',
-        title,
-        assignedTo: assignedTo.trim() || t('common.inventoryTeam'),
-        note: t('tasks.manualCuttingNote'),
-        schedule: 'ON_DEMAND',
-        code: Number(code),
+      const sent = await assignBranchWorksApi({
+        branch: branchCode,
+        all,
+        workIds: all ? undefined : selected,
       });
-      setTasks((current) => [task, ...current]);
-      notifyTasksUpdated();
-      setMessage(t('tasks.createdTask', { title: getTaskDisplayTitle(t, task), branch: selectedBranch }));
-    } catch (createError: unknown) {
-      setError(createError instanceof Error ? createError.message : t('tasks.saveFailed'));
+      setSelected([]);
+      await load();
+      showMessage(
+        [
+          t('works.manager.sent', { count: sent.length, branch: branchName(branchCode) }),
+          ...sent.map((work, index) => `${index + 1}. ${workHeading(t, work)}`),
+          '',
+          t('works.manager.sentHint'),
+        ].join('\n')
+      );
+      setScreen('works');
+    } catch (sendError) {
+      setError(workErrorMessage(sendError, t));
     }
   };
 
-  const toggleTask = async (taskId: string) => {
-    const task = tasks.find((item) => item.id === taskId);
-    if (!task) return;
-    setError(null);
+  const remove = async (work: BranchWork) => {
+    if (!window.confirm(t('works.manager.removeConfirm', { title: workHeading(t, work) }))) return;
     try {
-      const updated = !isTaskComplete(task)
-        ? await completeTaskApi(taskId, `${user?.name || t('common.admin')} (${user?.email || 'admin'})`)
-        : await reopenTaskApi(taskId);
-      setTasks((current) => current.map((item) => (item.id === taskId ? updated : item)));
-      notifyTasksUpdated();
-    } catch (toggleError: unknown) {
-      setError(toggleError instanceof Error ? toggleError.message : t('tasks.saveFailed'));
+      await removeBranchWorkApi(work.id);
+      await load();
+      showMessage(t('works.manager.removed', { title: work.title }));
+    } catch (removeError) {
+      setError(workErrorMessage(removeError, t));
     }
   };
 
-  const deleteTask = async (taskId: string) => {
-    if (!window.confirm(t('tasks.deleteConfirm'))) return;
-    setError(null);
-    try {
-      await deleteTaskApi(taskId);
-      setTasks((current) => current.filter((task) => task.id !== taskId));
-      notifyTasksUpdated();
-    } catch (deleteError: unknown) {
-      setError(deleteError instanceof Error ? deleteError.message : t('tasks.saveFailed'));
-    }
-  };
+  const menu =
+    screen === 'home' || screen === 'branches'
+      ? [
+          [
+            { id: 'branches', label: t('works.buttons.branches'), onClick: () => setScreen('branches') },
+            { id: 'tasks', label: t('works.buttons.tasks'), onClick: openWorksMenu },
+          ],
+          [{ id: 'help', label: t('works.buttons.help'), onClick: () => setScreen('home') }],
+        ]
+      : [
+          [
+            { id: 'add', label: t('works.buttons.add'), onClick: startAdd },
+            { id: 'assign', label: t('works.buttons.assign'), onClick: startAssign },
+          ],
+          [
+            { id: 'list', label: t('works.buttons.list'), onClick: () => setScreen('works') },
+            { id: 'remove', label: t('works.buttons.remove'), onClick: startRemove },
+          ],
+          [{ id: 'back', label: t('works.buttons.back'), onClick: () => setScreen('home') }],
+        ];
 
-  const createNextTask = async (assignment: TaskAssignment) => {
-    setError(null);
-    try {
-      const task = await createTaskApi({
-        branch: assignment.branch as BranchCode,
-        templateKey: assignment.templateKey,
-        title: assignment.title,
-        assignedTo: assignment.assignedTo,
-        note: assignment.note,
-        schedule: assignment.schedule,
-        dueAt: nextDueAt(assignment.schedule),
-      });
-      setTasks((current) => [task, ...current]);
-      notifyTasksUpdated();
-    } catch (createError: unknown) {
-      setError(createError instanceof Error ? createError.message : t('tasks.saveFailed'));
-    }
-  };
+  const listed = branchCode ? listedFor(branchCode) : [];
 
   return (
-    <div className="max-w-full overflow-x-hidden p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-black">{t('tasks.title')}</h2>
-          <p className="mt-1 max-w-2xl text-sm text-gray-600">{t('tasks.subtitle')}</p>
-        </div>
-        <div className="text-sm text-gray-500">{t('tasks.currentBranch', { branch: selectedBranch })}</div>
+    <div className="mx-auto max-w-3xl p-4">
+      <h2 className="text-2xl font-bold text-black">{t('works.title')}</h2>
+      <div className="mt-4">
+        <WorkKeyboard rows={menu} />
       </div>
 
-      <section className="mt-6 grid grid-cols-5 gap-3">
-        {branches.map((branch) => (
-          <button
-            key={branch.id}
-            type="button"
-            onClick={() => setSelectedBranch(branch.code)}
-            className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition ${
-              selectedBranch === branch.code
-                ? 'border-magenta-500 bg-magenta-500 text-white shadow-lg'
-                : 'border-gray-200 bg-white text-gray-800 hover:border-magenta-300 hover:bg-magenta-50'
-            }`}
-          >
-            {branch.name}
-          </button>
-        ))}
-      </section>
+      {message ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
+          {message}
+        </pre>
+      ) : null}
+      {error ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </pre>
+      ) : null}
 
-      {message && <div className="mt-4 rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">{message}</div>}
-      {error && <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
+      {screen === 'home' ? (
+        <pre className="mt-4 whitespace-pre-wrap rounded-3xl border border-gray-200 bg-white p-5 text-sm leading-6 text-gray-800 shadow-sm">
+          {t('works.manager.help')}
+        </pre>
+      ) : null}
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <section className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h3 className="text-xl font-semibold text-black">{t('tasks.assignRecurring')}</h3>
-          <label className="mt-4 block text-sm font-medium text-gray-700">{t('tasks.task')}</label>
-          <select
-            value={templateKey}
-            onChange={(event) => setTemplateKey(event.target.value as TaskAssignment['templateKey'])}
-            className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
-          >
-            {recurringTaskTemplates.map((template) => (
-              <option key={template.key} value={template.key}>{t(template.titleKey)}</option>
-            ))}
-          </select>
-
-          <label className="mt-4 block text-sm font-medium text-gray-700">{t('tasks.schedule')}</label>
-          <select
-            value={schedule}
-            onChange={(event) => setSchedule(event.target.value as TaskAssignment['schedule'])}
-            className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
-          >
-            {scheduleOptions.map((option) => (
-              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
-            ))}
-          </select>
-
-          <label className="mt-4 block text-sm font-medium text-gray-700">{t('tasks.employeeEmail')}</label>
-          <input
-            value={assignedTo}
-            onChange={(event) => setAssignedTo(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
-            placeholder={t('tasks.employeeEmailPlaceholder')}
-          />
-
-          <label className="mt-4 block text-sm font-medium text-gray-700">{t('tasks.notes')}</label>
-          <textarea
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            className="mt-1 min-h-24 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
-            placeholder={t('tasks.notesPlaceholder')}
-          />
-
-          <button type="button" onClick={() => void assignRecurringTask()} className="btn-primary mt-4 w-full">
-            {t('tasks.assignToBranch', { branch: selectedBranch })}
-          </button>
-
-          <button type="button" onClick={() => void addManualCuttingTask()} className="btn-secondary mt-3 w-full">
-            {t('tasks.addCuttingManually')}
-          </button>
+      {screen === 'branches' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          <h3 className="text-lg font-semibold">{t('works.buttons.branches')}</h3>
+          {branches.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-600">{t('works.manager.noBranches')}</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {branches.map((branch, index) => {
+                const rows = worksFor(branch.code);
+                const open = rows.filter((work) => work.status === 'open').length;
+                return (
+                  <li key={branch.id}>
+                    <button
+                      type="button"
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2 text-start hover:bg-magenta-50"
+                      onClick={() => {
+                        setBranchCode(branch.code);
+                        setScreen('works');
+                      }}
+                    >
+                      {index + 1}) {branch.name} — {t('works.manager.branchCount', { count: rows.length, open })}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
+      ) : null}
 
-        <section className="space-y-5">
-          {loading ? (
-            <p className="text-sm text-gray-500">{t('common.loading')}</p>
+      {screen === 'works' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          <h3 className="text-lg font-semibold">{t('works.buttons.tasks')}</h3>
+          <p className="mt-1 text-sm text-gray-600">{t('works.manager.listHint')}</p>
+          {loading ? <p className="mt-3 text-sm text-gray-500">{t('works.loading')}</p> : null}
+          {branches.length === 0 ? <p className="mt-3 text-sm">{t('works.manager.empty')}</p> : null}
+          <div className="mt-3 space-y-4">
+            {(branchCode ? branches.filter((branch) => branch.code === branchCode) : branches).map((branch) => {
+              const rows = worksFor(branch.code);
+              return (
+                <div key={branch.id}>
+                  <div className="font-semibold">{t('works.manager.branchLine', { name: branch.name })}</div>
+                  {rows.length === 0 ? (
+                    <p className="text-sm text-gray-500">{t('works.manager.noWorksYet')}</p>
+                  ) : (
+                    <ul className="mt-1 space-y-2">
+                      {rows.map((work, index) => (
+                        <li key={work.id}>
+                          <button
+                            type="button"
+                            className="w-full rounded-xl border border-gray-200 px-3 py-2 text-start text-sm hover:bg-magenta-50"
+                            onClick={() => {
+                              setDetailId(work.id);
+                              setScreen('detail');
+                            }}
+                          >
+                            <div>
+                              {index + 1}. {workHeading(t, work)}
+                              {work.note ? ` — ${work.note}` : ''}
+                            </div>
+                            <div className="text-gray-600">
+                              [{statusText(t, work.status)}]
+                              {work.takenBy ? ` ${work.takenBy.name}` : ''}
+                            </div>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {branchCode ? (
+            <button type="button" className="mt-3 text-sm text-magenta-700" onClick={() => setBranchCode(null)}>
+              {t('works.manager.allBranches')}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
+
+      {screen === 'add' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {branches.length > 1 && !branchCode ? (
+            <>
+              <p className="whitespace-pre-wrap text-sm">{t('works.manager.whichBranch')}</p>
+              <div className="mt-3 grid gap-2">
+                {branches.map((branch) => (
+                  <button
+                    key={branch.id}
+                    type="button"
+                    className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                    onClick={() => setBranchCode(branch.code)}
+                  >
+                    {branch.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <form onSubmit={(event) => void addWork(event)}>
+              <p className="whitespace-pre-wrap text-sm">
+                {t('works.manager.addPrompt', { branch: branchName(branchCode || '') })}
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {(['required', 'optional'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setRequirement(value)}
+                    className={`rounded-xl border px-3 py-3 text-sm font-semibold ${
+                      requirement === value
+                        ? 'border-magenta-500 bg-magenta-500 text-white'
+                        : 'border-gray-300 bg-white text-gray-900'
+                    }`}
+                  >
+                    [{t(`works.requirement.${value}`)}]
+                  </button>
+                ))}
+              </div>
+              <label className="mt-4 block text-sm font-medium">{t('works.manager.titleLabel')}</label>
+              <input
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
+                placeholder={t('works.manager.titleExample')}
+              />
+              <label className="mt-3 block text-sm font-medium">{t('works.manager.noteLabel')}</label>
+              <input
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
+              />
+              <button type="submit" className="mt-4 rounded-xl bg-magenta-500 px-4 py-3 text-sm font-semibold text-white">
+                {t('works.buttons.add')}
+              </button>
+            </form>
+          )}
+        </section>
+      ) : null}
+
+      {screen === 'assign' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {!branchCode ? (
+            <>
+              <p className="text-sm">{t('works.manager.pickAssignBranch')}</p>
+              <div className="mt-3 grid gap-2">
+                {branchesWithListed.map((branch) => {
+                  const count = listedFor(branch.code).length;
+                  return (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                      onClick={() => {
+                        setSelected([]);
+                        setBranchCode(branch.code);
+                      }}
+                    >
+                      {t('works.manager.listedButton', { name: branch.name, count })}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-3xl border border-red-200 bg-red-50 p-5">
-                  <div className="text-sm text-red-700">{t('tasks.openTasks')}</div>
-                  <div className="mt-1 text-3xl font-bold text-black">{openTasks.length}</div>
-                </div>
-                <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
-                  <div className="text-sm text-amber-700">{t('tasks.cuttingAlerts')}</div>
-                  <div className="mt-1 text-3xl font-bold text-black">{cuttingTasks.length}</div>
-                </div>
-                <div className="rounded-3xl border border-green-200 bg-green-50 p-5">
-                  <div className="text-sm text-green-700">{t('tasks.doneTasks')}</div>
-                  <div className="mt-1 text-3xl font-bold text-black">{doneTasks.length}</div>
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
-                <h3 className="text-xl font-semibold text-black">{t('tasks.assignedSchedule', { branch: selectedBranch })}</h3>
-                {branchAssignments.length === 0 ? (
-                  <div className="mt-4 rounded-2xl bg-gray-50 p-4 text-sm text-gray-600">{t('tasks.noAssignments')}</div>
-                ) : (
-                  <div className="mt-4 space-y-3">
-                    {branchAssignments.map((assignment) => (
-                      <div key={assignment.id} className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <div className="font-semibold text-black">
-                              {getTaskDisplayTitle(t, { templateKey: assignment.templateKey, title: assignment.title, code: undefined })}
-                            </div>
-                            <div className="mt-1 text-sm text-gray-600">
-                              {t('tasks.assignedTo', {
-                                schedule: getScheduleLabel(t, assignment.schedule),
-                                name: assignment.assignedTo,
-                              })}
-                            </div>
-                            {assignment.note && <div className="mt-2 text-sm text-gray-700">{assignment.note}</div>}
-                          </div>
-                          <button type="button" onClick={() => void createNextTask(assignment)} className="rounded-xl bg-black px-3 py-2 text-xs font-semibold text-white">
-                            {t('common.createNext')}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
-                <h3 className="text-xl font-semibold text-black">{t('tasks.branchTaskList', { branch: selectedBranch })}</h3>
-                {branchTasks.length === 0 ? (
-                  <div className="mt-4 rounded-2xl bg-gray-50 p-4 text-sm text-gray-600">{t('tasks.noTasks')}</div>
-                ) : (
-                  <div className="mt-4 space-y-3">
-                    {branchTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className={`rounded-2xl border p-4 ${
-                          isTaskComplete(task)
-                            ? 'border-green-500 border-l-8 bg-green-100 shadow-sm'
-                            : task.templateKey === 'CUTTING_FABRIC_ROLL'
-                            ? 'border-amber-300 bg-amber-50'
-                            : 'border-red-300 bg-red-50'
-                        }`}
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-black">{getTaskDisplayTitle(t, task)}</span>
-                              {isTaskComplete(task) && (
-                                <span className="rounded-full bg-green-600 px-2 py-1 text-xs font-semibold text-white">
-                                  {t('common.done')}
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-1 text-sm text-gray-600">
-                              {t('tasks.assignedTo', {
-                                schedule: getScheduleLabel(t, task.schedule),
-                                name: task.assignedTo,
-                              })}
-                              {task.dueAt ? t('tasks.dueAt', { date: formatDateTime(task.dueAt) }) : ''}
-                            </div>
-                            {task.note && <div className="mt-2 text-sm text-gray-700">{task.note}</div>}
-                            {isTaskComplete(task) && (
-                              <div className="mt-2 rounded-xl bg-white px-3 py-2 text-sm text-green-700">
-                                {t('tasks.checkedBy', {
-                                  name: task.checkedBy || t('common.unknownEmployee'),
-                                  date: formatDateTime(task.checkedAt),
-                                })}
-                              </div>
-                            )}
-                            {task.sourceItemId && (
-                              <div className="mt-2 break-all text-xs text-gray-500">
-                                {t('tasks.sourceRoll', { id: task.sourceItemId })}
-                              </div>
-                            )}
-                            {isAutoManagedCuttingTask(task) && !isTaskComplete(task) && (
-                              <div className="mt-2 rounded-xl bg-white px-3 py-2 text-xs text-amber-800">
-                                {t('tasks.autoCompleteHint')}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex gap-2">
-                            {!isAutoManagedCuttingTask(task) && (
-                              <button
-                                type="button"
-                                onClick={() => void toggleTask(task.id)}
-                                className="rounded-xl bg-black px-3 py-2 text-xs font-semibold text-white"
-                              >
-                                {isTaskComplete(task) ? t('common.reopen') : t('common.done')}
-                              </button>
-                            )}
-                            {isAutoManagedCuttingTask(task) && isTaskComplete(task) && (
-                              <button
-                                type="button"
-                                onClick={() => void toggleTask(task.id)}
-                                className="rounded-xl border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700"
-                              >
-                                {t('common.reopen')}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void deleteTask(task.id)}
-                              className="rounded-xl border border-red-300 px-3 py-2 text-xs font-semibold text-red-600"
-                            >
-                              {t('common.delete')}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <p className="whitespace-pre-wrap text-sm">
+                {t('works.manager.assignPrompt', { branch: branchName(branchCode), count: listed.length })}
+              </p>
+              <div className="mt-3 grid gap-2">
+                {listed.map((work, index) => {
+                  const on = selected.includes(work.id);
+                  return (
+                    <button
+                      key={work.id}
+                      type="button"
+                      className="rounded-xl border border-gray-300 px-3 py-3 text-start text-sm font-semibold"
+                      onClick={() => toggle(work.id)}
+                    >
+                      {on ? '✅' : '⬜️'} {index + 1}. {workHeading(t, work)}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="rounded-xl bg-magenta-500 px-3 py-3 text-sm font-semibold text-white"
+                  onClick={() => void send(false)}
+                >
+                  {t('works.buttons.sendSelected', { count: selected.length })}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl border border-magenta-500 px-3 py-3 text-sm font-semibold text-magenta-700"
+                  onClick={() => void send(true)}
+                >
+                  {t('works.buttons.sendAll', { count: listed.length })}
+                </button>
               </div>
             </>
           )}
         </section>
-      </div>
+      ) : null}
+
+      {screen === 'remove' ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          {branches.length > 1 && !branchCode ? (
+            <>
+              <p className="text-sm">{t('works.manager.whichRemoveBranch')}</p>
+              <div className="mt-3 grid gap-2">
+                {branches.map((branch) => (
+                  <button
+                    key={branch.id}
+                    type="button"
+                    className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold"
+                    onClick={() => setBranchCode(branch.code)}
+                  >
+                    {branch.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-sm">{t('works.manager.removePrompt', { branch: branchName(branchCode || '') })}</p>
+              <ul className="mt-3 space-y-2">
+                {worksFor(branchCode).length === 0 ? (
+                  <li className="text-sm text-gray-500">{t('works.manager.branchEmpty', { branch: branchName(branchCode || '') })}</li>
+                ) : (
+                  worksFor(branchCode).map((work) => (
+                    <li key={work.id}>
+                      <button
+                        type="button"
+                        className="w-full rounded-xl border border-red-200 px-3 py-2 text-start text-sm hover:bg-red-50"
+                        onClick={() => void remove(work)}
+                      >
+                        • {workHeading(t, work)}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {screen === 'detail' && detail ? (
+        <section className="mt-4 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
+          <p className="whitespace-pre-wrap text-sm">
+            {t('works.detail.header', {
+              branch: detail.branchName,
+              title: workHeading(t, detail),
+              note: detail.note ? `\n${t('works.detail.note', { note: detail.note })}` : '',
+              status: statusText(t, detail.status),
+              who: detail.takenBy ? `\n${t('works.detail.taker', { name: detail.takenBy.name })}` : '',
+            })}
+          </p>
+          <WorkTimes work={detail} />
+          <WorkGallery workId={detail.id} photos={detail.beforePhotos || []} label={t('works.history.beforePhotos', { count: detail.beforePhotos?.length || 0 })} />
+          <WorkGallery workId={detail.id} photos={detail.afterPhotos || []} label={t('works.history.afterPhotos', { count: detail.afterPhotos?.length || 0 })} />
+          <button type="button" className="mt-4 text-sm font-semibold text-magenta-700" onClick={() => setScreen('works')}>
+            {t('works.buttons.back')}
+          </button>
+        </section>
+      ) : null}
     </div>
   );
 };

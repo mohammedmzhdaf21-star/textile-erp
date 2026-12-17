@@ -97,6 +97,7 @@ model Branch {
   tasks              Task[]
   branchTaskEntries  BranchTaskEntry[]
   branchTaskAssignments BranchTaskAssignment[]
+  branchWorks        BranchWork[]
   permissions        TrusteePermission[]
   employees          BranchEmployee[]
   notifications      Notification[]
@@ -435,6 +436,52 @@ model BranchTaskAssignment {
   @@map("branch_task_assignments")
 }
 
+/// Shop task copied from the textile Telegram bot.
+/// listed → open → taken → before → done_checked → completed
+model BranchWork {
+  id             String    @id @default(uuid())
+  branchId       String    @db.VarChar(5)
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  title          String    @db.Text
+  note           String    @default("") @db.Text
+  /// required = پێویست, optional = ئارەزوومەندانە
+  requirement    String    @default("required") @db.VarChar(20)
+  status         String    @db.VarChar(20)
+  createdAt      DateTime  @default(now())
+  assignedAt     DateTime?
+  takenById      String?
+  takenBy        Employee? @relation("BranchWorkTaker", fields: [takenById], references: [id], onDelete: SetNull)
+  takenAt        DateTime?
+  beforePhotoPath String?  @db.VarChar(500)
+  beforePhotoAt  DateTime?
+  doneCheckedAt  DateTime?
+  afterPhotoPath String?   @db.VarChar(500)
+  afterPhotoAt   DateTime?
+  completedAt    DateTime?
+  /// Times a finished task was rejected and counted as zero.
+  zeroCount      Int       @default(0)
+  /// Sent back so the same employee retakes only the after photos.
+  sentBackForChange Boolean @default(false)
+  photos         BranchWorkPhoto[]
+
+  @@index([branchId, status])
+  @@index([takenById, status])
+  @@map("branch_works")
+}
+
+/// One camera photo on a task. Before and after each allow 3 to 10.
+model BranchWorkPhoto {
+  id        String     @id @default(uuid())
+  workId    String
+  work      BranchWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  kind      String     @db.VarChar(10)
+  path      String     @db.VarChar(500)
+  createdAt DateTime   @default(now())
+
+  @@index([workId, kind])
+  @@map("branch_work_photos")
+}
+
 model Employee {
   id                  String    @id @default(uuid())
   name                String    @db.VarChar(100)
@@ -471,6 +518,7 @@ model Employee {
   tasksAssigned    Task[]                          @relation("TaskAssignedTo")
   branchTasksAssigned BranchTaskEntry[]            @relation("BranchTaskAssignedTo")
   branchTaskAssignments BranchTaskAssignment[]     @relation("BranchTaskAssignmentAssignee")
+  branchWorksTaken      BranchWork[]               @relation("BranchWorkTaker")
   refundsProcessed Refund[]
   salePaymentsRecorded SalePayment[]
   notifications    Notification[]
