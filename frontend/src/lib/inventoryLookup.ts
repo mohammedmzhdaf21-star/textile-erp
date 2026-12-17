@@ -45,7 +45,6 @@ async function lookupInventoryItemByCode<T>(code: string): Promise<T | null> {
   const response = await api.get('/inventory', {
     params: {
       itemId: code,
-      includeArchived: true,
       pageSize: 5,
     },
   });

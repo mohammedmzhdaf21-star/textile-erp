@@ -12,6 +12,7 @@ export interface User {
   role: UserRole;
   isActive?: boolean;
   assignedWork?: string | null;
+  canEditInventory?: boolean;
   allowedSections?: DashboardSectionKey[] | null;
   branchIds?: string[];
   lastLoginAt?: string | null;

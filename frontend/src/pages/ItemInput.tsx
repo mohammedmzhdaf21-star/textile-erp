@@ -302,7 +302,7 @@ const ItemInputPage: React.FC = () => {
 
     api
       .get('/inventory', {
-        params: { code: familyCode, pageSize: 200, includeArchived: true },
+        params: { code: familyCode, pageSize: 200 },
       })
       .then((res) => {
         const data = res.data;
@@ -478,7 +478,7 @@ const ItemInputPage: React.FC = () => {
     let freshItems = familyItems;
     try {
       const freshResponse = await api.get('/inventory', {
-        params: { code: familyCode, pageSize: 200, includeArchived: true },
+        params: { code: familyCode, pageSize: 200 },
       });
       const freshData = freshResponse.data;
       freshItems = (Array.isArray(freshData) ? freshData : freshData?.items ?? []) as InventoryItemView[];

@@ -76,7 +76,6 @@ export async function listInventory(params: ListInventoryParams) {
     type,
     code,
     itemId,
-    includeArchived = false,
     page = 1,
     pageSize = 50,
   } = params;
@@ -94,7 +93,7 @@ export async function listInventory(params: ListInventoryParams) {
       { qrCodeValue: { equals: normalizedItemId, mode: 'insensitive' } },
     ];
   }
-  if (!includeArchived) where.isArchived = false;
+  where.isArchived = false;
 
   const skip = (page - 1) * pageSize;
   const take = Math.min(pageSize, 200);
@@ -144,7 +143,7 @@ export async function getInventoryItem(id: string) {
     },
   });
 
-  if (!item) {
+  if (!item || item.isArchived) {
     throw new Error('Inventory item not found');
   }
 

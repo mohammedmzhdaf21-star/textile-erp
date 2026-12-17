@@ -1,7 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { AuditAction } from '@prisma/client';
-import { authenticate } from '../middleware/authenticate';
-import { listAuditLogEntityTypes, listAuditLogs, getAuditLogById } from '../lib/auditLog';
+import { authenticate, requireRole } from '../middleware/authenticate';
+import {
+  listAuditLogEntityTypes,
+  listAuditLogs,
+  getAuditLogById,
+  restoreDeletedInventoryFromActivity,
+} from '../lib/auditLog';
 import { parsePage, parsePageSize, requireRouteParam, sendRouteError } from '../lib/routeHelpers';
 
 const router = Router();
@@ -42,6 +47,21 @@ router.get('/entity-types', async (req: Request, res: Response) => {
     return res.status(200).json({ entityTypes: types });
   } catch (error: any) {
     return res.status(500).json({ error: error.message || 'Failed to list entity types' });
+  }
+});
+
+router.post('/:id/restore', requireRole('ADMIN', 'MANAGER'), async (req: Request, res: Response) => {
+  try {
+    const id = requireRouteParam(req.params.id);
+    const item = await restoreDeletedInventoryFromActivity(
+      id,
+      req.user!.userId,
+      req.user!.email,
+      req.user!.role
+    );
+    return res.status(200).json({ message: 'Inventory item restored', itemId: item.id });
+  } catch (error: unknown) {
+    return sendRouteError(res, error, 'Failed to restore inventory item');
   }
 });
 

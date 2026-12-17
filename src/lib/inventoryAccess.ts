@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { prisma } from './prisma';
 
 const EMPLOYEE_ROLL_CONVERSION_TYPES = new Set(['ROLL_TO_PIECE', 'ROLL_TO_REMANENT']);
 
@@ -32,6 +33,10 @@ export function isEmployeeAllowedInventoryPatch(body: unknown): boolean {
 
 function hasInventoryManagerAccess(role?: string) {
   return role === 'ADMIN' || role === 'MANAGER';
+}
+
+export function canEditInventoryStock(role: string | undefined, granted: boolean) {
+  return hasInventoryManagerAccess(role) || granted === true;
 }
 
 function hasEmployeeStockAccess(role?: string) {
@@ -68,11 +73,11 @@ export function requireInventoryCreateAccess(
   });
 }
 
-export function requireInventoryUpdateAccess(
+export async function requireInventoryUpdateAccess(
   req: Request,
   res: Response,
   next: NextFunction
-): void {
+): Promise<void> {
   if (!req.user) {
     res.status(401).json({ error: 'Not authenticated' });
     return;
@@ -83,12 +88,20 @@ export function requireInventoryUpdateAccess(
     return;
   }
 
-  if (
-    hasEmployeeStockAccess(req.user.role) &&
-    isEmployeeAllowedInventoryPatch(req.body)
-  ) {
-    next();
-    return;
+  if (hasEmployeeStockAccess(req.user.role)) {
+    try {
+      const employee = await prisma.employee.findUnique({
+        where: { id: req.user.userId },
+        select: { canEditInventory: true },
+      });
+      if (employee?.canEditInventory || isEmployeeAllowedInventoryPatch(req.body)) {
+        next();
+        return;
+      }
+    } catch (error) {
+      next(error);
+      return;
+    }
   }
 
   res.status(403).json({

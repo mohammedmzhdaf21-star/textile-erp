@@ -59,8 +59,13 @@ const ITEM_TYPES: InventoryItemType[] = ['ROLL', 'PIECE', 'REMANENT'];
 const InventoryView: React.FC = () => {
   const { t } = useTranslation();
   const currentUser = getCurrentUser();
-  const canManageInventory =
+  const canEditInventory =
+    currentUser?.role === 'ADMIN' ||
+    currentUser?.role === 'MANAGER' ||
+    currentUser?.canEditInventory === true;
+  const canRemoveInventory =
     currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
+  const canManageInventory = canEditInventory;
 
   const [branch, setBranch] = useState<BranchDestinationCode | null>(null);
   const [items, setItems] = useState<InventoryItemView[]>([]);
@@ -890,14 +895,16 @@ const InventoryView: React.FC = () => {
           >
             {t('inventory.editSelected')}
           </button>
-          <button
-            type="button"
-            className="rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
-            disabled={selectedIds.length === 0 || isSavingEdit || isRemoving}
-            onClick={removeSelectedItems}
-          >
-            {isRemoving ? t('common.removing') : t('inventory.removeSelected')}
-          </button>
+          {canRemoveInventory ? (
+            <button
+              type="button"
+              className="rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50"
+              disabled={selectedIds.length === 0 || isSavingEdit || isRemoving}
+              onClick={removeSelectedItems}
+            >
+              {isRemoving ? t('common.removing') : t('inventory.removeSelected')}
+            </button>
+          ) : null}
         </div>
       )}
 

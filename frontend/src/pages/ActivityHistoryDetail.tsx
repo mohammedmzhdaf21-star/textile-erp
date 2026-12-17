@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { fetchAuditLogById, type AuditLogDetail } from '../lib/auditLogApi';
+import { fetchAuditLogById, restoreDeletedInventory, type AuditLogDetail } from '../lib/auditLogApi';
+import { getCurrentUser } from '../lib/auth';
 import { formatCurrency } from '../lib/currency';
 
 const formatDateTime = (iso: string, locale: string) =>
@@ -30,6 +31,9 @@ const ActivityHistoryDetail: React.FC = () => {
   const [entry, setEntry] = useState<AuditLogDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [restoreMessage, setRestoreMessage] = useState('');
+  const [restoring, setRestoring] = useState(false);
+  const canRestore = getCurrentUser()?.role === 'ADMIN' || getCurrentUser()?.role === 'MANAGER';
 
   useEffect(() => {
     if (!id) {
@@ -106,6 +110,23 @@ const ActivityHistoryDetail: React.FC = () => {
     return formatChangeValue(value);
   };
 
+  const restoreItem = async () => {
+    if (!entry) return;
+    setRestoring(true);
+    setError('');
+    setRestoreMessage('');
+    try {
+      await restoreDeletedInventory(entry.id);
+      setEntry({ ...entry, canRestore: false });
+      setRestoreMessage(t('activityHistory.restored', { id: entry.entityId }));
+    } catch (err: unknown) {
+      const body = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      setError(body || (err instanceof Error ? err.message : t('activityHistory.restoreFailed')));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const snapshotLabel = (key: string) => {
     const labels: Record<string, string> = {
       paidTo: t('activityHistory.detail.paidTo'),
@@ -130,6 +151,12 @@ const ActivityHistoryDetail: React.FC = () => {
       </div>
 
       {loading && <p className="text-gray-600">{t('activityHistory.loading')}</p>}
+
+      {restoreMessage && (
+        <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          {restoreMessage}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -233,7 +260,17 @@ const ActivityHistoryDetail: React.FC = () => {
                 <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
                   {t('activityHistory.detail.relatedRecord')}
                 </h2>
-                {entry.relatedEntity.linkPath && (
+                {canRestore && entry.canRestore ? (
+                  <button
+                    type="button"
+                    className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    disabled={restoring}
+                    onClick={() => void restoreItem()}
+                  >
+                    {restoring ? t('activityHistory.restoring') : t('activityHistory.restore')}
+                  </button>
+                ) : null}
+                {entry.relatedEntity.linkPath && !entry.canRestore && (
                   <Link
                     to={entry.relatedEntity.linkPath}
                     state={{ returnTo: `/activity-history/${entry.id}` }}

@@ -21,6 +21,7 @@ export type EmployeePublic = {
   approvalStatus: EmployeeApprovalStatus;
   assignedWork: string | null;
   isTailor: boolean;
+  canEditInventory: boolean;
   registrationNote: string | null;
   allowedSections: EmployeeSectionKey[] | null;
   branchIds: string[];
@@ -38,6 +39,7 @@ const formatEmployee = (employee: {
   approvalStatus: EmployeeApprovalStatus;
   assignedWork: string | null;
   isTailor: boolean;
+  canEditInventory: boolean;
   registrationNote: string | null;
   allowedSections: unknown;
   lastLoginAt: Date | null;
@@ -53,6 +55,7 @@ const formatEmployee = (employee: {
   approvalStatus: employee.approvalStatus,
   assignedWork: employee.assignedWork,
   isTailor: employee.isTailor,
+  canEditInventory: roleHasFullAccess(employee.role) || employee.canEditInventory,
   registrationNote: employee.registrationNote,
   allowedSections: roleHasFullAccess(employee.role)
     ? null
@@ -112,6 +115,7 @@ export async function createEmployee(input: {
   role: UserRole;
   assignedWork?: string;
   isTailor?: boolean;
+  canEditInventory?: boolean;
   allowedSections?: EmployeeSectionKey[];
   branchIds?: string[];
   performedById: string;
@@ -138,6 +142,7 @@ export async function createEmployee(input: {
       approvalStatus: 'APPROVED',
       assignedWork: input.assignedWork?.trim() || null,
       isTailor: input.isTailor === true,
+      canEditInventory: roleHasFullAccess(input.role) ? false : input.canEditInventory === true,
       allowedSections: sections === null ? Prisma.DbNull : sections,
       branches: input.branchIds?.length
         ? {
@@ -159,6 +164,7 @@ export async function createEmployee(input: {
         email: employee.email,
         role: employee.role,
         allowedSections: sections,
+        canEditInventory: employee.canEditInventory,
         approvalStatus: employee.approvalStatus,
       },
     },
@@ -175,6 +181,7 @@ export async function updateEmployee(
     role?: UserRole;
     assignedWork?: string | null;
     isTailor?: boolean;
+    canEditInventory?: boolean;
     allowedSections?: EmployeeSectionKey[] | null;
     branchIds?: string[];
     isActive?: boolean;
@@ -207,6 +214,9 @@ export async function updateEmployee(
     role: input.role,
     assignedWork: input.assignedWork === undefined ? undefined : input.assignedWork?.trim() || null,
     isTailor: input.isTailor,
+    ...(input.canEditInventory === undefined
+      ? {}
+      : { canEditInventory: roleHasFullAccess(nextRole) ? false : input.canEditInventory === true }),
     allowedSections: nextSections === null ? Prisma.DbNull : nextSections,
     isActive: input.isActive,
   };
@@ -251,6 +261,7 @@ export async function updateEmployee(
         role: refreshed.role,
         isActive: refreshed.isActive,
         allowedSections: nextSections,
+        canEditInventory: refreshed.canEditInventory,
       },
     },
   });

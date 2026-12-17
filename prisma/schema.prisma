@@ -513,6 +513,8 @@ model Employee {
   assignedWork        String?   @db.Text
   /// Sales calls for a tailor are delivered only to these accounts.
   isTailor            Boolean   @default(false)
+  /// Admin grants this when the account is created. Admins and managers can edit without it.
+  canEditInventory    Boolean   @default(false)
   allowedSections     Json?
   approvalStatus      EmployeeApprovalStatus @default(APPROVED)
   approvedAt          DateTime?
