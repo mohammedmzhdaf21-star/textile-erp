@@ -1,5 +1,6 @@
 import { Prisma, AuditAction } from '@prisma/client';
 import prisma from './prisma';
+import { restoreInventoryItem } from './inventory';
 
 export type WriteAuditLogInput = {
   entityType: string;
@@ -111,6 +112,15 @@ export async function listAuditLogs(params: ListAuditLogsParams) {
     prisma.auditLog.count({ where }),
   ]);
 
+  const deletedInventoryIds = [
+    ...new Set(
+      items
+        .filter((row) => row.entityType === 'InventoryItem' && row.action === 'DELETE')
+        .map((row) => row.entityId)
+    ),
+  ];
+  const archivedInventory = await archivedInventoryIds(deletedInventoryIds);
+
   const commissionEmployeeIds = [
     ...new Set(
       items.filter((row) => row.entityType === 'EmployeeCommission').map((row) => row.entityId)
@@ -142,6 +152,7 @@ export async function listAuditLogs(params: ListAuditLogsParams) {
         changes: row.changes,
         ipAddress: row.ipAddress,
         createdAt: row.createdAt.toISOString(),
+        canRestore: canRestoreDeletedInventory(row, archivedInventory),
       };
 
       if (row.entityType === 'EmployeeCommission') {
@@ -333,6 +344,9 @@ export async function getAuditLogById(id: string, viewerId: string, viewerRole: 
   }
 
   const relatedEntity = await enrichAuditEntity(row.entityType, row.entityId, row.changes);
+  const archivedInventory = await archivedInventoryIds(
+    row.entityType === 'InventoryItem' && row.action === 'DELETE' ? [row.entityId] : []
+  );
 
   return {
     id: row.id,
@@ -349,5 +363,39 @@ export async function getAuditLogById(id: string, viewerId: string, viewerRole: 
     userAgent: row.userAgent,
     createdAt: row.createdAt.toISOString(),
     relatedEntity,
+    canRestore: canRestoreDeletedInventory(row, archivedInventory),
   };
+}
+
+export async function restoreDeletedInventoryFromActivity(
+  auditId: string,
+  performedById: string,
+  performedByEmail: string,
+  viewerRole: string
+) {
+  if (viewerRole !== 'ADMIN' && viewerRole !== 'MANAGER') {
+    throw new Error('You do not have access to restore this item');
+  }
+  const row = await prisma.auditLog.findUnique({ where: { id: auditId } });
+  if (!row) throw new Error('Activity record not found');
+  if (row.entityType !== 'InventoryItem' || row.action !== 'DELETE') {
+    throw new Error('Only a deleted inventory item can be restored from activity history');
+  }
+  return restoreInventoryItem(row.entityId, performedById, performedByEmail);
+}
+
+async function archivedInventoryIds(ids: string[]) {
+  if (ids.length === 0) return new Set<string>();
+  const rows = await prisma.inventoryItem.findMany({
+    where: { id: { in: ids }, isArchived: true },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
+function canRestoreDeletedInventory(
+  row: { entityType: string; action: string; entityId: string },
+  archived: Set<string>
+) {
+  return row.entityType === 'InventoryItem' && row.action === 'DELETE' && archived.has(row.entityId);
 }

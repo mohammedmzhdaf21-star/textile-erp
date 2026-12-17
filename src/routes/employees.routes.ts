@@ -115,7 +115,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
   try {
-    const { name, email, password, phone, role, assignedWork, allowedSections, branchIds, isTailor } =
+    const { name, email, password, phone, role, assignedWork, allowedSections, branchIds, isTailor, canEditInventory } =
       req.body;
 
     if (!name || !email || !password) {
@@ -131,6 +131,7 @@ router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
       role: parsedRole,
       assignedWork: assignedWork ? String(assignedWork) : undefined,
       isTailor: isTailor === true,
+      canEditInventory: canEditInventory === true,
       allowedSections: parseSections(allowedSections),
       branchIds: Array.isArray(branchIds) ? branchIds.map(String) : undefined,
       performedById: req.user!.userId,
@@ -145,7 +146,7 @@ router.post('/', requireRole('ADMIN'), async (req: Request, res: Response) => {
 
 router.patch('/:id', requireRole('ADMIN'), async (req: Request, res: Response) => {
   try {
-    const { name, phone, role, assignedWork, allowedSections, branchIds, isActive, password, isTailor } =
+    const { name, phone, role, assignedWork, allowedSections, branchIds, isActive, password, isTailor, canEditInventory } =
       req.body;
 
     const parsedRole = role === undefined ? undefined : parseRole(role);
@@ -159,6 +160,7 @@ router.patch('/:id', requireRole('ADMIN'), async (req: Request, res: Response) =
       role: parsedRole ?? undefined,
       assignedWork: assignedWork !== undefined ? String(assignedWork || '') : undefined,
       isTailor: typeof isTailor === 'boolean' ? isTailor : undefined,
+      canEditInventory: typeof canEditInventory === 'boolean' ? canEditInventory : undefined,
       allowedSections:
         allowedSections === undefined ? undefined : parseSections(allowedSections) ?? [],
       branchIds: Array.isArray(branchIds) ? branchIds.map(String) : undefined,

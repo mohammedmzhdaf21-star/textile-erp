@@ -20,6 +20,7 @@ type EmployeeRecord = {
   isActive: boolean;
   assignedWork: string | null;
   isTailor: boolean;
+  canEditInventory: boolean;
   allowedSections: DashboardSectionKey[] | null;
   branchIds: string[];
   lastLoginAt: string | null;
@@ -45,6 +46,7 @@ const emptyForm = () => ({
   allowedSections: [...DEFAULT_SECTIONS] as DashboardSectionKey[],
   isActive: true,
   isTailor: false,
+  canEditInventory: false,
 });
 
 export default function EmployeeAccounts() {
@@ -120,6 +122,7 @@ export default function EmployeeAccounts() {
         : [...DEFAULT_SECTIONS],
       isActive: employee.isActive,
       isTailor: employee.isTailor,
+      canEditInventory: employee.canEditInventory,
     });
     setMessage(null);
     setError(null);
@@ -164,6 +167,7 @@ export default function EmployeeAccounts() {
         allowedSections: showAccessPanel ? form.allowedSections : null,
         isActive: form.isActive,
         isTailor: form.isTailor,
+        canEditInventory: showAccessPanel ? form.canEditInventory : false,
         ...(form.password ? { password: form.password } : {}),
       };
 
@@ -357,6 +361,31 @@ export default function EmployeeAccounts() {
                 </span>
               </span>
             </label>
+            {showAccessPanel ? (
+              <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={form.canEditInventory}
+                  onChange={(event) =>
+                    setForm((current) => {
+                      const checked = event.target.checked;
+                      const allowedSections =
+                        checked && !current.allowedSections.includes("inventory")
+                          ? [...current.allowedSections, "inventory" as DashboardSectionKey]
+                          : current.allowedSections;
+                      return { ...current, canEditInventory: checked, allowedSections };
+                    })
+                  }
+                />
+                <span>
+                  <span className="font-medium text-gray-700">{t("employeeAccounts.canEditInventory")}</span>
+                  <span className="mt-0.5 block text-xs text-gray-500">
+                    {t("employeeAccounts.canEditInventoryHint")}
+                  </span>
+                </span>
+              </label>
+            ) : null}
             <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
               <input
                 type="checkbox"
@@ -476,6 +505,11 @@ export default function EmployeeAccounts() {
                       <span className="rounded-full bg-black px-2.5 py-0.5 text-xs font-semibold text-white">
                         {roleLabel(employee.role)}
                       </span>
+                      {employee.canEditInventory && employee.role !== "ADMIN" && employee.role !== "MANAGER" && (
+                        <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">
+                          {t("employeeAccounts.canEditInventory")}
+                        </span>
+                      )}
                       {employee.isTailor && (
                         <span className="rounded-full bg-magenta-100 px-2.5 py-0.5 text-xs font-semibold text-magenta-700">
                           {t("employeeAccounts.tailorAccount")}

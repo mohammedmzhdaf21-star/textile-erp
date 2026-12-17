@@ -21,6 +21,7 @@ export type AuditLogEntry = {
   createdAt: string;
   recipientName?: string | null;
   recipientEmail?: string | null;
+  canRestore?: boolean;
 };
 
 export type AuditLogDetail = AuditLogEntry & {
@@ -60,6 +61,11 @@ export async function fetchAuditLogs(params: ListAuditLogsParams = {}) {
 export async function fetchAuditEntityTypes() {
   const { data } = await api.get<{ entityTypes: string[] }>('/audit-logs/entity-types');
   return data.entityTypes;
+}
+
+export async function restoreDeletedInventory(auditId: string) {
+  const { data } = await api.post<{ itemId: string }>(`/audit-logs/${encodeURIComponent(auditId)}/restore`);
+  return data;
 }
 
 export async function fetchAuditLogById(id: string) {
