@@ -111,18 +111,7 @@ const Tasks: React.FC = () => {
     setScreen('remove');
   };
 
-  const timerTasks = (code: string) => {
-    const rows = works.filter((work) => work.branch === code);
-    const listed = rows.filter((work) => work.status === 'listed');
-    const listedTitles = new Set(listed.map((work) => work.title));
-    const seen = new Set<string>();
-    const openOnly = rows.filter((work) => {
-      if (work.status !== 'open' || listedTitles.has(work.title) || seen.has(work.title)) return false;
-      seen.add(work.title);
-      return true;
-    });
-    return [...listed, ...openOnly];
-  };
+  const timerTasks = catalogFor;
 
   const startTimers = () => {
     setMessage(null);
@@ -143,8 +132,13 @@ const Tasks: React.FC = () => {
   const saveTimer = async (work: BranchWork) => {
     const nextMinutes = Number(timerDrafts[work.id]);
     try {
-      await updateBranchWorkMinutesApi(work.id, nextMinutes);
+      const saved = await updateBranchWorkMinutesApi(work.id, nextMinutes);
       await load();
+      setTimerDrafts((current) => ({
+        ...current,
+        [work.id]: String(nextMinutes),
+        [saved.id]: String(nextMinutes),
+      }));
       showMessage(t('works.timer.saved', { title: workHeading(t, work), minutes: nextMinutes }));
     } catch (saveError) {
       setMessage(null);
