@@ -10,7 +10,7 @@ function readAsset(url) {
   return fs.readFileSync(path.join(dist, relative), 'utf8');
 }
 
-const cssTag = html.match(/<link rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/);
+const cssTag = html.match(/<link rel="stylesheet"[^>]*href="(\/assets\/[^"]+)"[^>]*>/);
 if (cssTag) {
   const css = readAsset(cssTag[1]).replace(/<\/style/gi, '<\\/style');
   html = html.replace(cssTag[0], () => `<style>\n${css}\n</style>`);
