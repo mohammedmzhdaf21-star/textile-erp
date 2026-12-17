@@ -334,9 +334,9 @@ export async function updateBranchWorkMinutes(id: string, minutes: number) {
     throw new WorkFlowError('MINUTES_INVALID', 'کاتی ئەرک دەبێت لە ١ خولەکەوە تا ١٢ کاتژمێر بێت.');
   }
   const row = await requireRow(id);
-  if (row.status !== 'listed' && row.status !== 'open') {
-    throw new WorkFlowError('TIMER_LOCKED', 'کاتەکە پێش دەستپێکردنی ئەرک لەلایەن کارمەندەوە دەگۆڕدرێت.');
-  }
+  const listed = await prisma.branchWork.findFirst({
+    where: { branchId: row.branchId, title: row.title, status: 'listed' },
+  });
   await prisma.branchWork.updateMany({
     where: {
       branchId: row.branchId,
@@ -346,7 +346,22 @@ export async function updateBranchWorkMinutes(id: string, minutes: number) {
     },
     data: { allowedSeconds },
   });
-  return toDto(await requireRow(id));
+  if (listed) return toDto(await requireRow(listed.id));
+  const created = await prisma.branchWork.create({
+    data: {
+      branchId: row.branchId,
+      title: row.title,
+      note: row.note,
+      requirement: row.requirement,
+      status: 'listed',
+      allowedSeconds,
+      timerAccumulatedSeconds: 0,
+      timerRunningSince: null,
+      createdAt: row.createdAt,
+    },
+    include: workInclude,
+  });
+  return toDto(created);
 }
 
 export async function assignBranchWorks(input: {
