@@ -1502,7 +1502,7 @@
     "camera": {
       "beforeTitle": "Before photo (camera only)",
       "afterTitle": "After photo (camera only)",
-      "liveOnly": "The photo has to be taken now with the camera. Gallery and files are not accepted. Each send needs a new photo.",
+      "liveOnly": "Tap the button. The phone camera opens. Each send needs a new photo.",
       "sentNext": "Sent. Take a new photo for the next one.",
       "unsupported": "This device has no camera.",
       "denied": "The camera could not be opened. Allow camera access.\n{{detail}}",
@@ -1541,7 +1541,7 @@
     },
     "point": {
       "title": "Tasks",
-      "help": "1) Tasks — take an open task\n2) My tasks — tasks you already took\n3) Branches\n\nTake → 3 to 10 before photos, then accept → task finished → 3 to 10 after photos, then accept (closes the task)\nPhotos have to be taken now with the camera. Gallery and files are not accepted.\nA closed task is kept in Task history.",
+      "help": "1) Tasks — take an open task\n2) My tasks — tasks you already took\n3) Branches\n\nTake → 3 to 10 before photos, then accept → task finished → 3 to 10 after photos, then accept (closes the task)\nTap the photo button. The phone camera opens.\nA closed task is kept in Task history.",
       "noneOpen": "There is no open task.\nA manager adds a task, then uses Send to point.",
       "noBranchOpen": "There are no branches.\nA manager adds a branch and a task.",
       "pickBranch": "Choose a branch to see its open tasks:",
@@ -1551,6 +1551,7 @@
       "noneMine": "You have no active task.\nTake an open one from Tasks.",
       "pickMine": "My tasks — choose one:",
       "tapTake": "Tap the button to take it.",
+      "finishCurrent": "Finish {{title}} before taking another task.",
       "taken": "You took the task: {{title}}\nBranch: {{branch}}\n\n1) Take 3 to 10 before photos, then accept.\n2) When you finish, tap Task finished.\n3) Take 3 to 10 after photos, then accept — the task is saved in Task history.",
       "beforeRule": "Before photos: 3 to 10, camera only. {{count}}/10. At least 3 are required before this step is accepted.",
       "afterRule": "After photos: 3 to 10, camera only. {{count}}/10. At least 3 are required to close the task.",
@@ -1594,6 +1595,7 @@
       "NOT_LISTED": "That task is not ready to send.",
       "NONE_LISTED": "This branch has no unsent task.",
       "ALREADY_MINE": "You already took this task.",
+      "BUSY_WITH_TASK": "Finish the task you already have before taking another.",
       "NOT_OPEN": "This task is not ready to take.",
       "NOT_TAKER_BEFORE": "Only the person who took the task can send the before photo.",
       "NOT_BEFORE_TIME": "This is not the time for the before photo — take the task first.",

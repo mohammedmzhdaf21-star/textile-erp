@@ -64,7 +64,7 @@ export default function QrScanInput({
   return (
     <div className={className} id={id}>
       <label
-        className={`inline-flex items-center justify-center rounded-xl border border-magenta-200 bg-magenta-50 p-3 text-magenta-700 transition hover:bg-magenta-100 ${disabled || reading ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
+        className={`relative inline-flex items-center justify-center rounded-xl border border-magenta-200 bg-magenta-50 p-3 text-magenta-700 transition hover:bg-magenta-100 ${disabled || reading ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
         aria-label={t('qrScanner.scanWithCamera')}
         title={t('qrScanner.scanWithCamera')}
       >
@@ -73,7 +73,7 @@ export default function QrScanInput({
           type="file"
           accept="image/*"
           capture="environment"
-          className="sr-only"
+          className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
           disabled={disabled || reading}
           onChange={(event) => {
             const file = event.target.files?.[0];
