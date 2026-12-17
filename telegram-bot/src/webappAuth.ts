@@ -1,10 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+export type CameraPhotoKind = 'before' | 'after' | 'attendance';
+
 export type CameraTokenPayload = {
   userId: number;
   branchId: string;
   workId: string;
-  kind: 'before' | 'after';
+  kind: CameraPhotoKind;
   exp: number;
 };
 
@@ -47,22 +49,28 @@ export function validateWebAppInitData(
 
   let userId = 0;
   let username: string | null = null;
-  let name = 'user';
+  let name = '';
   try {
     const user = JSON.parse(params.get('user') || '{}') as {
       id?: number;
       username?: string;
       first_name?: string;
+      last_name?: string;
     };
     userId = Number(user.id || 0);
     username = user.username || null;
-    name = user.first_name || 'user';
+    name = [user.first_name, user.last_name]
+      .map((part) => String(part || '').trim())
+      .filter(Boolean)
+      .join(' ')
+      .trim();
   } catch {
     return { ok: false, error: 'user ونە' };
   }
 
   if (!userId) return { ok: false, error: 'user id ونە' };
-  return { ok: true, userId, username, name };
+  // Name may be empty — callers must resolve from the employee store by userId.
+  return { ok: true, userId, username, name: name || '' };
 }
 
 /** Short-lived signed token embedded in the camera Mini App URL (works when initData is empty). */
@@ -89,7 +97,7 @@ export function validateCameraToken(
   expected?: {
     branchId?: string;
     workId?: string;
-    kind?: 'before' | 'after';
+    kind?: CameraPhotoKind;
   }
 ): AuthOk | AuthFail {
   if (!token || !botToken) {
@@ -119,7 +127,7 @@ export function validateCameraToken(
   if (!payload?.userId || !payload.branchId || !payload.workId) {
     return { ok: false, error: 'تۆکنی کامێرا ناتەواوە' };
   }
-  if (payload.kind !== 'before' && payload.kind !== 'after') {
+  if (payload.kind !== 'before' && payload.kind !== 'after' && payload.kind !== 'attendance') {
     return { ok: false, error: 'جۆری تۆکن نادروستە' };
   }
   if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
@@ -135,10 +143,12 @@ export function validateCameraToken(
     return { ok: false, error: 'تۆکنی کامێرا بۆ ئەم جۆرە وێنەیە نییە' };
   }
 
+  // Camera URL tokens intentionally carry no display name — resolve from the
+  // registered employee / Telegram profile keyed by userId at upload time.
   return {
     ok: true,
     userId: Number(payload.userId),
     username: null,
-    name: 'user',
+    name: '',
   };
 }

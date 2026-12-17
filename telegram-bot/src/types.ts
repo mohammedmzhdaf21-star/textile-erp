@@ -2,6 +2,7 @@ export type TelegramUser = {
   id: number;
   is_bot: boolean;
   first_name: string;
+  last_name?: string;
   username?: string;
 };
 
@@ -31,6 +32,16 @@ export type TelegramMessage = {
   animation?: { file_id: string };
   sticker?: { file_id: string };
   from?: TelegramUser;
+  /** Present on forwarded copies (legacy). */
+  forward_from?: TelegramUser;
+  /** Bot API 7+ forward origin. */
+  forward_origin?: {
+    type?: string;
+    sender_user?: TelegramUser;
+  };
+  /** Present when a group is upgraded to a supergroup (old chat id → new). */
+  migrate_to_chat_id?: number;
+  migrate_from_chat_id?: number;
 };
 
 export type TelegramChatMemberUpdated = {

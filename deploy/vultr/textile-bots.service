@@ -1,0 +1,24 @@
+[Unit]
+Description=Textile ERP Telegram bots (point + info) + camera Mini App tunnel
+Documentation=file:///opt/textile-erp/deploy/vultr/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/textile-erp
+Environment=TEXTILE_ROOT=/opt/textile-erp
+Environment=TEXTILE_SUPERVISOR_INTERVAL_SEC=20
+Environment=NODE_ENV=production
+Environment=CAMERA_PORT=3099
+# Secrets stay in files — never Environment= for tokens.
+ExecStart=/opt/textile-erp/deploy/vultr/textile-bots-supervisor.sh
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=0
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
