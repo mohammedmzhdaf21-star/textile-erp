@@ -24,6 +24,15 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+button,
+a,
+input,
+select,
+textarea,
+label {
+  touch-action: manipulation;
+}
+
 /* Kurdish uses IBM Plex Sans Arabic: Medium for text, Bold for emphasis. */
 html[lang="ckb"] body,
 html[lang="ckb"] body * {
@@ -111,7 +120,6 @@ html[lang="ckb"] b {
       inset 0 1px 0 rgba(255, 255, 255, 0.44),
       inset 0 -18px 36px rgba(255, 255, 255, 0.06),
       0 12px 30px rgba(15, 15, 15, 0.24);
-    backdrop-filter: blur(14px);
   }
 
   .nav-liquid-sales::before {
@@ -130,7 +138,6 @@ html[lang="ckb"] b {
   }
 
   .nav-liquid-sales:hover {
-    transform: translateY(-1px);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.52),
       inset 0 -18px 36px rgba(255, 255, 255, 0.08),
@@ -152,9 +159,6 @@ html[lang="ckb"] b {
   .app-shell__main {
     min-height: 100vh;
     padding-left: 0;
-    transition:
-      padding-left 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-      filter 0.45s ease;
   }
 
   .app-shell__main--with-sidebar {
@@ -165,7 +169,6 @@ html[lang="ckb"] b {
     @apply min-w-0 overflow-x-hidden overflow-y-auto px-4 pb-4;
     /* Clear the floating menu button, which sits over the top of the page. */
     padding-top: 4.5rem;
-    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-closed .app-shell__content {
@@ -180,14 +183,8 @@ html[lang="ckb"] b {
     box-shadow:
       0 24px 80px rgba(15, 15, 15, 0.12),
       inset 0 1px 0 rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(22px) saturate(1.35);
     transform: translateX(0);
     opacity: 1;
-    transition:
-      transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.4s ease,
-      box-shadow 0.55s ease;
-    will-change: transform, opacity;
   }
 
   .sidebar-panel--closed {
@@ -212,7 +209,6 @@ html[lang="ckb"] b {
       transparent 70%
     );
     opacity: 0.45;
-    animation: sidebar-sheen 6s ease-in-out infinite;
   }
 
   .sidebar-panel__edge {
@@ -229,12 +225,10 @@ html[lang="ckb"] b {
 
   .sidebar-panel__nav {
     @apply flex-1 space-y-2 overflow-y-auto;
+    padding-top: 3.25rem;
   }
 
   .sidebar-panel__footer {
-    transition:
-      opacity 0.35s ease,
-      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-panel--closed .sidebar-nav-item,
@@ -250,24 +244,16 @@ html[lang="ckb"] b {
   }
 
   .sidebar-nav-item {
-    transition:
-      opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sidebar-backdrop {
     @apply fixed inset-0 z-30 border-0 bg-black/25 p-0 lg:hidden;
     opacity: 0;
-    backdrop-filter: blur(0px);
     pointer-events: none;
-    transition:
-      opacity 0.45s ease,
-      backdrop-filter 0.45s ease;
   }
 
   .sidebar-backdrop--visible {
     opacity: 1;
-    backdrop-filter: blur(6px);
     pointer-events: auto;
   }
 
@@ -281,23 +267,10 @@ html[lang="ckb"] b {
       0 10px 40px rgba(15, 15, 15, 0.28),
       0 0 0 1px rgba(233, 30, 99, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(16px);
-    transition:
-      left 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.35s ease;
-  }
-
-  .sidebar-toggle:hover {
-    transform: translateY(-1px) scale(1.02);
-    box-shadow:
-      0 16px 48px rgba(15, 15, 15, 0.34),
-      0 0 28px rgba(233, 30, 99, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
 
   .sidebar-toggle:active {
-    transform: translateY(0) scale(0.98);
+    transform: none;
   }
 
   .sidebar-toggle--open {
@@ -311,7 +284,6 @@ html[lang="ckb"] b {
   .sidebar-toggle__glow {
     @apply pointer-events-none absolute inset-0 rounded-full opacity-70;
     background: radial-gradient(circle at 30% 30%, rgba(233, 30, 99, 0.35), transparent 55%);
-    animation: luxury-pulse 2.8s ease-in-out infinite;
   }
 
   .sidebar-toggle__ring {
@@ -321,7 +293,6 @@ html[lang="ckb"] b {
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     mask-composite: exclude;
     padding: 1px;
-    animation: sidebar-ring-spin 8s linear infinite;
   }
 
   .sidebar-toggle__icon {
@@ -329,8 +300,7 @@ html[lang="ckb"] b {
   }
 
   .sidebar-toggle__line {
-    @apply block h-[2px] w-4 rounded-full bg-white transition-all duration-500;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    @apply block h-[2px] w-4 rounded-full bg-white;
     box-shadow: 0 0 8px rgba(233, 30, 99, 0.45);
   }
 

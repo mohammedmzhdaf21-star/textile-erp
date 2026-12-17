@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ensureCommissionSettingsSynced } from '../lib/commissionSettingsApi';
 import api from '../lib/api';
@@ -19,8 +19,10 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
     const stored = localStorage.getItem(SIDEBAR_STORAGE_KEY);
     return stored === null ? true : stored === 'true';
   });
+  const blockNavUntil = useRef(0);
 
   const toggleSidebar = useCallback(() => {
+    blockNavUntil.current = performance.now() + 700;
     setIsOpen((current) => !current);
   }, []);
 
@@ -65,7 +67,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="app-shell">
-      <Sidebar isOpen={isOpen} onNavigate={closeSidebar} />
+      <Sidebar isOpen={isOpen} onNavigate={closeSidebar} blockNavUntil={blockNavUntil} />
       <button
         type="button"
         aria-hidden={!isOpen}

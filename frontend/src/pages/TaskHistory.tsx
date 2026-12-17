@@ -44,7 +44,16 @@ const TaskHistory: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-3xl p-4">
-      <h2 className="text-2xl font-bold text-black">{t('works.history.title')}</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-2xl font-bold text-black">{t('works.history.title')}</h2>
+        <button
+          type="button"
+          className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm font-semibold"
+          onClick={() => void load().catch((loadError) => setError(workErrorMessage(loadError, t)))}
+        >
+          {t('common.refresh')}
+        </button>
+      </div>
       <p className="mt-1 text-sm text-gray-600">{t('works.history.subtitle')}</p>
       {message ? (
         <pre className="mt-4 whitespace-pre-wrap rounded-2xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">{message}</pre>
