@@ -88,7 +88,12 @@ const TaskEmployee: React.FC = () => {
       const taken = await takeBranchWorkApi(work.id);
       await load();
       setDetail(taken);
-      setMessage(t('works.point.taken', { title: workHeading(t, taken), branch: taken.branchName }));
+      setMessage(
+        t(taken.rollCut ? 'works.rollCut.taken' : 'works.point.taken', {
+          title: workHeading(t, taken),
+          branch: taken.branchName,
+        })
+      );
       setError(null);
       setScreen('detail');
     } catch (takeError) {
@@ -114,7 +119,9 @@ const TaskEmployee: React.FC = () => {
       setDetail(finished);
       setMessage(
         [
-          t('works.point.finished', { title: workHeading(t, finished) }),
+          t(finished.rollCut ? 'works.rollCut.finished' : 'works.point.finished', {
+            title: workHeading(t, finished),
+          }),
           '',
           t('works.timer.sent', {
             allowed: finished.allowedSeconds == null ? '—' : formatTaskClock(finished.allowedSeconds),
@@ -145,7 +152,7 @@ const TaskEmployee: React.FC = () => {
       await refreshDetail(saved.id);
       setDetail(saved);
       const count = kind === 'before' ? saved.beforePhotos.length : saved.afterPhotos.length;
-      setMessage(t('works.point.photoAdded', { count }));
+      setMessage(t(saved.rollCut ? 'works.rollCut.photoAdded' : 'works.point.photoAdded', { count }));
       setError(null);
     } catch (photoError) {
       throw new Error(workErrorMessage(photoError, t));
@@ -319,7 +326,10 @@ const TaskEmployee: React.FC = () => {
               <PhotoCapture
                 kind="before"
                 count={detail.beforePhotos.length}
-                hint={t('works.point.beforeRule', { count: detail.beforePhotos.length })}
+                minimum={detail.rollCut ? 1 : 3}
+                hint={t(detail.rollCut ? 'works.rollCut.beforeRule' : 'works.point.beforeRule', {
+                  count: detail.beforePhotos.length,
+                })}
                 acceptLabel={t('works.buttons.acceptBefore')}
                 onSend={(image) => sendPhoto('before', image)}
                 onAccept={() => void acceptPhotos('before')}
@@ -375,7 +385,10 @@ const TaskEmployee: React.FC = () => {
             <PhotoCapture
               kind="after"
               count={detail.afterPhotos.length}
-              hint={t('works.point.afterRule', { count: detail.afterPhotos.length })}
+              minimum={detail.rollCut ? 1 : 3}
+              hint={t(detail.rollCut ? 'works.rollCut.afterRule' : 'works.point.afterRule', {
+                count: detail.afterPhotos.length,
+              })}
               acceptLabel={t('works.buttons.acceptAfter')}
               onSend={(image) => sendPhoto('after', image)}
               onAccept={() => void acceptPhotos('after')}
@@ -405,6 +418,7 @@ const TaskEmployee: React.FC = () => {
 function PhotoCapture({
   kind,
   count,
+  minimum,
   hint,
   acceptLabel,
   onSend,
@@ -412,6 +426,7 @@ function PhotoCapture({
 }: {
   kind: 'before' | 'after';
   count: number;
+  minimum: number;
   hint: string;
   acceptLabel: string;
   onSend: (imageBase64: string) => Promise<void>;
@@ -422,7 +437,7 @@ function PhotoCapture({
     <div className="mt-4">
       <p className="text-sm">{hint}</p>
       {count < 10 ? <WorkCamera key={`${kind}-${count}`} kind={kind} onSend={onSend} /> : <p className="mt-3 text-sm">{t('works.point.photoFull')}</p>}
-      {count >= 3 ? (
+      {count >= minimum ? (
         <button
           type="button"
           className="mt-3 w-full rounded-xl bg-magenta-500 px-3 py-3 text-sm font-semibold text-white"
@@ -431,7 +446,9 @@ function PhotoCapture({
           {acceptLabel}
         </button>
       ) : (
-        <p className="mt-3 text-sm text-gray-600">{t('works.point.needThree', { count })}</p>
+        <p className="mt-3 text-sm text-gray-600">
+          {t(minimum === 1 ? 'works.rollCut.needOne' : 'works.point.needThree', { count })}
+        </p>
       )}
     </div>
   );

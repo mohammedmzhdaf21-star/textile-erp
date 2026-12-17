@@ -14,6 +14,7 @@ import {
   acceptBeforePhotos,
   addAfterPhoto,
   addBeforePhoto,
+  ROLL_CUT_PHOTO_MIN,
   WORK_PHOTO_MAX,
   WORK_PHOTO_MIN,
   assertNoUnfinishedTask,
@@ -133,6 +134,32 @@ describe('branch work flow matches the textile bot', () => {
     assert.equal(closed.completedAt, '2026-12-17T03:10:00.000Z');
     const closedAgain = acceptAfterPhotos(closed, '42', '2026-12-17T03:20:00.000Z');
     assert.equal(closedAgain.completedAt, '2026-12-17T03:10:00.000Z');
+
+    const rollTaken = takeWork(open, '42', '2026-12-17T02:00:00.000Z');
+    assert.throws(
+      () => acceptBeforePhotos(rollTaken, '42', '2026-12-17T02:01:00.000Z', ROLL_CUT_PHOTO_MIN),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_ONE_BEFORE'
+    );
+    const rollBefore = acceptBeforePhotos(
+      addBeforePhoto(rollTaken, '42'),
+      '42',
+      '2026-12-17T02:02:00.000Z',
+      ROLL_CUT_PHOTO_MIN
+    );
+    assert.equal(rollBefore.status, 'before');
+    assert.equal(rollBefore.beforeCount, 1);
+    const rollDone = checkWorkDone(rollBefore, '42', '2026-12-17T02:03:00.000Z');
+    assert.throws(
+      () => acceptAfterPhotos(rollDone, '42', '2026-12-17T02:04:00.000Z', ROLL_CUT_PHOTO_MIN),
+      (error: unknown) => error instanceof WorkFlowError && error.code === 'NEED_ONE_AFTER'
+    );
+    const rollClosed = acceptAfterPhotos(
+      addAfterPhoto(rollDone, '42'),
+      '42',
+      '2026-12-17T02:05:00.000Z',
+      ROLL_CUT_PHOTO_MIN
+    );
+    assert.equal(rollClosed.status, 'completed');
 
     let full = taken;
     for (let index = 0; index < WORK_PHOTO_MAX; index += 1) full = addBeforePhoto(full, '42');

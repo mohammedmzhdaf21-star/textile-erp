@@ -1582,7 +1582,15 @@
       "added": "1 piece was added to {{id}}",
       "created": "A new piece and its QR were created: {{id}}",
       "saved": "The cut is saved: {{id}}\nTap Task finished, then take the after photos.",
-      "finishAfterSave": "Scan the roll and save the cut before tapping Task finished."
+      "finishAfterSave": "Scan the roll and save the cut before tapping Task finished.",
+      "beforeRule": "Before photos: at least 1, up to 10. {{count}}/10.",
+      "afterRule": "After photos: at least 1, up to 10. {{count}}/10.",
+      "needOne": "{{count}}/10 photos. At least 1 is required.",
+      "photoAdded": "Photo saved ({{count}}/10). At least 1 is required before you can accept.",
+      "taken": "You took the task: {{title}}\nBranch: {{branch}}\n\n1) Take at least 1 before photo, then accept.\n2) Scan the roll, enter the meters, and save.\n3) Tap Task finished.\n4) Take at least 1 after photo, then accept.",
+      "finished": "Finished recorded: {{title}}\n\nNow take at least 1 after photo and accept it to close the task.",
+      "printQr": "Print QR",
+      "printFailed": "The QR label could not be printed."
     },
     "history": {
       "title": "Task history",
@@ -1620,6 +1628,8 @@
       "NOT_TAKER_DONE": "Only the person who took the task can finish it.",
       "NEED_BEFORE": "Accept at least 3 before photos, then tap Task finished.",
       "NEED_MORE_BEFORE": "At least 3 before photos are required.",
+      "NEED_ONE_BEFORE": "At least 1 before photo is required.",
+      "NEED_ONE_AFTER": "At least 1 after photo is required.",
       "TOO_MANY_BEFORE": "A task can have at most 10 before photos.",
       "NOT_TAKER_AFTER": "Only the person who took the task can send the after photo.",
       "NEED_DONE": "Tap Task finished first, then take the after photos.",

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import QRCode from 'qrcode';
 import QrScanInput from './QrScanInput';
 import { cutTaskRollApi, workErrorMessage, type BranchWork } from '../lib/branchWorksApi';
+import { openPrintedLabel } from '../lib/inventoryCodes';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 
 type PieceResult = {
@@ -92,6 +94,20 @@ export default function RollCutTaskStep({
 
   const savedId = result?.pieceItemId || work.rollCutPieceId;
 
+  const printQr = async () => {
+    if (!savedId) return;
+    setError(null);
+    try {
+      const qrDataUrl =
+        result?.qrCodeDataUrl ||
+        (await QRCode.toDataURL(savedId, { errorCorrectionLevel: 'M', margin: 1, width: 240 }));
+      const opened = openPrintedLabel(savedId, qrDataUrl);
+      if (!opened) setError(t('errors.allowPopups'));
+    } catch {
+      setError(t('works.rollCut.printFailed'));
+    }
+  };
+
   return (
     <div className="mt-4 grid gap-3">
       <p className="whitespace-pre-wrap text-sm">{t('works.rollCut.steps')}</p>
@@ -139,6 +155,13 @@ export default function RollCutTaskStep({
           {result.qrCodeDataUrl ? (
             <img src={result.qrCodeDataUrl} alt={savedId} className="mt-2 h-40 w-40 bg-white" />
           ) : null}
+          <button
+            type="button"
+            className="mt-3 rounded-xl bg-black px-3 py-3 text-sm font-semibold text-white"
+            onClick={() => void printQr()}
+          >
+            {t('works.rollCut.printQr')}
+          </button>
         </div>
       ) : null}
     </div>
