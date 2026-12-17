@@ -39,7 +39,8 @@ if ! flock -n 9; then
 fi
 
 log() {
-  printf '%s %s\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" "$*" | tee -a "$LOG_FILE"
+  # stdout is reserved for the tunnel URL. Callers capture start_quick_tunnel.
+  printf '%s %s\n' "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" "$*" | tee -a "$LOG_FILE" >&2
 }
 
 pm2_cmd() {
@@ -79,14 +80,41 @@ camera_url_usable_for_webview() {
   return 1
 }
 
+https_camera_url() {
+  python3 -c '
+import re, sys
+text = sys.stdin.read()
+match = re.search(r"https://[^\s\"'\''\\]+", text)
+print(match.group(0).rstrip("/") if match else "")
+'
+}
+
 read_camera_url() {
-  if [[ -f "$BOT_ENV" ]] && grep -qE '^\s*CAMERA_WEBAPP_URL\s*=' "$BOT_ENV"; then
-    sed -n 's/^\s*CAMERA_WEBAPP_URL\s*=\s*//p' "$BOT_ENV" | head -1 | tr -d '"' | tr -d "'"
+  if [[ -f "$BOT_ENV" ]]; then
+    BOT_ENV_PATH="$BOT_ENV" python3 - <<'PY'
+import os, re
+from pathlib import Path
+text = Path(os.environ["BOT_ENV_PATH"]).read_text() if Path(os.environ["BOT_ENV_PATH"]).exists() else ""
+start = re.search(r"^\s*CAMERA_WEBAPP_URL\s*=", text, re.M)
+if not start:
+    raise SystemExit
+rest = text[start.start():]
+nxt = re.search(r"\n\s*[A-Z][A-Z0-9_]*\s*=", rest[1:])
+block = rest[: nxt.start() + 1] if nxt else rest
+found = re.search(r"https://[^\s\"']+", block)
+if found:
+    print(found.group(0).rstrip("/"))
+PY
   fi
 }
 
 write_camera_url() {
   local url="$1"
+  url="$(printf '%s' "$url" | https_camera_url)"
+  if [[ ! "$url" =~ ^https:// ]]; then
+    log "ensure-camera-https: refusing to write a non-https CAMERA_WEBAPP_URL"
+    return 1
+  fi
   touch "$BOT_ENV"
   # Prefer Python over sed — URLs can contain characters that break sed delimiters.
   CAMERA_PORT_VALUE="$CAMERA_PORT" CAMERA_URL_VALUE="$url" BOT_ENV_PATH="$BOT_ENV" python3 - <<'PY'
@@ -97,7 +125,13 @@ url = os.environ["CAMERA_URL_VALUE"]
 port = os.environ["CAMERA_PORT_VALUE"]
 text = path.read_text() if path.exists() else ""
 if re.search(r"^\s*CAMERA_WEBAPP_URL\s*=", text, re.M):
-    text = re.sub(r"^\s*CAMERA_WEBAPP_URL\s*=.*$", f'CAMERA_WEBAPP_URL="{url}"', text, count=1, flags=re.M)
+    text = re.sub(
+        r"^\s*CAMERA_WEBAPP_URL\s*=.*?(?=^\s*[A-Z][A-Z0-9_]*\s*=|\Z)",
+        f'CAMERA_WEBAPP_URL="{url}"\n',
+        text,
+        count=1,
+        flags=re.M | re.S,
+    )
 else:
     text = text.rstrip() + f'\nCAMERA_WEBAPP_URL="{url}"\n'
 if re.search(r"^\s*CAMERA_PORT\s*=", text, re.M):
@@ -168,7 +202,8 @@ _start_quick_tunnel_once() {
       bash -lc "\"$CF_BIN\" tunnel --url ${LOCAL_ORIGIN} --protocol http2 --no-autoupdate 2>&1 | tee \"$QUICK_LOG\""
   else
     # Auto-update exits the quick tunnel and leaves CAMERA_WEBAPP_URL pointing at a dead host.
-    nohup "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 --no-autoupdate >"$QUICK_LOG" 2>&1 &
+    # Close the repair lock fd so cloudflared cannot hold it after this script exits.
+    nohup "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 --no-autoupdate >"$QUICK_LOG" 2>&1 9>&- &
   fi
 
   local url="" saw_429=0

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { resolveCameraPublicUrl } from '../src/cameraServer.js';
+import { httpsUrlFromEnvValue } from '../src/env.js';
 import {
   BTN,
   pointAfterCameraKeyboard,
@@ -60,5 +61,24 @@ describe('ngrok-style CAMERA_WEBAPP_URL shape', () => {
       key === 'CAMERA_WEBAPP_URL' ? 'https://demo.ngrok-free.app' : null
     );
     assert.equal(url, 'https://demo.ngrok-free.app');
+  });
+
+  it('ignores repair log text and keeps the https camera URL', () => {
+    const polluted =
+      '2026-12-17T08:09:42Z ensure-camera-https: quick tunnel attempt 1/4\nhttps://rays-breaks-whale-planned.trycloudflare.com';
+    assert.equal(
+      httpsUrlFromEnvValue(polluted),
+      'https://rays-breaks-whale-planned.trycloudflare.com'
+    );
+    assert.equal(
+      resolveCameraPublicUrl((key) => (key === 'CAMERA_WEBAPP_URL' ? polluted : null)),
+      'https://rays-breaks-whale-planned.trycloudflare.com'
+    );
+    assert.equal(
+      resolveCameraPublicUrl((key) =>
+        key === 'CAMERA_WEBAPP_URL' ? '2026-12-17T08:09:42Z ensure-camera-https: quick tunnel attempt 1/4' : null
+      ),
+      null
+    );
   });
 });

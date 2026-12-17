@@ -103,17 +103,28 @@ except Exception:
 }
 
 camera_public_url() {
-  python3 -c '
+  python3 - "$ROOT/telegram-bot/.env" "$ROOT/.env" <<'PY'
 from pathlib import Path
-root = Path("'"$ROOT"'")
-for p in [root / "telegram-bot" / ".env", root / ".env"]:
-  if not p.exists():
-    continue
-  for line in p.read_text().splitlines():
-    if line.startswith("CAMERA_WEBAPP_URL="):
-      print(line.split("=",1)[1].strip().strip("\"").strip("'\''"))
-      raise SystemExit
-'
+import re
+import sys
+for raw in sys.argv[1:]:
+    path = Path(raw)
+    if not path.exists():
+        continue
+    text = path.read_text()
+    start = None
+    for i, line in enumerate(text.splitlines()):
+        if line.startswith("CAMERA_WEBAPP_URL="):
+            start = i
+            break
+    if start is None:
+        continue
+    block = "\n".join(text.splitlines()[start:])
+    found = re.search(r"https://[^\s\"']+", block)
+    if found:
+        print(found.group(0).rstrip("/"))
+        raise SystemExit
+PY
 }
 
 ensure_pm2

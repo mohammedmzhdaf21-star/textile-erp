@@ -50,5 +50,10 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
     assert.match(supervisorSrc, /camera public URL not usable in Telegram WebView/);
     assert.match(supervisorSrc, /ensure-camera-https\.sh/);
     assert.match(ensureSrc, /--no-autoupdate/);
+    assert.match(ensureSrc, /tee -a "\$LOG_FILE" >&2/);
+    assert.match(ensureSrc, /refusing to write a non-https CAMERA_WEBAPP_URL/);
+    assert.match(ensureSrc, /9>&-/);
+    assert.match(supervisorSrc, /https:\/\/\[\^\\s/);
+    assert.match(watchdogSrc, /https:\/\/\[\^\\s/);
   });
 });

@@ -25,7 +25,7 @@ import {
   setBeforePhoto,
 } from './erakekan.js';
 import { postCompletionAlbumToLinkedGroup } from './groupNotify.js';
-import { loadEnvKey } from './env.js';
+import { httpsUrlFromEnvValue, loadEnvKey } from './env.js';
 import {
   assertCaptureFreshness,
   parseExifDateTimeOriginal,
@@ -251,6 +251,8 @@ export function startCameraServer(options: CameraServerOptions): http.Server {
       res.writeHead(200, {
         'Content-Type': contentTypeFor(filePath),
         'Content-Length': html.length,
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
       });
       if (req.method === 'HEAD') {
         res.end();
@@ -710,10 +712,10 @@ export function resolveCameraPublicUrl(
   readEnv: (key: string) => string | null = (key) => process.env[key]?.trim() || null
 ): string | null {
   const explicit =
-    readEnv('CAMERA_WEBAPP_URL') ||
-    readEnv('TELEGRAM_CAMERA_WEBAPP_URL') ||
+    httpsUrlFromEnvValue(readEnv('CAMERA_WEBAPP_URL')) ||
+    httpsUrlFromEnvValue(readEnv('TELEGRAM_CAMERA_WEBAPP_URL')) ||
     null;
-  if (explicit) return explicit.replace(/\/$/, '');
+  if (explicit) return explicit;
 
   const erp = readEnv('ERP_PUBLIC_URL')?.replace(/\/$/, '');
   if (erp) return `${erp}/telegram-camera`;

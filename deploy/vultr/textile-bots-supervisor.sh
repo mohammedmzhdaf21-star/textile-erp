@@ -74,10 +74,20 @@ for raw in sys.argv[1:]:
     path = Path(raw)
     if not path.exists():
         continue
-    for line in path.read_text().splitlines():
+    text = path.read_text()
+    start = None
+    for i, line in enumerate(text.splitlines()):
         if line.startswith("CAMERA_WEBAPP_URL="):
-            print(line.split("=", 1)[1].strip().strip('"').strip("'"))
-            raise SystemExit
+            start = i
+            break
+    if start is None:
+        continue
+    block = "\n".join(text.splitlines()[start:])
+    import re
+    found = re.search(r"https://[^\s\"']+", block)
+    if found:
+        print(found.group(0).rstrip("/"))
+        raise SystemExit
 PY
 }
 

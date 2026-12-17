@@ -77,4 +77,15 @@ describe('camera Mini App page (attendance front camera)', () => {
     assert.match(html, /anyCamera:\s*true/);
     assert.match(html, /stopCamera\(\)/);
   });
+
+  it('keeps camera taps immediate and stops the preview from eating touches', () => {
+    const html = fs.readFileSync(htmlPath, 'utf8');
+    assert.match(html, /touch-action:\s*manipulation/);
+    assert.match(html, /pointer-events:\s*none/);
+    assert.match(html, /function bindTap/);
+    assert.match(html, /disableVerticalSwipes/);
+    assert.match(html, /viewportStableHeight/);
+    assert.match(html, /min-height:\s*48px/);
+    assert.match(html, /requestAnimationFrame/);
+  });
 });
