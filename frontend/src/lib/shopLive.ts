@@ -19,15 +19,18 @@ let watching = false;
 export function startShopLive() {
   if (watching) return;
   watching = true;
-  let last = 0;
+  let last = -1;
+  let seen = false;
   const tick = async () => {
     if (!localStorage.getItem('accessToken')) return;
     try {
       const { data } = await api.get<{ revision: number }>('/live');
-      if (last !== 0 && data.revision !== last) {
+      if (typeof data.revision !== 'number') return;
+      if (seen && data.revision !== last) {
         window.dispatchEvent(new Event(SHOP_LIVE_EVENT));
       }
-      if (typeof data.revision === 'number') last = data.revision;
+      seen = true;
+      last = data.revision;
     } catch {
       // The next check runs when the phone can reach the shop again.
     }
