@@ -9,6 +9,7 @@ import {
   requestKey,
   requestPath,
   resourceRoot,
+  sendUrl,
   targetIdFromPath,
   type OfflineWrite,
 } from './offlineCache';
@@ -19,6 +20,7 @@ import {
   readQueuedWrites,
   removeQueuedWrite,
   saveCachedResponse,
+  saveMeta,
 } from './offlineDb';
 
 export type OfflineStatus = {
@@ -38,13 +40,7 @@ let status: OfflineStatus = {
 let flushing = false;
 let started = false;
 
-const direct = axios.create({
-  baseURL: '/api',
-  timeout: 30000,
-  headers: { 'Content-Type': 'application/json' },
-});
-
-function authHeader() {
+function authHeader(): Record<string, string> {
   const token = localStorage.getItem('accessToken');
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
@@ -144,66 +140,126 @@ export async function saveOfflineWrite(config: AxiosRequestConfig) {
     createdAt: new Date().toISOString(),
   };
   await enqueueWrite(write);
+  await rememberAuth();
   await publish();
-  return mutationResponse(record);
+  window.setTimeout(() => {
+    void flushOfflineQueue();
+    askServiceWorkerToSend();
+  }, 0);
+  return { ...mutationResponse(record), offlineQueueId: write.id };
+}
+
+export async function rememberAuth() {
+  const accessToken = localStorage.getItem('accessToken');
+  if (!accessToken) return;
+  await saveMeta({
+    key: 'auth',
+    accessToken,
+    refreshToken: localStorage.getItem('refreshToken'),
+  });
+}
+
+function reportSent(entry: OfflineWrite) {
+  window.dispatchEvent(new CustomEvent('textile-erp-offline-sent', { detail: { id: entry.id, url: entry.url } }));
 }
 
 async function refreshAccessToken() {
   const refreshToken = localStorage.getItem('refreshToken');
   if (!refreshToken) return false;
-  const response = await direct.post('/auth/refresh', { refreshToken });
-  const accessToken = response.data?.accessToken;
-  if (!accessToken || typeof accessToken !== 'string') return false;
-  localStorage.setItem('accessToken', accessToken);
+  const response = await fetch('/api/auth/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  });
+  if (!response.ok) return false;
+  const data = (await response.json()) as { accessToken?: string };
+  if (!data.accessToken) return false;
+  localStorage.setItem('accessToken', data.accessToken);
+  await rememberAuth();
   return true;
 }
 
+function requestHeaders(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    ...authHeader(),
+  };
+}
+
 async function sendQueued(entry: OfflineWrite) {
-  const path = entry.url.replace(/^\/api/, '') || '/';
-  await direct.request({
-    method: entry.method,
-    url: path,
-    params: entry.params as Record<string, unknown> | undefined,
-    data: entry.body,
-    headers: authHeader(),
+  const method = entry.method.toUpperCase();
+  const body = method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(entry.body ?? {});
+  const response = await fetch(sendUrl(entry.url, entry.params), {
+    method,
+    headers: requestHeaders(),
+    body,
   });
+  if (response.status === 401) {
+    const refreshed = await refreshAccessToken().catch(() => false);
+    if (!refreshed) throw new Error('Sign-in expired');
+    const retry = await fetch(sendUrl(entry.url, entry.params), {
+      method,
+      headers: requestHeaders(),
+      body,
+    });
+    if (!retry.ok) throw new Error(await readError(retry));
+    return;
+  }
+  if (!response.ok) throw new Error(await readError(response));
+}
+
+async function readError(response: Response) {
+  const data = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
+  return data?.error || data?.message || `Request failed (${response.status})`;
+}
+
+async function flushBody() {
+  const queued = (await readQueuedWrites()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  if (queued.length === 0) {
+    await publish({ syncing: false, lastError: null });
+    return;
+  }
+  await rememberAuth();
+  await publish({ syncing: true, lastError: null });
+  for (const entry of queued) {
+    try {
+      await sendQueued(entry);
+      await removeQueuedWrite(entry.id);
+      reportSent(entry);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Send failed';
+      await publish({ syncing: false, lastError: error instanceof TypeError ? null : message });
+      return;
+    }
+  }
+  await publish({ syncing: false, lastError: null });
 }
 
 export async function flushOfflineQueue() {
-  if (!navigator.onLine || flushing) return;
+  if (flushing) return;
   flushing = true;
-  await publish({ syncing: true, lastError: null });
   try {
-    const queued = (await readQueuedWrites()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    for (const entry of queued) {
-      try {
-        await sendQueued(entry);
-        await removeQueuedWrite(entry.id);
-      } catch (error) {
-        if (axios.isAxiosError(error) && error.response?.status === 401) {
-          const refreshed = await refreshAccessToken().catch(() => false);
-          if (refreshed) {
-            await sendQueued(entry);
-            await removeQueuedWrite(entry.id);
-            continue;
-          }
-        }
-        if (!axios.isAxiosError(error) || !error.response) {
-          await publish({ syncing: false, lastError: null });
-          return;
-        }
-        const data = error.response.data as { error?: string; message?: string } | undefined;
-        await publish({
-          syncing: false,
-          lastError: data?.error || data?.message || error.message,
-        });
-        return;
-      }
+    if (navigator.locks?.request) {
+      await navigator.locks.request('textile-erp-flush', { ifAvailable: true }, async (lock) => {
+        if (!lock) return;
+        await flushBody();
+      });
+      return;
     }
-    await publish({ syncing: false, lastError: null });
+    await flushBody();
   } finally {
     flushing = false;
   }
+}
+
+function askServiceWorkerToSend() {
+  const worker = navigator.serviceWorker;
+  if (!worker) return;
+  void worker.ready.then((registration) => {
+    registration.active?.postMessage({ type: 'flush' });
+    const sync = (registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync;
+    void sync?.register('textile-erp-flush').catch(() => undefined);
+  });
 }
 
 const PREFETCH_PATHS = [
@@ -244,20 +300,27 @@ export async function prefetchShopData() {
 export function startOfflineSync() {
   if (started || typeof window === 'undefined') return;
   started = true;
+  const send = () => {
+    void flushOfflineQueue();
+  };
   window.addEventListener('online', () => {
     void publish({ online: true });
-    void flushOfflineQueue();
+    send();
     void prefetchShopData();
   });
   window.addEventListener('offline', () => {
-    void publish({ online: false, syncing: false });
+    void publish({ online: false });
+    send();
   });
-  window.setInterval(() => {
-    if (navigator.onLine) void flushOfflineQueue();
-  }, 15000);
+  window.setInterval(send, 3000);
+  navigator.serviceWorker?.addEventListener('message', (event) => {
+    if (event.data?.type === 'sent') {
+      window.dispatchEvent(new CustomEvent('textile-erp-offline-sent', { detail: event.data }));
+      void publish();
+    }
+  });
+  void rememberAuth();
   void publish();
-  if (navigator.onLine) {
-    void flushOfflineQueue();
-    void prefetchShopData();
-  }
+  send();
+  if (navigator.onLine) void prefetchShopData();
 }

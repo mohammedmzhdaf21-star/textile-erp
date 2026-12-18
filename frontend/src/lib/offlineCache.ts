@@ -110,9 +110,22 @@ export function mutationResponse(record: Record<string, unknown>) {
     record,
     savedOffline: true,
     rollCutWorks: 0,
-    tailorCount: 1,
-    call: record,
   };
+}
+
+export function sendUrl(storedUrl: string, params?: unknown) {
+  const withApi = storedUrl.startsWith('/api')
+    ? storedUrl
+    : `/api${storedUrl.startsWith('/') ? storedUrl : `/${storedUrl}`}`;
+  const [path] = withApi.split('?');
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return path;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params as Record<string, unknown>)) {
+    if (value === undefined || value === null || value === '') continue;
+    query.set(key, String(value));
+  }
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
 }
 
 function isObjectArray(value: unknown): value is Array<Record<string, unknown>> {

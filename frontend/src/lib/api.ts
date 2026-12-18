@@ -1,7 +1,9 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import {
+  flushOfflineQueue,
   isNetworkFailure,
   readOfflineResponse,
+  rememberAuth,
   rememberSuccessfulRead,
   saveOfflineWrite,
 } from "./offlineSync";
@@ -19,6 +21,7 @@ api.interceptors.request.use((config) => {
   const token = localStorage.getItem("accessToken");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+    void rememberAuth();
   }
   return config;
 });
@@ -33,6 +36,7 @@ api.interceptors.response.use(
         // The screen still works when the on-device copy cannot be written.
       }
     }
+    void flushOfflineQueue();
     return response;
   },
   async (error: AxiosError) => {

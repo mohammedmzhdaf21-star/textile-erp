@@ -13,6 +13,13 @@ const TailorCallBar: React.FC<TailorCallBarProps> = ({ branchId, saleId }) => {
   const [notice, setNotice] = useState<string | null>(null);
   const [missingTailor, setMissingTailor] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const waitRef = React.useRef<((event: Event) => void) | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (waitRef.current) window.removeEventListener('textile-erp-offline-sent', waitRef.current);
+    };
+  }, []);
 
   const callTailor = async () => {
     if (!branchId || busy) return;
@@ -22,6 +29,21 @@ const TailorCallBar: React.FC<TailorCallBarProps> = ({ branchId, saleId }) => {
     setMissingTailor(false);
     try {
       const result = await createTailorCall({ branchId, saleId });
+      if (result.savedOffline) {
+        setNotice(t('sales.tailorCall.sending'));
+        if (waitRef.current) window.removeEventListener('textile-erp-offline-sent', waitRef.current);
+        const onSent = (event: Event) => {
+          const sentId = (event as CustomEvent<{ id?: string }>).detail?.id;
+          if (result.offlineQueueId && sentId !== result.offlineQueueId) return;
+          setMissingTailor(false);
+          setNotice(t('sales.tailorCall.called'));
+          window.removeEventListener('textile-erp-offline-sent', onSent);
+          waitRef.current = null;
+        };
+        waitRef.current = onSent;
+        window.addEventListener('textile-erp-offline-sent', onSent);
+        return;
+      }
       setMissingTailor(result.tailorCount < 1);
       setNotice(result.tailorCount > 0 ? t('sales.tailorCall.called') : t('sales.tailorCall.noAccount'));
     } catch {

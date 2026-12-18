@@ -1,4 +1,6 @@
-const SHELL_CACHE = 'textile-erp-shell-v1';
+const SHELL_CACHE = 'textile-erp-shell-v2';
+const DB_NAME = 'textile-erp-offline';
+const DB_VERSION = 2;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -8,7 +10,9 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== SHELL_CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -24,9 +28,7 @@ self.addEventListener('fetch', (event) => {
         const fresh = await fetch(event.request);
         if (fresh.ok && (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/sw.js')) {
           await cache.put(event.request, fresh.clone());
-          if (event.request.mode === 'navigate') {
-            await cache.put('/', fresh.clone());
-          }
+          if (event.request.mode === 'navigate') await cache.put('/', fresh.clone());
         }
         return fresh;
       } catch {
@@ -38,4 +40,125 @@ self.addEventListener('fetch', (event) => {
       }
     })()
   );
+});
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('responses')) db.createObjectStore('responses', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function storeRequest(storeName, mode, run) {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, mode);
+        const request = run(tx.objectStore(storeName));
+        let result;
+        request.onsuccess = () => {
+          result = request.result;
+        };
+        tx.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      })
+  );
+}
+
+function sendUrl(storedUrl, params) {
+  const withApi = storedUrl.startsWith('/api') ? storedUrl : `/api${storedUrl.startsWith('/') ? storedUrl : `/${storedUrl}`}`;
+  const path = withApi.split('?')[0];
+  if (!params || typeof params !== 'object') return path;
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    query.set(key, String(value));
+  });
+  const text = query.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+async function refreshAuth(auth) {
+  if (!auth?.refreshToken) return null;
+  const response = await fetch('/api/auth/refresh', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: auth.refreshToken }),
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  if (!data.accessToken) return null;
+  const next = { ...auth, key: 'auth', accessToken: data.accessToken };
+  await storeRequest('meta', 'readwrite', (store) => store.put(next));
+  return next;
+}
+
+async function sendEntry(entry, auth, retried) {
+  const method = String(entry.method || 'POST').toUpperCase();
+  const response = await fetch(sendUrl(entry.url, entry.params), {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${auth.accessToken}`,
+    },
+    body: method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(entry.body ?? {}),
+  });
+  if (response.status === 401 && !retried) {
+    const next = await refreshAuth(auth);
+    if (!next) throw new Error('Sign-in expired');
+    return sendEntry(entry, next, true);
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error || data?.message || `Request failed (${response.status})`);
+  }
+}
+
+async function flushQueue() {
+  const run = async () => {
+    const auth = await storeRequest('meta', 'readonly', (store) => store.get('auth'));
+    if (!auth?.accessToken) return;
+    const queued = (await storeRequest('queue', 'readonly', (store) => store.getAll())) || [];
+    queued.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    for (const entry of queued) {
+      await sendEntry(entry, auth);
+      await storeRequest('queue', 'readwrite', (store) => store.delete(entry.id));
+      const clients = await self.clients.matchAll({ includeUncontrolled: true });
+      clients.forEach((client) => client.postMessage({ type: 'sent', id: entry.id, url: entry.url }));
+    }
+  };
+
+  if (self.navigator?.locks?.request) {
+    await self.navigator.locks.request('textile-erp-flush', { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
+      await run();
+    });
+    return;
+  }
+  await run();
+}
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'flush') {
+    event.waitUntil(flushQueue().catch(() => undefined));
+  }
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'textile-erp-flush') {
+    event.waitUntil(flushQueue().catch(() => undefined));
+  }
 });

@@ -10,7 +10,12 @@ export type TailorCall = {
 };
 
 export async function createTailorCall(input: { branchId: string; saleId?: string | null }) {
-  const { data } = await api.post<{ call: TailorCall; tailorCount: number }>('/tailor-calls', {
+  const { data } = await api.post<{
+    call: TailorCall;
+    tailorCount: number;
+    savedOffline?: boolean;
+    offlineQueueId?: string;
+  }>('/tailor-calls', {
     branchId: input.branchId,
     saleId: input.saleId || undefined,
   });
