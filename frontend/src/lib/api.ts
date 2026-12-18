@@ -7,6 +7,7 @@ import {
   rememberAuth,
   rememberSuccessfulRead,
   saveOfflineWrite,
+  withQueuedActions,
 } from "./offlineSync";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "/api";
@@ -32,6 +33,11 @@ api.interceptors.response.use(
     const method = (response.config.method ?? "get").toLowerCase();
     if (method === "get") {
       try {
+        const rawUrl = response.config.url ?? "/";
+        const fullUrl = rawUrl.startsWith("/api")
+          ? rawUrl
+          : `${response.config.baseURL || ""}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
+        response.data = await withQueuedActions(fullUrl, response.data);
         await rememberSuccessfulRead(response.config, response.data);
       } catch {
         // The screen still works when the on-device copy cannot be written.

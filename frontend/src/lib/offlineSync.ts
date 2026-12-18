@@ -13,6 +13,7 @@ import {
   targetIdFromPath,
   type OfflineWrite,
 } from './offlineCache';
+import { publishLocalShopAction } from './shopEvents';
 import {
   enqueueWrite,
   readAllCachedResponses,
@@ -90,17 +91,40 @@ export async function rememberSuccessfulRead(config: InternalAxiosRequestConfig,
   });
 }
 
+export async function withQueuedActions(urlPath: string, data: unknown) {
+  const path = cachePath(urlPath);
+  const queued = (await readQueuedWrites())
+    .filter((entry) => !entry.error)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const related = queued.filter((entry) => {
+    const root = resourceRoot(entry.url);
+    return path === `/api/${root}` || path.startsWith(`/api/${root}/`);
+  });
+  if (related.length === 0) return data;
+  let next = data;
+  if (next == null) {
+    next = { sales: [], items: [], records: [], works: [], tasks: [], payments: [] };
+  }
+  for (const entry of related) {
+    const pathId = targetIdFromPath(entry.url);
+    const record = buildLocalRecord(entry.method === 'delete' ? { id: pathId } : entry.body, entry.id);
+    if (pathId && entry.method !== 'post') record.id = pathId;
+    next = mergeIntoCachedPayload(next, entry.method, record, entry.method === 'post' ? null : pathId);
+  }
+  return next;
+}
+
 export async function readOfflineResponse(config: AxiosRequestConfig) {
   const url = configUrl(config);
   const key = requestKey('GET', url, config.params as Record<string, unknown> | undefined);
   const exact = await readCachedResponse(key);
-  if (exact) return exact.data;
+  if (exact) return withQueuedActions(url, exact.data);
   const path = cachePath(url);
   const all = await readAllCachedResponses();
   const fallback = all
     .filter((entry) => entry.path === path)
     .sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
-  return fallback?.data;
+  return withQueuedActions(url, fallback?.data);
 }
 
 export async function saveOfflineWrite(config: AxiosRequestConfig) {
@@ -142,6 +166,7 @@ export async function saveOfflineWrite(config: AxiosRequestConfig) {
   await enqueueWrite(write);
   await rememberAuth();
   await publish();
+  publishLocalShopAction();
   window.setTimeout(() => {
     void flushOfflineQueue();
     askServiceWorkerToSend();

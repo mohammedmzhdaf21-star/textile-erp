@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import api from './api';
+import { SHOP_LIVE_EVENT } from './shopEvents';
 
-export const SHOP_LIVE_EVENT = 'shop-live';
+export { SHOP_LIVE_EVENT, publishLocalShopAction } from './shopEvents';
 
 export function useShopLive(onChange: () => void) {
   const onChangeRef = useRef(onChange);
