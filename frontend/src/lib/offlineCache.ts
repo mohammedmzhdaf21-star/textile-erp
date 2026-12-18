@@ -110,6 +110,8 @@ export function mutationResponse(record: Record<string, unknown>) {
     record,
     savedOffline: true,
     rollCutWorks: 0,
+    tailorCount: 1,
+    call: record,
   };
 }
 
