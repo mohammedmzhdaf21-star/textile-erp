@@ -1,0 +1,62 @@
+import type { CachedResponse, OfflineWrite } from './offlineCache';
+
+const DB_NAME = 'textile-erp-offline';
+const DB_VERSION = 1;
+
+function openDb() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('responses')) {
+        db.createObjectStore('responses', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('queue')) {
+        db.createObjectStore('queue', { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function requestStore<T>(storeName: 'responses' | 'queue', mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(storeName, mode);
+        const request = run(tx.objectStore(storeName));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      })
+  );
+}
+
+export function saveCachedResponse(entry: CachedResponse) {
+  return requestStore('responses', 'readwrite', (store) => store.put(entry));
+}
+
+export function readCachedResponse(key: string) {
+  return requestStore<CachedResponse | undefined>('responses', 'readonly', (store) => store.get(key));
+}
+
+export function readAllCachedResponses() {
+  return requestStore<CachedResponse[]>('responses', 'readonly', (store) => store.getAll());
+}
+
+export function enqueueWrite(entry: OfflineWrite) {
+  return requestStore('queue', 'readwrite', (store) => store.put(entry));
+}
+
+export function readQueuedWrites() {
+  return requestStore<OfflineWrite[]>('queue', 'readonly', (store) => store.getAll());
+}
+
+export function removeQueuedWrite(id: string) {
+  return requestStore('queue', 'readwrite', (store) => store.delete(id));
+}

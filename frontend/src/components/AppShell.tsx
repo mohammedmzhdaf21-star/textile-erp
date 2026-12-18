@@ -3,9 +3,11 @@ import { useLocation } from 'react-router-dom';
 import { ensureCommissionSettingsSynced } from '../lib/commissionSettingsApi';
 import api from '../lib/api';
 import { applyShopBranches } from '../lib/inventoryCodes';
+import OfflineStatus from './OfflineStatus';
 import Sidebar from './Sidebar';
 import SidebarToggle from './SidebarToggle';
 import TailorCallListener from './TailorCallListener';
+import { prefetchShopData } from '../lib/offlineSync';
 
 const SIDEBAR_STORAGE_KEY = 'textile-erp-sidebar-open';
 
@@ -61,6 +63,10 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
       document.removeEventListener('click', swallow, true);
       document.removeEventListener('pointerup', swallow, true);
     };
+  }, []);
+
+  useEffect(() => {
+    void prefetchShopData();
   }, []);
 
   useEffect(() => {
@@ -124,7 +130,10 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {isOpen ? null : <SidebarToggle isOpen={false} onToggle={openSidebar} />}
       <TailorCallListener />
       <main className={`app-shell__main ${isOpen ? 'app-shell__main--with-sidebar' : ''}`}>
-        <div className="app-shell__content" data-branches={branchVersion}>{children}</div>
+        <div className="app-shell__content" data-branches={branchVersion}>
+          <OfflineStatus />
+          {children}
+        </div>
       </main>
     </div>
   );

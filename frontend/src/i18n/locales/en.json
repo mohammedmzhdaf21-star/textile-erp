@@ -4,6 +4,14 @@
     "english": "English",
     "kurdish": "کوردی سۆرانی"
   },
+  "offline": {
+    "title": "Offline",
+    "saved": "Every action is saved on this device and sent when the connection returns.",
+    "waiting": "Saved on this device",
+    "pending": "{{count}} saved actions are waiting to send.",
+    "syncing": "Sending the actions saved on this device.",
+    "syncFailed": "A saved action could not be sent: {{message}}"
+  },
   "common": {
     "appName": "Textile ERP",
     "save": "Save",
