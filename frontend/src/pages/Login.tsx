@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "../lib/auth";
 import { firstAccessibleRoute } from "../lib/dashboardSettings";
+import OfflineStatus from "../components/OfflineStatus";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 
 export default function Login() {
@@ -67,6 +68,7 @@ export default function Login() {
         <LanguageSwitcher />
       </div>
       <div className="w-full max-w-md animate-slide-up">
+        <OfflineStatus />
         <div className="text-center mb-8">
           <img
             src="/kutali-mzhda-logo.jpg"

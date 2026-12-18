@@ -211,6 +211,12 @@ if (serveFrontend) {
     );
   };
 
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path === '/sw.js') {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+    next();
+  });
   app.use(express.static(frontendDist, { index: false, maxAge: '7d' }));
   app.get('/', (_req: Request, res: Response) => {
     sendSpaIndex(res);
