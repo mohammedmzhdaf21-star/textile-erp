@@ -19,6 +19,7 @@ describe('offline cache', () => {
     assert.equal(resourceRoot('/api/tailor-measurements/next-code'), 'tailor-measurements');
     assert.equal(targetIdFromPath('/api/tasks/task-1/complete'), 'task-1');
     assert.equal(isAuthHandshake('/api/auth/login'), true);
+    assert.equal(isAuthHandshake('/api/auth/logout'), true);
     assert.equal(isAuthHandshake('/api/auth/me'), false);
     assert.equal(sendUrl('/api/tailor-calls'), '/api/tailor-calls');
     assert.equal(sendUrl('/tailor-measurements', { q: 'Amina' }), '/api/tailor-measurements?q=Amina');

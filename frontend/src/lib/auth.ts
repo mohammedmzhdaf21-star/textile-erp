@@ -1,6 +1,9 @@
+import axios from "axios";
 import api from "./api";
 import { getDeviceId } from "./deviceId";
 import type { DashboardSectionKey } from "./dashboardSettings";
+import { rememberOfflineLogin, restoreOfflineLogin, OfflineLoginError } from "./offlineLogin";
+import { rememberAuth } from "./offlineSync";
 
 export type UserRole = "ADMIN" | "MANAGER" | "EMPLOYEE" | "TRUSTEE";
 
@@ -26,33 +29,41 @@ export interface LoginResponse {
   user: User;
 }
 
-export async function login(email: string, password: string): Promise<LoginResponse> {
-  const response = await api.post<LoginResponse>("/auth/login", {
-    email,
-    password,
-    deviceId: getDeviceId(),
-  });
-
-  const { accessToken, refreshToken, user } = response.data;
-
-  localStorage.setItem("accessToken", accessToken);
-  localStorage.setItem("refreshToken", refreshToken);
-  localStorage.setItem("user", JSON.stringify(user));
-
-  return response.data;
+function storeSession(session: Pick<LoginResponse, "accessToken" | "refreshToken" | "user">) {
+  localStorage.setItem("accessToken", session.accessToken);
+  localStorage.setItem("refreshToken", session.refreshToken);
+  localStorage.setItem("user", JSON.stringify(session.user));
 }
 
-export async function logout(): Promise<void> {
-  const refreshToken = localStorage.getItem("refreshToken");
-
-  if (refreshToken) {
-    try {
-      await api.post("/auth/logout", { refreshToken });
-    } catch (error) {
-      console.error("Logout API call failed:", error);
-    }
+export async function login(email: string, password: string): Promise<LoginResponse> {
+  try {
+    const response = await api.post<LoginResponse>("/auth/login", {
+      email,
+      password,
+      deviceId: getDeviceId(),
+    });
+    storeSession(response.data);
+    await rememberOfflineLogin(email, password, response.data);
+    await rememberAuth();
+    return response.data;
+  } catch (error) {
+    if (!axios.isAxiosError(error) || error.response) throw error;
+    const saved = await restoreOfflineLogin(email, password);
+    const session: LoginResponse = {
+      message: "Signed in on this phone",
+      accessToken: saved.accessToken,
+      refreshToken: saved.refreshToken,
+      user: saved.user as User,
+    };
+    storeSession(session);
+    await rememberAuth();
+    return session;
   }
+}
 
+export { OfflineLoginError };
+
+export async function logout(): Promise<void> {
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
   localStorage.removeItem("user");

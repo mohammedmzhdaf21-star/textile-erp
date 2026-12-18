@@ -1,6 +1,6 @@
 const SHELL_CACHE = 'textile-erp-shell-v2';
 const DB_NAME = 'textile-erp-offline';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -50,6 +50,7 @@ function openDb() {
       if (!db.objectStoreNames.contains('responses')) db.createObjectStore('responses', { keyPath: 'key' });
       if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('logins')) db.createObjectStore('logins', { keyPath: 'email' });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);

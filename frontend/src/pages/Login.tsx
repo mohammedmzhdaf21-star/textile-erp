@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { login } from "../lib/auth";
+import { login, OfflineLoginError } from "../lib/auth";
 import { firstAccessibleRoute } from "../lib/dashboardSettings";
 import OfflineStatus from "../components/OfflineStatus";
 import LanguageSwitcher from "../components/LanguageSwitcher";
@@ -54,6 +54,8 @@ export default function Login() {
       if (code === "DEVICE_SIGN_IN_PENDING") {
         setDeviceSignInPending(true);
         setError(t("login.deviceSignInPending"));
+      } else if (err instanceof OfflineLoginError || err?.code === "OFFLINE_LOGIN_UNAVAILABLE") {
+        setError(t("login.offlineUnavailable"));
       } else {
         setError(msg);
       }

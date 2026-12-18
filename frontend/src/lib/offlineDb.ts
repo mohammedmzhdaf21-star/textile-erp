@@ -1,7 +1,7 @@
 import type { CachedResponse, OfflineWrite } from './offlineCache';
 
 const DB_NAME = 'textile-erp-offline';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export type MetaRecord = {
   key: string;
@@ -25,6 +25,9 @@ function openDb() {
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' });
       }
+      if (!db.objectStoreNames.contains('logins')) {
+        db.createObjectStore('logins', { keyPath: 'email' });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -32,7 +35,7 @@ function openDb() {
 }
 
 function requestStore<T>(
-  storeName: 'responses' | 'queue' | 'meta',
+  storeName: 'responses' | 'queue' | 'meta' | 'logins',
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>
 ) {
@@ -88,4 +91,21 @@ export function saveMeta(entry: MetaRecord) {
 
 export function readMeta(key: string) {
   return requestStore<MetaRecord | undefined>('meta', 'readonly', (store) => store.get(key));
+}
+
+export type StoredLogin = {
+  email: string;
+  verifier: string;
+  accessToken: string;
+  refreshToken: string;
+  user: unknown;
+  savedAt: string;
+};
+
+export function saveStoredLogin(entry: StoredLogin) {
+  return requestStore('logins', 'readwrite', (store) => store.put(entry));
+}
+
+export function readStoredLogin(email: string) {
+  return requestStore<StoredLogin | undefined>('logins', 'readonly', (store) => store.get(email));
 }

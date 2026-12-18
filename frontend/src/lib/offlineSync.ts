@@ -163,7 +163,7 @@ function reportSent(entry: OfflineWrite) {
   window.dispatchEvent(new CustomEvent('textile-erp-offline-sent', { detail: { id: entry.id, url: entry.url } }));
 }
 
-async function refreshAccessToken() {
+export async function refreshAccessToken() {
   const refreshToken = localStorage.getItem('refreshToken');
   if (!refreshToken) return false;
   const response = await fetch('/api/auth/refresh', {

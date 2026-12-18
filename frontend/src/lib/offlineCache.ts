@@ -67,7 +67,7 @@ export function resourceRoot(url: string) {
 }
 
 export function isAuthHandshake(url: string) {
-  return /\/auth\/(login|register|refresh)(?:\?|$)/.test(url);
+  return /\/auth\/(login|register|refresh|logout)(?:\?|$)/.test(url);
 }
 
 export function parseRequestBody(data: unknown) {

@@ -3,6 +3,7 @@ import {
   flushOfflineQueue,
   isNetworkFailure,
   readOfflineResponse,
+  refreshAccessToken,
   rememberAuth,
   rememberSuccessfulRead,
   saveOfflineWrite,
@@ -55,8 +56,23 @@ api.interceptors.response.use(
         }
       }
     }
+    const retryConfig = config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined;
+    const url = retryConfig?.url || "";
+    if (
+      error.response?.status === 401 &&
+      retryConfig &&
+      !retryConfig._retried &&
+      !url.includes("/auth/login") &&
+      !url.includes("/auth/refresh")
+    ) {
+      retryConfig._retried = true;
+      const refreshed = await refreshAccessToken().catch(() => false);
+      if (refreshed) {
+        retryConfig.headers.Authorization = `Bearer ${localStorage.getItem("accessToken")}`;
+        return api.request(retryConfig);
+      }
+    }
     if (error.response?.status === 401 && navigator.onLine) {
-      const url = error.config?.url || "";
       if (!url.includes("/auth/login") && window.location.pathname !== "/login") {
         localStorage.removeItem("accessToken");
         localStorage.removeItem("refreshToken");

@@ -450,6 +450,7 @@
     "passwordLabel": "Password",
     "passwordPlaceholder": "Enter your password",
     "loginFailed": "Login failed. Please try again.",
+    "offlineUnavailable": "No connection. Sign in with the email and password last used on this phone.",
     "registrationPending": "Your account was created. Sign in on this device — your administrator must approve this device before you can access the workspace.",
     "deviceSignInPending": "A sign-in request was sent to your administrator for this device.",
     "deviceSignInWaiting": "Waiting for administrator approval on this device. This page will sign you in automatically after approval.",
