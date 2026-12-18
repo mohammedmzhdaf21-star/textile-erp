@@ -12,6 +12,7 @@ export type OfflineWrite = {
   params?: unknown;
   body: unknown;
   createdAt: string;
+  error?: string | null;
 };
 
 const LIST_KEYS = [

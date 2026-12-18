@@ -134,7 +134,14 @@ async function flushQueue() {
     const queued = (await storeRequest('queue', 'readonly', (store) => store.getAll())) || [];
     queued.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     for (const entry of queued) {
-      await sendEntry(entry, auth);
+      if (entry.error) continue;
+      try {
+        await sendEntry(entry, auth);
+      } catch (error) {
+        if (error instanceof TypeError) return;
+        await storeRequest('queue', 'readwrite', (store) => store.put({ ...entry, error: error.message || 'Send failed' }));
+        continue;
+      }
       await storeRequest('queue', 'readwrite', (store) => store.delete(entry.id));
       const clients = await self.clients.matchAll({ includeUncontrolled: true });
       clients.forEach((client) => client.postMessage({ type: 'sent', id: entry.id, url: entry.url }));

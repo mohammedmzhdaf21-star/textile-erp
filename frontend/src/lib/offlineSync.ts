@@ -48,7 +48,7 @@ function authHeader(): Record<string, string> {
 async function publish(patch: Partial<OfflineStatus> = {}) {
   let pending = status.pending;
   try {
-    pending = (await readQueuedWrites()).length;
+    pending = (await readQueuedWrites()).filter((entry) => !entry.error).length;
   } catch {
     pending = status.pending;
   }
@@ -215,24 +215,30 @@ async function readError(response: Response) {
 
 async function flushBody() {
   const queued = (await readQueuedWrites()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  if (queued.length === 0) {
-    await publish({ syncing: false, lastError: null });
+  const waiting = queued.filter((entry) => !entry.error);
+  if (waiting.length === 0) {
+    await publish({ syncing: false, lastError: queued.find((entry) => entry.error)?.error ?? null });
     return;
   }
   await rememberAuth();
   await publish({ syncing: true, lastError: null });
-  for (const entry of queued) {
+  let rejected: string | null = null;
+  for (const entry of waiting) {
     try {
       await sendQueued(entry);
       await removeQueuedWrite(entry.id);
       reportSent(entry);
     } catch (error) {
+      if (error instanceof TypeError) {
+        await publish({ syncing: false, lastError: rejected });
+        return;
+      }
       const message = error instanceof Error ? error.message : 'Send failed';
-      await publish({ syncing: false, lastError: error instanceof TypeError ? null : message });
-      return;
+      rejected = message;
+      await enqueueWrite({ ...entry, error: message });
     }
   }
-  await publish({ syncing: false, lastError: null });
+  await publish({ syncing: false, lastError: rejected });
 }
 
 export async function flushOfflineQueue() {
