@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { statusText, WorkClock, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
+import { useShopLive } from '../lib/shopLive';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   assignBranchWorksApi,
@@ -46,6 +47,10 @@ const Tasks: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useShopLive(() => {
+    void load(true);
+  });
 
   const branchName = (code: string) => branches.find((branch) => branch.code === code)?.name || code;
   const worksFor = (code: string | null) => (code ? works.filter((work) => work.branch === code) : works);

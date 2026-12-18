@@ -6,6 +6,7 @@ import { formatCurrency, formatSignedCurrency } from '../lib/currency';
 import { isImmediatePaymentMethod, resolveSalePaymentLabel } from '../lib/paymentMethod';
 import { BRANCH_ID_BY_CODE, resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
+import { useShopLive } from '../lib/shopLive';
 import SaleManageActions from '../components/SaleManageActions';
 import TailorCallBar from '../components/TailorCallBar';
 
@@ -179,6 +180,10 @@ const HistorySales: React.FC = () => {
   React.useEffect(() => {
     window.scrollTo({ top: 0, left: 0 });
   }, []);
+
+  useShopLive(() => {
+    if (selectedBranch) void loadBranchHistory(selectedBranch);
+  });
 
   const selectedBucket = buckets.find((bucket) => bucket.key === selectedDateKey);
 

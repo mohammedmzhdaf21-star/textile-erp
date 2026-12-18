@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useShopLive } from '../lib/shopLive';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { useTranslation } from 'react-i18next';
@@ -114,7 +115,7 @@ const toDate = formatDate(tomorrow);
       setError(null);
       return;
     }
-    setLoading(true);
+    if (reloadKey === 0) setLoading(true);
     setError(null);
 
     Promise.all([
@@ -169,6 +170,8 @@ const toDate = formatDate(tomorrow);
       })
       .finally(() => setLoading(false));
   }, [selectedBranch, fromDate, toDate, reloadKey]);
+
+  useShopLive(() => setReloadKey((current) => current + 1));
 
   const groupedByEmployee = useMemo(() => {
     const groups: Record<string, EmployeeGroup> = {};

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import QrScanInput from '../components/QrScanInput';
 import api from '../lib/api';
+import { useShopLive } from '../lib/shopLive';
 import { getCurrentUser } from '../lib/auth';
 import { formatCurrency, parsePriceInput, toPriceInput } from '../lib/currency';
 import {
@@ -93,8 +94,8 @@ const InventoryView: React.FC = () => {
   const [familyCatalog, setFamilyCatalog] = useState<InventoryItemView[]>([]);
   const [stockBreakdownTarget, setStockBreakdownTarget] = useState<'total' | string | null>(null);
 
-  const loadItems = useCallback(() => {
-    setLoading(true);
+  const loadItems = useCallback((quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     return api
       .get('/inventory', {
@@ -116,12 +117,18 @@ const InventoryView: React.FC = () => {
         );
         console.error('Inventory load error:', err);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!quiet) setLoading(false);
+      });
   }, [branch]);
 
   useEffect(() => {
     loadItems();
   }, [loadItems]);
+
+  useShopLive(() => {
+    void loadItems(true);
+  });
 
   useEffect(() => {
     if (!canManageInventory) return;

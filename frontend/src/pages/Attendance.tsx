@@ -7,6 +7,7 @@ import {
   type AttendanceRecord,
   type DailyAttendanceQr,
 } from '../lib/attendanceApi';
+import { useShopLive } from '../lib/shopLive';
 
 const Attendance: React.FC = () => {
   const { t } = useTranslation();
@@ -21,8 +22,8 @@ const Attendance: React.FC = () => {
   const formatDateTime = (value: string) =>
     new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const [qrRow, recordRows] = await Promise.all([
@@ -34,13 +35,17 @@ const Attendance: React.FC = () => {
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : t('attendance.loadFailed'));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [branchId, t]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useShopLive(() => {
+    void loadData(true);
+  });
 
   useEffect(() => {
     const timer = window.setInterval(() => {

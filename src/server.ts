@@ -35,6 +35,8 @@ import greetingQueueRoutes from './routes/greetingQueue.routes';
 import tailorMeasurementRoutes from './routes/tailorMeasurements.routes';
 import tailorCallRoutes from './routes/tailorCalls.routes';
 import branchRoutes from './routes/branches.routes';
+import { authenticate } from './middleware/authenticate';
+import { bumpShopRevision, currentShopRevision } from './lib/shopLive';
 import { refreshBranchCodeCache } from './lib/branches';
 import { migrateLegacyCommissionBase, migrateLegacySettingsPrices } from './lib/currency';
 import { backfillCommissionEntries, recalculatePendingCommissionEntries } from './lib/commissions';
@@ -174,6 +176,20 @@ app.get('/api/version', (_req: Request, res: Response) => {
 // ============================================================
 // API ROUTES
 // ============================================================
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  res.on('finish', () => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    if (res.statusCode >= 400) return;
+    if (req.path.startsWith('/auth') || req.path.startsWith('/live')) return;
+    bumpShopRevision();
+  });
+  next();
+});
+
+app.get('/api/live', authenticate, (_req: Request, res: Response) => {
+  res.status(200).json({ revision: currentShopRevision() });
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/sales', salesRoutes);

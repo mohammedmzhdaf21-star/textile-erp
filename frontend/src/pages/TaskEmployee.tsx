@@ -5,6 +5,7 @@ import WorkCamera from '../components/WorkCamera';
 import { statusText, WorkClock, WorkKeyboard, WorkTimes, workHeading } from '../components/WorkParts';
 import { getCurrentUser } from '../lib/auth';
 import { formatClock as formatTaskClock } from '../lib/workTimer';
+import { useShopLive } from '../lib/shopLive';
 import { useShopBranches } from '../lib/useShopBranches';
 import {
   acceptAfterPhotosApi,
@@ -46,6 +47,10 @@ const TaskEmployee: React.FC = () => {
   useEffect(() => {
     void load().catch((loadError) => setError(workErrorMessage(loadError, t)));
   }, [load, t]);
+
+  useShopLive(() => {
+    void load().catch((loadError) => setError(workErrorMessage(loadError, t)));
+  });
 
   const branchName = (code: string | null) =>
     branches.find((branch) => branch.code === code)?.name || code || '';

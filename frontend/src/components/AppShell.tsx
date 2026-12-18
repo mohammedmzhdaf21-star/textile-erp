@@ -8,6 +8,7 @@ import Sidebar from './Sidebar';
 import SidebarToggle from './SidebarToggle';
 import TailorCallListener from './TailorCallListener';
 import { prefetchShopData } from '../lib/offlineSync';
+import { startShopLive } from '../lib/shopLive';
 
 const SIDEBAR_STORAGE_KEY = 'textile-erp-sidebar-open';
 
@@ -66,6 +67,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    startShopLive();
     void prefetchShopData();
   }, []);
 
