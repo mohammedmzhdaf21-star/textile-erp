@@ -47,8 +47,6 @@ export type CommissionSettings = {
 const ITEM_PRICES_KEY = 'textile-erp-item-minimum-prices';
 const EMPLOYEE_ACCESS_KEY = 'textile-erp-employee-access-rules';
 const COMMISSION_SETTINGS_KEY = 'textile-erp-commission-settings';
-const ALWAYS_VISIBLE_ROUTES = new Set(['/task-employee', '/task-history']);
-
 export const dashboardSections: Array<{ key: DashboardSectionKey; labelKey: string; route: string }> = [
   { key: 'dashboard', labelKey: 'nav.dashboard', route: '/dashboard' },
   { key: 'itemPricing', labelKey: 'nav.itemPricing', route: '/item-pricing' },
@@ -125,11 +123,15 @@ export const getEmployeeAccessRule = (email?: string | null) => {
 const userHasFullAccess = (user?: { role?: string } | null) =>
   user?.role === 'ADMIN' || user?.role === 'MANAGER';
 
+const sectionKeyForRoute = (route: string): DashboardSectionKey | null => {
+  if (route === '/task-history') return 'taskEmployee';
+  return dashboardSections.find((section) => section.route === route)?.key ?? null;
+};
+
 export const canAccessRoute = (
   user: { email?: string; role?: string; allowedSections?: DashboardSectionKey[] | null } | null | undefined,
   route: string
 ) => {
-  if (ALWAYS_VISIBLE_ROUTES.has(route)) return true;
   if (!user) return false;
   if (userHasFullAccess(user)) return true;
 
@@ -138,9 +140,8 @@ export const canAccessRoute = (
     return Boolean(serverSections?.includes('tailors'));
   }
   if (serverSections && serverSections.length > 0) {
-    return dashboardSections.some(
-      (section) => section.route === route && serverSections.includes(section.key)
-    );
+    const key = sectionKeyForRoute(route);
+    return Boolean(key && serverSections.includes(key));
   }
 
   const rule = getEmployeeAccessRule(user.email);
@@ -157,6 +158,14 @@ export const ADMIN_ONLY_ROUTES = new Set([
   '/sales-commission',
   '/branches',
 ]);
+
+export function firstAccessibleRoute(
+  user: { email?: string; role?: string; allowedSections?: DashboardSectionKey[] | null } | null | undefined
+) {
+  if (!user || userHasFullAccess(user)) return '/dashboard';
+  const match = dashboardSections.find((section) => canAccessRoute(user, section.route));
+  return match?.route ?? '/dashboard';
+}
 
 export const canAccessAdminRoute = (user: { role?: string } | null | undefined, route: string) => {
   if (!ADMIN_ONLY_ROUTES.has(route)) return true;

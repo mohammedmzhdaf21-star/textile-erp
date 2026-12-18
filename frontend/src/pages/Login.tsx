@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "../lib/auth";
+import { firstAccessibleRoute } from "../lib/dashboardSettings";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 
 export default function Login() {
@@ -23,8 +24,8 @@ export default function Login() {
 
     const intervalId = window.setInterval(async () => {
       try {
-        await login(email, password);
-        navigate("/dashboard");
+        const signedIn = await login(email, password);
+        navigate(firstAccessibleRoute(signedIn.user));
       } catch {
         // Still waiting for admin approval on this device.
       }
@@ -40,8 +41,8 @@ export default function Login() {
     setLoading(true);
 
     try {
-      await login(email, password);
-      navigate("/dashboard");
+      const signedIn = await login(email, password);
+      navigate(firstAccessibleRoute(signedIn.user));
     } catch (err: any) {
       const code = err?.response?.data?.code;
       const msg =

@@ -31,7 +31,7 @@ import AttendanceCheckIn from './pages/AttendanceCheckIn';
 import CustomerQueue from './pages/CustomerQueue';
 import Tailors from './pages/Tailors';
 import { AUTH_USER_UPDATED, getCurrentUser, isAuthenticated, refreshCurrentUser } from './lib/auth';
-import { canAccessAdminRoute, canAccessRoute } from './lib/dashboardSettings';
+import { canAccessAdminRoute, canAccessRoute, firstAccessibleRoute } from './lib/dashboardSettings';
 
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
@@ -54,7 +54,10 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (!canAccessRoute(user, location.pathname)) {
-    return <Navigate to="/task-employee" replace />;
+    const next = firstAccessibleRoute(user);
+    if (next !== location.pathname) {
+      return <Navigate to={next} replace />;
+    }
   }
 
   return <AppShell>{children}</AppShell>;
