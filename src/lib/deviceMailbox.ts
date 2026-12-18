@@ -30,7 +30,7 @@ export function registerDevice(deviceId: string, userId: string, now = Date.now(
 export function pushSignal(input: { from: string; to: string; kind: string; data: unknown }) {
   if (!SIGNAL_KINDS.has(input.kind)) return 0;
   const text = JSON.stringify(input.data ?? null);
-  if (text.length > 20000) return 0;
+  if (text.length > 100000) return 0;
   const signal: DeviceSignal = {
     id: nextSignalId,
     to: input.to,
