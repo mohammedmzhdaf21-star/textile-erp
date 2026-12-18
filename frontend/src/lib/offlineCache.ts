@@ -13,6 +13,8 @@ export type OfflineWrite = {
   body: unknown;
   createdAt: string;
   error?: string | null;
+  accessToken?: string;
+  refreshToken?: string;
 };
 
 const LIST_KEYS = [

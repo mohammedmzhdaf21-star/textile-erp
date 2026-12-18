@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v2';
+const SHELL_CACHE = 'textile-erp-shell-v3';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -92,34 +92,42 @@ function sendUrl(storedUrl, params) {
   return text ? `${path}?${text}` : path;
 }
 
-async function refreshAuth(auth) {
-  if (!auth?.refreshToken) return null;
+async function refreshToken(refreshToken) {
+  if (!refreshToken) return null;
   const response = await fetch('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken: auth.refreshToken }),
+    body: JSON.stringify({ refreshToken }),
   });
   if (!response.ok) return null;
   const data = await response.json();
-  if (!data.accessToken) return null;
-  const next = { ...auth, key: 'auth', accessToken: data.accessToken };
-  await storeRequest('meta', 'readwrite', (store) => store.put(next));
-  return next;
+  return data.accessToken || null;
 }
 
 async function sendEntry(entry, auth, retried) {
   const method = String(entry.method || 'POST').toUpperCase();
+  const foreign = Boolean(entry.accessToken);
+  const token = entry.accessToken || auth?.accessToken;
+  if (!token) throw new Error('Sign-in expired');
   const response = await fetch(sendUrl(entry.url, entry.params), {
     method,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${auth.accessToken}`,
+      Authorization: `Bearer ${token}`,
+      'X-Idempotency-Key': entry.id,
     },
     body: method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(entry.body ?? {}),
   });
   if (response.status === 401 && !retried) {
-    const next = await refreshAuth(auth);
-    if (!next) throw new Error('Sign-in expired');
+    const nextToken = await refreshToken(entry.refreshToken || auth?.refreshToken);
+    if (!nextToken) throw new Error('Sign-in expired');
+    if (foreign) {
+      entry = { ...entry, accessToken: nextToken };
+      await storeRequest('queue', 'readwrite', (store) => store.put(entry));
+      return sendEntry(entry, auth, true);
+    }
+    const next = { ...(auth || {}), key: 'auth', accessToken: nextToken };
+    await storeRequest('meta', 'readwrite', (store) => store.put(next));
     return sendEntry(entry, next, true);
   }
   if (!response.ok) {
@@ -130,9 +138,9 @@ async function sendEntry(entry, auth, retried) {
 
 async function flushQueue() {
   const run = async () => {
-    const auth = await storeRequest('meta', 'readonly', (store) => store.get('auth'));
-    if (!auth?.accessToken) return;
+    const auth = (await storeRequest('meta', 'readonly', (store) => store.get('auth'))) || {};
     const queued = (await storeRequest('queue', 'readonly', (store) => store.getAll())) || [];
+    if (!auth.accessToken && !queued.some((entry) => entry.accessToken && !entry.error)) return;
     queued.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     for (const entry of queued) {
       if (entry.error) continue;

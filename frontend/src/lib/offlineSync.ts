@@ -13,6 +13,8 @@ import {
   targetIdFromPath,
   type OfflineWrite,
 } from './offlineCache';
+import { announceDelivered, announceLocalActions, onPeerData, setPeerSource, startDeviceLink } from './deviceLink';
+import { sanitizeRemoteWrite } from './peerActions';
 import { publishLocalShopAction } from './shopEvents';
 import {
   enqueueWrite,
@@ -40,11 +42,7 @@ let status: OfflineStatus = {
 };
 let flushing = false;
 let started = false;
-
-function authHeader(): Record<string, string> {
-  const token = localStorage.getItem('accessToken');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+const delivered = new Set<string>();
 
 async function publish(patch: Partial<OfflineStatus> = {}) {
   let pending = status.pending;
@@ -89,6 +87,80 @@ export async function rememberSuccessfulRead(config: InternalAxiosRequestConfig,
     data,
     savedAt: new Date().toISOString(),
   });
+}
+
+function rememberDelivered(id: string) {
+  delivered.add(id);
+  if (delivered.size > 500) {
+    const oldest = delivered.values().next().value;
+    if (oldest) delivered.delete(oldest);
+  }
+  try {
+    sessionStorage.setItem('textile-erp-delivered', JSON.stringify([...delivered]));
+  } catch {
+    // The in-memory set still blocks a duplicate on this screen.
+  }
+}
+
+function loadDelivered() {
+  try {
+    const raw = sessionStorage.getItem('textile-erp-delivered');
+    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(ids)) return;
+    ids.forEach((id) => {
+      if (typeof id === 'string') delivered.add(id);
+    });
+  } catch {
+    // A missing list just means nothing has been delivered in this tab.
+  }
+}
+
+async function applyWriteToCaches(write: OfflineWrite) {
+  const root = resourceRoot(write.url);
+  if (!root || root === 'auth' || root === 'devices') return;
+  const pathId = targetIdFromPath(write.url);
+  const record = buildLocalRecord(write.method === 'delete' ? { id: pathId } : write.body, write.id);
+  if (pathId && write.method !== 'post') record.id = pathId;
+  const caches = await readAllCachedResponses();
+  for (const entry of caches) {
+    const sameResource = entry.path === `/api/${root}` || entry.path.startsWith(`/api/${root}/`);
+    if (!sameResource || entry.data instanceof Blob) continue;
+    await saveCachedResponse({
+      ...entry,
+      data: mergeIntoCachedPayload(entry.data, write.method, record, write.method === 'post' ? null : pathId),
+      savedAt: new Date().toISOString(),
+    });
+  }
+}
+
+export async function acceptPeerMessage(message: unknown) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return;
+  const row = message as { type?: string; writes?: unknown; ids?: unknown };
+  if (row.type === 'done' && Array.isArray(row.ids)) {
+    for (const id of row.ids) {
+      if (typeof id !== 'string') continue;
+      rememberDelivered(id);
+      await removeQueuedWrite(id);
+    }
+    await publish();
+    publishLocalShopAction();
+    return;
+  }
+  if (row.type !== 'actions' || !Array.isArray(row.writes)) return;
+  const existing = new Set((await readQueuedWrites()).map((entry) => entry.id));
+  let changed = false;
+  for (const raw of row.writes) {
+    const write = sanitizeRemoteWrite(raw);
+    if (!write || delivered.has(write.id) || existing.has(write.id)) continue;
+    await enqueueWrite(write);
+    await applyWriteToCaches(write);
+    existing.add(write.id);
+    changed = true;
+  }
+  if (!changed) return;
+  await publish();
+  publishLocalShopAction();
+  void announceLocalActions();
 }
 
 export async function withQueuedActions(urlPath: string, data: unknown) {
@@ -141,20 +213,6 @@ export async function saveOfflineWrite(config: AxiosRequestConfig) {
   const record = buildLocalRecord(method === 'delete' ? { id: pathId } : body, localId);
   if (pathId && method !== 'post') record.id = pathId;
 
-  const root = resourceRoot(url);
-  if (root && root !== 'auth') {
-    const caches = await readAllCachedResponses();
-    for (const entry of caches) {
-      const sameResource = entry.path === `/api/${root}` || entry.path.startsWith(`/api/${root}/`);
-      if (!sameResource || entry.data instanceof Blob) continue;
-      await saveCachedResponse({
-        ...entry,
-        data: mergeIntoCachedPayload(entry.data, method, record, method === 'post' ? null : pathId),
-        savedAt: new Date().toISOString(),
-      });
-    }
-  }
-
   const write: OfflineWrite = {
     id: `offline-${uniqueId}`,
     method,
@@ -162,11 +220,15 @@ export async function saveOfflineWrite(config: AxiosRequestConfig) {
     params: config.params,
     body,
     createdAt: new Date().toISOString(),
+    accessToken: localStorage.getItem('accessToken') || undefined,
+    refreshToken: localStorage.getItem('refreshToken') || undefined,
   };
+  await applyWriteToCaches(write);
   await enqueueWrite(write);
   await rememberAuth();
   await publish();
   publishLocalShopAction();
+  void announceLocalActions();
   window.setTimeout(() => {
     void flushOfflineQueue();
     askServiceWorkerToSend();
@@ -188,47 +250,55 @@ function reportSent(entry: OfflineWrite) {
   window.dispatchEvent(new CustomEvent('textile-erp-offline-sent', { detail: { id: entry.id, url: entry.url } }));
 }
 
-export async function refreshAccessToken() {
-  const refreshToken = localStorage.getItem('refreshToken');
-  if (!refreshToken) return false;
+async function requestAccessToken(refreshToken: string) {
   const response = await fetch('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
   });
-  if (!response.ok) return false;
+  if (!response.ok) return null;
   const data = (await response.json()) as { accessToken?: string };
-  if (!data.accessToken) return false;
-  localStorage.setItem('accessToken', data.accessToken);
-  await rememberAuth();
-  return true;
+  return data.accessToken || null;
 }
 
-function requestHeaders(): Record<string, string> {
-  return {
-    'Content-Type': 'application/json',
-    ...authHeader(),
-  };
+export async function refreshAccessToken() {
+  const refreshToken = localStorage.getItem('refreshToken');
+  if (!refreshToken) return false;
+  const accessToken = await requestAccessToken(refreshToken);
+  if (!accessToken) return false;
+  localStorage.setItem('accessToken', accessToken);
+  await rememberAuth();
+  return true;
 }
 
 async function sendQueued(entry: OfflineWrite) {
   const method = entry.method.toUpperCase();
   const body = method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(entry.body ?? {});
-  const response = await fetch(sendUrl(entry.url, entry.params), {
-    method,
-    headers: requestHeaders(),
-    body,
-  });
-  if (response.status === 401) {
-    const refreshed = await refreshAccessToken().catch(() => false);
-    if (!refreshed) throw new Error('Sign-in expired');
-    const retry = await fetch(sendUrl(entry.url, entry.params), {
+  const foreign = Boolean(entry.accessToken);
+  let accessToken = entry.accessToken || localStorage.getItem('accessToken') || '';
+  const refreshToken = entry.refreshToken || localStorage.getItem('refreshToken') || '';
+  const send = (token: string) =>
+    fetch(sendUrl(entry.url, entry.params), {
       method,
-      headers: requestHeaders(),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'X-Idempotency-Key': entry.id,
+      },
       body,
     });
-    if (!retry.ok) throw new Error(await readError(retry));
-    return;
+  let response = await send(accessToken);
+  if (response.status === 401 && refreshToken) {
+    const nextToken = await requestAccessToken(refreshToken).catch(() => null);
+    if (!nextToken) throw new Error('Sign-in expired');
+    accessToken = nextToken;
+    if (foreign) {
+      await enqueueWrite({ ...entry, accessToken: nextToken });
+    } else {
+      localStorage.setItem('accessToken', nextToken);
+      await rememberAuth();
+    }
+    response = await send(nextToken);
   }
   if (!response.ok) throw new Error(await readError(response));
 }
@@ -251,7 +321,9 @@ async function flushBody() {
   for (const entry of waiting) {
     try {
       await sendQueued(entry);
+      rememberDelivered(entry.id);
       await removeQueuedWrite(entry.id);
+      announceDelivered([entry.id]);
       reportSent(entry);
     } catch (error) {
       if (error instanceof TypeError) {
@@ -331,6 +403,15 @@ export async function prefetchShopData() {
 export function startOfflineSync() {
   if (started || typeof window === 'undefined') return;
   started = true;
+  loadDelivered();
+  setPeerSource(async () => ({
+    type: 'actions',
+    writes: (await readQueuedWrites()).filter((entry) => !entry.error && !delivered.has(entry.id)),
+  }));
+  onPeerData((message) => {
+    void acceptPeerMessage(message);
+  });
+  startDeviceLink();
   const send = () => {
     void flushOfflineQueue();
   };
@@ -346,6 +427,10 @@ export function startOfflineSync() {
   window.setInterval(send, 3000);
   navigator.serviceWorker?.addEventListener('message', (event) => {
     if (event.data?.type === 'sent') {
+      if (typeof event.data.id === 'string') {
+        rememberDelivered(event.data.id);
+        announceDelivered([event.data.id]);
+      }
       window.dispatchEvent(new CustomEvent('textile-erp-offline-sent', { detail: event.data }));
       void publish();
     }

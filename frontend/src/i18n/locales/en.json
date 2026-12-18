@@ -6,7 +6,7 @@
   },
   "offline": {
     "title": "Offline",
-    "saved": "This action is being sent to the shop. It leaves this phone as soon as the connection answers.",
+    "saved": "This action is on the other shop phones now, even with no internet. Any phone that can reach the shop passes it on.",
     "waiting": "Sending to the shop",
     "pending": "{{count}} actions are being sent to the shop.",
     "syncing": "Sending to the shop now.",
