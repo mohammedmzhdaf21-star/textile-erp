@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v12';
+const SHELL_CACHE = 'textile-erp-shell-v14';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -179,28 +179,41 @@ self.addEventListener('sync', (event) => {
   }
 });
 
+function isIncomingCallUrl(url) {
+  return String(url || '').includes('incoming-call');
+}
+
 async function openIncomingCallScreen(callUrl, payload) {
+  const absoluteUrl = new URL(callUrl, self.location.origin).href;
   const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of windowClients) {
     client.postMessage({ type: 'shop-open-call', url: callUrl, payload });
     try {
+      if (isIncomingCallUrl(client.url)) {
+        try {
+          if ('focus' in client) await client.focus();
+        } catch {
+          // The call screen is already open even if the phone keeps another app in front.
+        }
+        return true;
+      }
       if ('navigate' in client) {
-        const navigated = await client.navigate(callUrl);
+        const navigated = await client.navigate(absoluteUrl);
         if (navigated) {
-          if ('focus' in navigated) await navigated.focus();
+          try {
+            if ('focus' in navigated) await navigated.focus();
+          } catch {
+            // The call screen can still open in the existing shop window.
+          }
           return true;
         }
       }
-      if ('focus' in client) {
-        await client.focus();
-        return true;
-      }
     } catch {
-      // The phone may keep the other app in front until the tailor opens the call.
+      // A closed or background phone may refuse to move the old shop page.
     }
   }
   try {
-    const opened = await self.clients.openWindow(new URL(callUrl, self.location.origin).href);
+    const opened = await self.clients.openWindow(absoluteUrl);
     return Boolean(opened);
   } catch {
     return false;
@@ -218,13 +231,23 @@ self.addEventListener('push', (event) => {
       }
       const title = payload.title || 'Incoming call';
       const body = payload.body || 'Tailor, come to sales';
-      const callUrl = payload.url || '/incoming-call';
+      const callUrl = payload.url || '/incoming-call.html';
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       const shopInFront = clients.some(
         (client) => client.visibilityState === 'visible' && client.focused
       );
-      clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       if (shopInFront) return;
+      const opened = await openIncomingCallScreen(callUrl, payload);
+      const afterOpen = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const callScreenOpen = opened || afterOpen.some((client) => isIncomingCallUrl(client.url));
+      if (callScreenOpen) {
+        const existing = await self.registration.getNotifications();
+        existing.forEach((notification) => {
+          if (String(notification.tag || '').startsWith('tailor-call-')) notification.close();
+        });
+        return;
+      }
       const notification = {
         body,
         icon: '/incoming-call-screen.png',
@@ -235,10 +258,6 @@ self.addEventListener('push', (event) => {
         requireInteraction: true,
         silent: false,
         vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
-        actions: [
-          { action: 'decline', title: 'Decline' },
-          { action: 'answer', title: 'Answer' },
-        ],
         data: { url: callUrl, callId: payload.callId || '' },
       };
       try {
@@ -247,14 +266,13 @@ self.addEventListener('push', (event) => {
         delete notification.image;
         await self.registration.showNotification(title, notification);
       }
-      await openIncomingCallScreen(callUrl, payload);
     })()
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = event.notification.data?.url || '/incoming-call';
+  const target = event.notification.data?.url || '/incoming-call.html';
   const callId = event.notification.data?.callId || '';
   event.waitUntil(
     (async () => {

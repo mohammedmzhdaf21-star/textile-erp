@@ -24,7 +24,7 @@ describe('web push subscriptions', () => {
     const payload = tailorCallPushPayload({ id: 'call-1', calledByName: 'Ava' });
     assert.equal(payload.tag, 'tailor-call-call-1-1');
     assert.equal(payload.callId, 'call-1');
-    assert.equal(payload.url, '/incoming-call');
+    assert.equal(payload.url, '/incoming-call.html');
     assert.equal(payload.image, '/incoming-call-screen.png');
     assert.match(payload.body, /Ava/);
     assert.match(payload.title, /Incoming call/);

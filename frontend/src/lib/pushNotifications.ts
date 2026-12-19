@@ -63,7 +63,7 @@ export async function showTailorCallTestNotification(title: string, body: string
       { action: 'decline', title: 'Decline' },
       { action: 'answer', title: 'Answer' },
     ],
-    data: { url: '/incoming-call' },
+    data: { url: '/incoming-call.html' },
   } as NotificationOptions);
 }
 
@@ -92,13 +92,21 @@ const SILENT_WAV =
 let keepAliveAudio: HTMLAudioElement | null = null;
 
 export async function keepTailorPhoneReady() {
-  if (typeof Audio === 'undefined') return;
-  if (!keepAliveAudio) {
-    keepAliveAudio = new Audio(SILENT_WAV);
-    keepAliveAudio.loop = true;
-    keepAliveAudio.volume = 0.01;
+  if (typeof Audio !== 'undefined') {
+    if (!keepAliveAudio) {
+      keepAliveAudio = new Audio(SILENT_WAV);
+      keepAliveAudio.loop = true;
+      keepAliveAudio.volume = 0.01;
+    }
+    await keepAliveAudio.play().catch(() => undefined);
   }
-  await keepAliveAudio.play().catch(() => undefined);
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      await navigator.wakeLock.request('screen');
+    }
+  } catch {
+    // The phone can still receive the call if the screen lock is refused.
+  }
 }
 
 export async function enablePushNotifications() {

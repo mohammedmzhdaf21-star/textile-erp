@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Incoming call</title>
+    <style>
+      html, body { margin: 0; min-height: 100%; background: #000; color: #fff; font-family: Inter, Arial, sans-serif; }
+      .screen { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
+      .kicker { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.25em; text-transform: uppercase; color: rgba(255,255,255,.7); }
+      .icon { margin-top: 32px; width: 112px; height: 112px; border-radius: 999px; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 900; }
+      h1 { margin: 32px 0 0; font-size: 36px; line-height: 1.1; font-weight: 800; }
+      .detail, .ring, .empty { margin: 12px 0 0; }
+      .detail { font-size: 18px; color: rgba(255,255,255,.8); }
+      .ring { font-size: 14px; color: rgba(255,255,255,.6); }
+      .row { margin-top: 48px; width: 100%; max-width: 28rem; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      button { border: 0; border-radius: 999px; padding: 20px 16px; font-size: 18px; font-weight: 700; color: #fff; }
+      .decline { background: #dc2626; }
+      .answer { background: #16a34a; }
+      .shop { margin-top: 32px; background: #fff; color: #000; padding: 16px 24px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="screen">
+      <p class="kicker" id="kicker">Incoming call</p>
+      <div class="icon">☎</div>
+      <h1 id="banner">Tailor, come to sales</h1>
+      <p class="detail" id="detail">Sales is calling</p>
+      <p class="ring" id="ring">The phone keeps ringing until you answer or decline.</p>
+      <div class="row" id="actions">
+        <button class="decline" id="decline" type="button">Decline</button>
+        <button class="answer" id="answer" type="button">Answer</button>
+      </div>
+      <p class="empty" id="empty" hidden>There is no incoming call right now.</p>
+      <button class="shop" id="shop" type="button" hidden>Open the shop</button>
+    </div>
+    <script>
+      const copy = {
+        en: {
+          incoming: 'Incoming call',
+          banner: 'Tailor, come to sales',
+          detail: (name) => 'Sales is calling. Called by ' + name,
+          ringing: 'The phone keeps ringing until you answer or decline.',
+          answer: 'Answer',
+          decline: 'Decline',
+          empty: 'There is no incoming call right now.',
+          shop: 'Open the shop',
+        },
+        ckb: {
+          incoming: 'پەیوەندی هاتوو',
+          banner: 'بەرگدروو، وەرە بۆ فرۆشتن',
+          detail: (name) => 'فرۆشتن بانگت دەکات. بانگکرا لەلایەن ' + name,
+          ringing: 'مۆبایلەکە بەردەوام زەنگ لێدەدات تا وەڵام دەدەیتەوە یان ڕەتی دەکەیتەوە.',
+          answer: 'وەڵامدانەوە',
+          decline: 'ڕەتکردنەوە',
+          empty: 'ئێستا هیچ پەیوەندییەکی هاتوو نییە.',
+          shop: 'فرۆشگاکە بکەرەوە',
+        },
+      };
+      const language = localStorage.getItem('textile-erp-language') === 'ckb' ? 'ckb' : 'en';
+      const text = copy[language];
+      document.documentElement.lang = language;
+      document.documentElement.dir = language === 'ckb' ? 'rtl' : 'ltr';
+      document.getElementById('kicker').textContent = text.incoming;
+      document.getElementById('banner').textContent = text.banner;
+      document.getElementById('ring').textContent = text.ringing;
+      document.getElementById('answer').textContent = text.answer;
+      document.getElementById('decline').textContent = text.decline;
+      document.getElementById('empty').textContent = text.empty;
+      document.getElementById('shop').textContent = text.shop;
+
+      const token = () => localStorage.getItem('accessToken');
+      let currentCall = null;
+      let audioContext = null;
+
+      function ring() {
+        try {
+          audioContext = audioContext || new AudioContext();
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.frequency.value = 880;
+          gain.gain.value = 0.08;
+          oscillator.connect(gain);
+          gain.connect(audioContext.destination);
+          oscillator.start();
+          oscillator.stop(audioContext.currentTime + 0.35);
+        } catch (error) {}
+        if (navigator.vibrate) navigator.vibrate([500, 180, 500, 180, 500]);
+      }
+
+      async function api(path, options) {
+        const headers = { Authorization: 'Bearer ' + token() };
+        if (options && options.body) headers['Content-Type'] = 'application/json';
+        const response = await fetch('/api' + path, Object.assign({ headers }, options || {}));
+        if (response.status === 401) {
+          location.replace('/login');
+          throw new Error('Sign in');
+        }
+        return response;
+      }
+
+      function showCall(call) {
+        currentCall = call;
+        document.getElementById('detail').textContent = text.detail(call.calledByName || 'Sales');
+        document.getElementById('actions').hidden = false;
+        document.getElementById('empty').hidden = true;
+        document.getElementById('shop').hidden = true;
+        ring();
+      }
+
+      function showEmpty() {
+        currentCall = null;
+        document.getElementById('actions').hidden = true;
+        document.getElementById('empty').hidden = false;
+        document.getElementById('shop').hidden = false;
+      }
+
+      async function tick() {
+        if (!token()) {
+          location.replace('/login');
+          return;
+        }
+        const response = await api('/tailor-calls/latest');
+        const data = await response.json();
+        const call = (data.calls || [])[0] || null;
+        if (call) showCall(call);
+        else showEmpty();
+      }
+
+      async function finish() {
+        if (!currentCall) return;
+        const id = currentCall.id;
+        currentCall = null;
+        await api('/tailor-calls/' + id + '/respond', { method: 'POST', body: '{}' }).catch(() => undefined);
+        location.replace('/dashboard');
+      }
+
+      document.getElementById('answer').addEventListener('click', finish);
+      document.getElementById('decline').addEventListener('click', finish);
+      document.getElementById('shop').addEventListener('click', () => location.replace('/dashboard'));
+      tick().catch(() => undefined);
+      setInterval(() => tick().catch(() => undefined), 2000);
+      setInterval(() => { if (currentCall) ring(); }, 1800);
+    </script>
+  </body>
+</html>

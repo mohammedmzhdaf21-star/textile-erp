@@ -133,7 +133,7 @@ export function tailorCallPushPayload(
     title,
     body,
     tag: `tailor-call-${call.id}-${ring}`,
-    url: '/incoming-call',
+    url: '/incoming-call.html',
     callId: call.id,
     sound,
     image: '/incoming-call-screen.png',

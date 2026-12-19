@@ -236,7 +236,7 @@ if (serveFrontend) {
   };
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path === '/sw.js') {
+    if (req.path === '/sw.js' || req.path === '/incoming-call.html') {
       res.setHeader('Cache-Control', 'no-cache');
     }
     next();

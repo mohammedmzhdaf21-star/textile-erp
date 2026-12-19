@@ -11,30 +11,6 @@ import {
 import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
 import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
-const shownNotifications = new Set<string>();
-
-async function showIncomingCallNotification(call: TailorCall, title: string, body: string, answer: string, decline: string) {
-  if (shownNotifications.has(call.id)) return;
-  if (Notification.permission !== 'granted') return;
-  shownNotifications.add(call.id);
-  const registration = await navigator.serviceWorker?.ready;
-  await registration?.showNotification(title, {
-    body,
-    icon: '/incoming-call-screen.png',
-    badge: '/kutali-mzhda-logo.jpg',
-    image: '/incoming-call-screen.png',
-    tag: `tailor-call-${call.id}`,
-    requireInteraction: true,
-    silent: false,
-    vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
-    actions: [
-      { action: 'decline', title: decline },
-      { action: 'answer', title: answer },
-    ],
-    data: { url: '/incoming-call', callId: call.id },
-  } as NotificationOptions);
-}
-
 const TailorCallListener: React.FC = () => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -60,15 +36,6 @@ const TailorCallListener: React.FC = () => {
           return;
         }
         startTailorCallRing(newest.id, t('sales.tailorCall.speech'), i18n.language);
-        if (document.hidden) {
-          void showIncomingCallNotification(
-            newest,
-            t('sales.tailorCall.incoming'),
-            t('sales.tailorCall.incomingDetail', { name: newest.calledByName }),
-            t('sales.tailorCall.answer'),
-            t('sales.tailorCall.decline')
-          );
-        }
       } catch {
         if (!stopped) {
           setIncoming(null);
@@ -80,7 +47,7 @@ const TailorCallListener: React.FC = () => {
     void tick();
     const timer = window.setInterval(() => void tick(), 3000);
     const onVisible = () => {
-      if (!document.hidden) void tick();
+      void tick();
     };
     const onPush = (event: MessageEvent) => {
       if (event.data?.type === 'shop-push' || event.data?.type === 'shop-open-call') {
