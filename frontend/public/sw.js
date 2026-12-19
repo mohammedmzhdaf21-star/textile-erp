@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v16';
+const SHELL_CACHE = 'textile-erp-shell-v17';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -266,16 +266,17 @@ self.addEventListener('push', (event) => {
           client.visibilityState === 'visible' &&
           client.focused
       );
-      const applePhone = /iPhone|iPad|iPod/.test(self.navigator.userAgent || '');
-      if (!shopInFront) {
-        await openIncomingCallScreen(callUrl, payload);
+      if (shopInFront) return;
+      const opened = await openIncomingCallScreen(callUrl, payload);
+      if (opened) {
+        const existing = await self.registration.getNotifications();
+        existing.forEach((notification) => {
+          if (String(notification.tag || '').startsWith('tailor-call-')) notification.close();
+        });
+        return;
       }
-      // A closed or locked phone can keep a hidden shop window. Moving that window
-      // does not put the call on the closed screen, so the call still has to appear there.
-      // iPhone also turns notifications off if a push arrives and nothing is shown.
-      if (!shopInFront || applePhone) {
-        await showIncomingCallNotification(title, body, payload, callUrl);
-      }
+      // No shop window could open the dark call screen, so the closed phone still has to ring.
+      await showIncomingCallNotification(title, body, payload, callUrl);
     })()
   );
 });
