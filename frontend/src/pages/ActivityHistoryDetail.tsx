@@ -33,7 +33,10 @@ const ActivityHistoryDetail: React.FC = () => {
   const [error, setError] = useState('');
   const [restoreMessage, setRestoreMessage] = useState('');
   const [restoring, setRestoring] = useState(false);
-  const canRestore = getCurrentUser()?.role === 'ADMIN' || getCurrentUser()?.role === 'MANAGER';
+  const canRestore =
+    getCurrentUser()?.role === 'ADMIN' ||
+    getCurrentUser()?.role === 'MANAGER' ||
+    getCurrentUser()?.role === 'OWNER';
 
   useEffect(() => {
     if (!id) {

@@ -63,7 +63,7 @@ export default function EmployeeAccounts() {
   const [form, setForm] = useState(emptyForm);
 
   const roleOptions: UserRole[] = useMemo(
-    () => ["EMPLOYEE", "MANAGER", "ADMIN", "TRUSTEE"],
+    () => ["EMPLOYEE", "MANAGER", "ADMIN", "TRUSTEE", "OWNER", "TAILOR"],
     []
   );
 
@@ -146,7 +146,7 @@ export default function EmployeeAccounts() {
     }));
   };
 
-  const showAccessPanel = form.role === "EMPLOYEE" || form.role === "TRUSTEE";
+  const showAccessPanel = form.role === "EMPLOYEE" || form.role === "TRUSTEE" || form.role === "TAILOR";
   const roleNeedsDeviceApproval = showAccessPanel;
 
   const handleSubmit = async () => {
@@ -165,7 +165,7 @@ export default function EmployeeAccounts() {
         branchIds: form.branchIds,
         allowedSections: showAccessPanel ? form.allowedSections : null,
         isActive: form.isActive,
-        isTailor: form.isTailor,
+        isTailor: form.role === "TAILOR" ? true : form.isTailor,
         canEditInventory: showAccessPanel ? form.canEditInventory : false,
         ...(form.password ? { password: form.password } : {}),
       };
@@ -252,11 +252,13 @@ export default function EmployeeAccounts() {
       MANAGER: t("common.manager"),
       EMPLOYEE: t("common.employeeRole"),
       TRUSTEE: t("common.trusteeRole"),
+      OWNER: t("common.ownerRole"),
+      TAILOR: t("common.tailorRole"),
     };
     return map[role];
   };
 
-  if (!currentUser || (currentUser.role !== "ADMIN" && currentUser.role !== "MANAGER")) {
+  if (!currentUser || (currentUser.role !== "ADMIN" && currentUser.role !== "MANAGER" && currentUser.role !== "OWNER")) {
     return (
       <div className="rounded-3xl border border-red-200 bg-red-50 p-6 text-red-800">
         {t("employeeAccounts.adminOnly")}
@@ -327,9 +329,18 @@ export default function EmployeeAccounts() {
               <span className="font-medium text-gray-700">{t("employeeAccounts.role")}</span>
               <select
                 value={form.role}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, role: event.target.value as UserRole }))
-                }
+                onChange={(event) => {
+                  const role = event.target.value as UserRole;
+                  setForm((current) => ({
+                    ...current,
+                    role,
+                    isTailor: role === "TAILOR" ? true : current.isTailor,
+                    allowedSections:
+                      role === "TAILOR" && !current.allowedSections.includes("tailors")
+                        ? [...current.allowedSections, "tailors"]
+                        : current.allowedSections,
+                  }));
+                }}
                 className="input-field mt-1"
               >
                 {roleOptions.map((role) => (
@@ -428,12 +439,13 @@ export default function EmployeeAccounts() {
               <input
                 type="checkbox"
                 className="mt-0.5"
-                checked={form.isTailor}
+                checked={form.role === "TAILOR" ? true : form.isTailor}
+                disabled={form.role === "TAILOR"}
                 onChange={(event) => {
                   const checked = event.target.checked;
                   setForm((current) => ({
                     ...current,
-                    isTailor: checked,
+                    isTailor: current.role === "TAILOR" ? true : checked,
                     allowedSections:
                       checked && !current.allowedSections.includes("tailors")
                         ? [...current.allowedSections, "tailors"]
@@ -551,13 +563,14 @@ export default function EmployeeAccounts() {
                       <span className="rounded-full bg-black px-2.5 py-0.5 text-xs font-semibold text-white">
                         {roleLabel(employee.role)}
                       </span>
-                      {employee.canEditInventory && employee.role !== "ADMIN" && employee.role !== "MANAGER" && (
+                      {employee.canEditInventory && employee.role !== "ADMIN" && employee.role !== "MANAGER" && employee.role !== "OWNER" && (
                         <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">
                           {t("employeeAccounts.canEditInventory")}
                         </span>
                       )}
                       {employee.role !== "ADMIN" &&
                         employee.role !== "MANAGER" &&
+                        employee.role !== "OWNER" &&
                         (
                           [
                             ["tailors", "employeeAccounts.canSeeTailors"],
@@ -603,7 +616,7 @@ export default function EmployeeAccounts() {
                             </span>
                           );
                         })}
-                      {employee.role === "ADMIN" || employee.role === "MANAGER" ? (
+                      {employee.role === "ADMIN" || employee.role === "MANAGER" || employee.role === "OWNER" ? (
                         <span className="rounded-full border border-magenta-200 bg-magenta-50 px-2 py-1 text-magenta-700">
                           {t("employeeAccounts.fullAccessBadge")}
                         </span>

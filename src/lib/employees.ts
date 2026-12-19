@@ -6,6 +6,7 @@ import {
   EmployeeSectionKey,
   parseAllowedSections,
   roleHasFullAccess,
+  DEFAULT_TAILOR_SECTIONS,
 } from './employeeSections';
 import { markRegistrationNotificationsRead } from './notifications';
 
@@ -128,8 +129,15 @@ export async function createEmployee(input: {
   }
 
   const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
-  const sections =
-    roleHasFullAccess(input.role) ? null : input.allowedSections ?? DEFAULT_EMPLOYEE_SECTIONS;
+  const sections = roleHasFullAccess(input.role)
+    ? null
+    : [
+        ...(input.allowedSections ??
+          (input.role === 'TAILOR' ? DEFAULT_TAILOR_SECTIONS : DEFAULT_EMPLOYEE_SECTIONS)),
+      ];
+  if (input.role === 'TAILOR' && sections && !sections.includes('tailors')) {
+    sections.push('tailors');
+  }
 
   const employee = await prisma.employee.create({
     data: {
@@ -141,7 +149,7 @@ export async function createEmployee(input: {
       isActive: true,
       approvalStatus: 'APPROVED',
       assignedWork: input.assignedWork?.trim() || null,
-      isTailor: input.isTailor === true,
+      isTailor: input.role === 'TAILOR' || input.isTailor === true,
       canEditInventory: roleHasFullAccess(input.role) ? false : input.canEditInventory === true,
       allowedSections: sections === null ? Prisma.DbNull : sections,
       branches: input.branchIds?.length
@@ -207,13 +215,16 @@ export async function updateEmployee(
   } else {
     nextSections = parseAllowedSections(existing.allowedSections) ?? DEFAULT_EMPLOYEE_SECTIONS;
   }
+  if (nextRole === 'TAILOR' && nextSections && !nextSections.includes('tailors')) {
+    nextSections = [...nextSections, 'tailors'];
+  }
 
   const data: Prisma.EmployeeUpdateInput = {
     name: input.name?.trim() ?? undefined,
     phone: input.phone === undefined ? undefined : input.phone?.trim() || null,
     role: input.role,
     assignedWork: input.assignedWork === undefined ? undefined : input.assignedWork?.trim() || null,
-    isTailor: input.isTailor,
+    isTailor: nextRole === 'TAILOR' ? true : input.isTailor,
     ...(input.canEditInventory === undefined
       ? {}
       : { canEditInventory: roleHasFullAccess(nextRole) ? false : input.canEditInventory === true }),
@@ -288,16 +299,16 @@ export async function deleteEmployee(
     throw new Error('Employee not found');
   }
 
-  if (existing.role === 'ADMIN') {
-    const otherAdmins = await prisma.employee.count({
+  if (existing.role === 'ADMIN' || existing.role === 'OWNER') {
+    const otherAccountAdmins = await prisma.employee.count({
       where: {
-        role: 'ADMIN',
+        role: { in: ['ADMIN', 'OWNER'] },
         deletedAt: null,
         isActive: true,
         id: { not: id },
       },
     });
-    if (otherAdmins === 0) {
+    if (otherAccountAdmins === 0) {
       throw new Error('Cannot delete the last active admin account');
     }
   }

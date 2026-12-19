@@ -31,7 +31,7 @@ const ActivityHistory: React.FC = () => {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const user = getCurrentUser();
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
   const locale = i18n.language === 'ckb' ? 'ckb-IQ' : 'en-US';
 
   const [entries, setEntries] = useState<AuditLogEntry[]>([]);

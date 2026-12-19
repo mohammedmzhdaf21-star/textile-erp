@@ -5,7 +5,11 @@ import type { DashboardSectionKey } from "./dashboardSettings";
 import { rememberOfflineLogin, restoreOfflineLogin, OfflineLoginError } from "./offlineLogin";
 import { rememberAuth } from "./offlineSync";
 
-export type UserRole = "ADMIN" | "MANAGER" | "EMPLOYEE" | "TRUSTEE";
+export type UserRole = "ADMIN" | "MANAGER" | "EMPLOYEE" | "TRUSTEE" | "OWNER" | "TAILOR";
+
+export function roleHasFullAccess(role?: string | null) {
+  return role === "ADMIN" || role === "MANAGER" || role === "OWNER";
+}
 
 export interface User {
   id: string;
@@ -99,9 +103,13 @@ export function isAuthenticated(): boolean {
 }
 
 export function canManageEmployeeAccounts(user: User | null | undefined) {
-  return user?.role === "ADMIN" || user?.role === "MANAGER";
+  return roleHasFullAccess(user?.role);
 }
 
 export function canEditEmployeeAccounts(user: User | null | undefined) {
-  return user?.role === "ADMIN";
+  return user?.role === "ADMIN" || user?.role === "OWNER";
+}
+
+export function canChooseCustomerQueueBranchBar(user: User | null | undefined) {
+  return user?.role === "ADMIN" || user?.role === "OWNER";
 }

@@ -27,7 +27,14 @@ router.use(authenticate);
 router.use(requireRole('ADMIN', 'MANAGER'));
 
 const parseRole = (value: unknown): UserRole | null => {
-  if (value === 'ADMIN' || value === 'MANAGER' || value === 'EMPLOYEE' || value === 'TRUSTEE') {
+  if (
+    value === 'ADMIN' ||
+    value === 'MANAGER' ||
+    value === 'EMPLOYEE' ||
+    value === 'TRUSTEE' ||
+    value === 'OWNER' ||
+    value === 'TAILOR'
+  ) {
     return value;
   }
   return null;

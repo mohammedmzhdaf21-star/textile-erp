@@ -63,9 +63,10 @@ const InventoryView: React.FC = () => {
   const canEditInventory =
     currentUser?.role === 'ADMIN' ||
     currentUser?.role === 'MANAGER' ||
+    currentUser?.role === 'OWNER' ||
     currentUser?.canEditInventory === true;
   const canRemoveInventory =
-    currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
+    currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER' || currentUser?.role === 'OWNER';
   const canManageInventory = canEditInventory;
 
   const [branch, setBranch] = useState<BranchDestinationCode | null>(null);

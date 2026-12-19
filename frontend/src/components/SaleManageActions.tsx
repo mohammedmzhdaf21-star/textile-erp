@@ -48,7 +48,7 @@ const lineTotalStored = (line: SaleLine) => {
 
 const canManageSales = () => {
   const role = getCurrentUser()?.role;
-  return role === 'ADMIN' || role === 'MANAGER';
+  return role === 'ADMIN' || role === 'MANAGER' || role === 'OWNER';
 };
 
 const SaleManageActions: React.FC<{

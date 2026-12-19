@@ -45,6 +45,8 @@ enum UserRole {
   MANAGER
   EMPLOYEE
   TRUSTEE
+  OWNER
+  TAILOR
 }
 enum AuditAction {
   CREATE

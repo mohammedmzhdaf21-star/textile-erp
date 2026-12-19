@@ -29,6 +29,16 @@ export type GreetingQueueEvent = {
   greetedAt: string;
 };
 
+export async function fetchCustomerQueueBranchBar() {
+  const { data } = await api.get<{ visible: boolean }>('/greeting-queue/branch-bar');
+  return data.visible !== false;
+}
+
+export async function saveCustomerQueueBranchBar(visible: boolean) {
+  const { data } = await api.put<{ visible: boolean }>('/greeting-queue/branch-bar', { visible });
+  return data.visible !== false;
+}
+
 export async function fetchGreetingQueueState(branchId: string) {
   const { data } = await api.get<{ state: GreetingQueueState }>('/greeting-queue/state', {
     params: { branchId },
