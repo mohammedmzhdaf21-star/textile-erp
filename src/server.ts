@@ -34,9 +34,11 @@ import attendanceRoutes from './routes/attendance.routes';
 import greetingQueueRoutes from './routes/greetingQueue.routes';
 import tailorMeasurementRoutes from './routes/tailorMeasurements.routes';
 import tailorCallRoutes from './routes/tailorCalls.routes';
+import pushRoutes from './routes/push.routes';
 import branchRoutes from './routes/branches.routes';
 import deviceRoutes from './routes/devices.routes';
 import { authenticate } from './middleware/authenticate';
+import { resumeOpenTailorCallRinging } from './lib/tailorCallStore';
 import { bumpShopRevision, currentShopRevision } from './lib/shopLive';
 import { idempotency } from './lib/idempotency';
 import { refreshBranchCodeCache } from './lib/branches';
@@ -212,6 +214,7 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/greeting-queue', greetingQueueRoutes);
 app.use('/api/tailor-measurements', tailorMeasurementRoutes);
 app.use('/api/tailor-calls', tailorCallRoutes);
+app.use('/api/push', pushRoutes);
 app.use('/api/branches', branchRoutes);
 
 // ============================================================
@@ -234,7 +237,7 @@ if (serveFrontend) {
   };
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path === '/sw.js') {
+    if (req.path === '/sw.js' || req.path === '/incoming-call.html') {
       res.setHeader('Cache-Control', 'no-cache');
     }
     next();
@@ -281,6 +284,12 @@ const server = app.listen(PORT, async () => {
     await refreshBranchCodeCache();
   } catch (error) {
     console.warn('Branch code cache failed to load:', error);
+  }
+
+  try {
+    await resumeOpenTailorCallRinging();
+  } catch (error) {
+    console.warn('Open tailor calls failed to resume:', error);
   }
 
   const migrationSteps: Array<[string, () => Promise<unknown>]> = [

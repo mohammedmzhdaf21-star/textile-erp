@@ -26,3 +26,7 @@ export async function fetchLatestTailorCalls() {
   const { data } = await api.get<{ calls: TailorCall[] }>('/tailor-calls/latest');
   return data.calls;
 }
+
+export async function respondToTailorCall(callId: string) {
+  await api.post(`/tailor-calls/${callId}/respond`, {});
+}

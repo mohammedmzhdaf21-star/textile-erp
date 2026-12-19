@@ -7,6 +7,7 @@ import OfflineStatus from './OfflineStatus';
 import Sidebar from './Sidebar';
 import SidebarToggle from './SidebarToggle';
 import TailorCallListener from './TailorCallListener';
+import PushNotificationPrompt from './PushNotificationPrompt';
 import { prefetchShopData } from '../lib/offlineSync';
 import { startShopLive } from '../lib/shopLive';
 
@@ -134,6 +135,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <main className={`app-shell__main ${isOpen ? 'app-shell__main--with-sidebar' : ''}`}>
         <div className="app-shell__content" data-branches={branchVersion}>
           <OfflineStatus />
+          <PushNotificationPrompt />
           {children}
         </div>
       </main>

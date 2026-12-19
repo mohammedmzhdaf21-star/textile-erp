@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v3';
+const SHELL_CACHE = 'textile-erp-shell-v19';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -177,4 +177,137 @@ self.addEventListener('sync', (event) => {
   if (event.tag === 'textile-erp-flush') {
     event.waitUntil(flushQueue().catch(() => undefined));
   }
+});
+
+function isIncomingCallUrl(url) {
+  return String(url || '').includes('incoming-call');
+}
+
+function isApplePhone() {
+  return /iPhone|iPad|iPod/.test(self.navigator.userAgent || '');
+}
+
+async function openIncomingCallScreen(callUrl, payload) {
+  const absoluteUrl = new URL(callUrl, self.location.origin).href;
+  const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windowClients) {
+    client.postMessage({ type: 'shop-open-call', url: callUrl, payload });
+    try {
+      if (isIncomingCallUrl(client.url)) {
+        try {
+          if ('focus' in client) await client.focus();
+        } catch {
+          // The call screen is already open even if the phone keeps another app in front.
+        }
+        return true;
+      }
+      if ('navigate' in client) {
+        const navigated = await client.navigate(absoluteUrl);
+        if (navigated) {
+          try {
+            if ('focus' in navigated) await navigated.focus();
+          } catch {
+            // The call screen can still open in the existing shop window.
+          }
+          return true;
+        }
+      }
+    } catch {
+      // A closed or background phone may refuse to move the old shop page.
+    }
+  }
+  try {
+    const opened = await self.clients.openWindow(absoluteUrl);
+    return Boolean(opened);
+  } catch {
+    return false;
+  }
+}
+
+async function showIncomingCallNotification(title, body, payload, callUrl) {
+  const notification = {
+    body,
+    icon: '/incoming-call-screen.png',
+    badge: '/kutali-mzhda-logo.jpg',
+    image: payload.image || '/incoming-call-screen.png',
+    tag: payload.tag || 'textile-erp',
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
+    actions: [
+      { action: 'decline', title: 'Decline' },
+      { action: 'answer', title: 'Answer' },
+    ],
+    data: { url: callUrl, callId: payload.callId || '' },
+  };
+  try {
+    await self.registration.showNotification(title, notification);
+  } catch {
+    delete notification.image;
+    delete notification.actions;
+    await self.registration.showNotification(title, notification);
+  }
+}
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = {};
+      try {
+        payload = event.data ? event.data.json() : {};
+      } catch {
+        payload = { title: 'Textile ERP', body: event.data ? event.data.text() : '' };
+      }
+      const title = payload.title || 'Incoming call';
+      const body = payload.body || 'Tailor, come to sales';
+      const callUrl = payload.url || '/incoming-call.html';
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
+      const shopInFront = clients.some(
+        (client) =>
+          String(client.url || '').startsWith(self.location.origin) &&
+          client.visibilityState === 'visible' &&
+          client.focused
+      );
+      if (!shopInFront) {
+        await openIncomingCallScreen(callUrl, payload);
+      }
+      // A locked or closed phone can keep a hidden shop window. Moving that window
+      // does not put the dark call screen on the closed screen, so the call still
+      // has to appear there. iPhone also turns notifications off if a push shows nothing.
+      if (!shopInFront || isApplePhone()) {
+        await showIncomingCallNotification(title, body, payload, callUrl);
+        const existing = await self.registration.getNotifications();
+        existing.forEach((notification) => {
+          if (String(notification.tag || '').startsWith('tailor-call-') && notification.tag !== payload.tag) {
+            notification.close();
+          }
+        });
+      }
+    })()
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || '/incoming-call.html';
+  const callId = event.notification.data?.callId || '';
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (event.action === 'decline') {
+        clients.forEach((client) => client.postMessage({ type: 'shop-call-decline', callId }));
+        if (clients.length === 0) {
+          try {
+            await self.clients.openWindow(target);
+          } catch {
+            // The tailor can open the shop and decline from the incoming call screen.
+          }
+        }
+        return;
+      }
+      await openIncomingCallScreen(target, { callId });
+    })()
+  );
 });

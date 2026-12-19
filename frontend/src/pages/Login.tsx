@@ -13,6 +13,7 @@ export default function Login() {
   const location = useLocation();
   const registeredEmail =
     (location.state as { email?: string } | null)?.email ?? "";
+  const afterLoginPath = (location.state as { from?: string } | null)?.from;
 
   const [email, setEmail] = useState(registeredEmail);
   const [password, setPassword] = useState("");
@@ -26,14 +27,14 @@ export default function Login() {
     const intervalId = window.setInterval(async () => {
       try {
         const signedIn = await login(email, password);
-        navigate(firstAccessibleRoute(signedIn.user));
+        navigate(afterLoginPath === "/incoming-call" ? "/incoming-call" : firstAccessibleRoute(signedIn.user));
       } catch {
         // Still waiting for admin approval on this device.
       }
     }, 5000);
 
     return () => window.clearInterval(intervalId);
-  }, [deviceSignInPending, email, password, navigate]);
+  }, [deviceSignInPending, email, password, navigate, afterLoginPath]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,7 +44,7 @@ export default function Login() {
 
     try {
       const signedIn = await login(email, password);
-      navigate(firstAccessibleRoute(signedIn.user));
+      navigate(afterLoginPath === "/incoming-call" ? "/incoming-call" : firstAccessibleRoute(signedIn.user));
     } catch (err: any) {
       const code = err?.response?.data?.code;
       const msg =

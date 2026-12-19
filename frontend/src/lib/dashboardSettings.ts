@@ -166,11 +166,16 @@ const sectionsAllowRoute = (sections: readonly string[], route: string) => {
   return Boolean(key && sections.includes(key));
 };
 
+const canChooseNotificationSound = (
+  user: { role?: string } | null | undefined
+) => user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
+
 export const canAccessRoute = (
   user: { email?: string; role?: string; allowedSections?: DashboardSectionKey[] | null } | null | undefined,
   route: string
 ) => {
   if (!user) return false;
+  if (route === '/notification-sound') return canChooseNotificationSound(user);
   if (userHasFullAccess(user)) return true;
 
   const serverSections = user.allowedSections;
@@ -196,6 +201,7 @@ export const ADMIN_ONLY_ROUTES = new Set([
   '/sales-commission',
   '/branches',
   '/attendance/photos',
+  '/notification-sound',
 ]);
 
 export function firstAccessibleRoute(
@@ -211,6 +217,7 @@ export const canAccessAdminRoute = (
   route: string
 ) => {
   if (!ADMIN_ONLY_ROUTES.has(route)) return true;
+  if (route === '/notification-sound') return canChooseNotificationSound(user);
   if (user?.role === 'ADMIN' || user?.role === 'MANAGER') return true;
   if (user?.role === 'OWNER') return canAccessRoute(user, route);
   return false;

@@ -1,52 +1,104 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { announceTailorCall, wasTailorCallHeard } from '../lib/tailorCallAnnounce';
-import { fetchLatestTailorCalls, type TailorCall } from '../lib/tailorCallApi';
+import { useLocation, useNavigate } from 'react-router-dom';
+import IncomingCallScreen from './IncomingCallScreen';
+import {
+  answerTailorCall,
+  startTailorCallRing,
+  stopTailorCallRing,
+  wasTailorCallAnswered,
+} from '../lib/tailorCallAnnounce';
+import { fetchTailorCallConsent } from '../lib/pushNotifications';
+import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
+import { closeTailorCallNotifications } from '../lib/tailorCallNotifications';
+import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
 const TailorCallListener: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const [active, setActive] = useState<TailorCall | null>(null);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [incoming, setIncoming] = useState<TailorCall | null>(null);
 
   useEffect(() => {
     let stopped = false;
 
     const tick = async () => {
       try {
+        const accepted = await fetchTailorCallConsent().catch(() => false);
+        if (!accepted) {
+          if (!stopped) {
+            setIncoming(null);
+            stopTailorCallRing();
+          }
+          return;
+        }
+        await fetchTailorCallSound().catch(() => undefined);
         const calls = await fetchLatestTailorCalls();
         if (stopped) return;
-        const newest = calls[0] ?? null;
-        setActive((current) => {
-          if (newest) return newest;
-          if (!current) return null;
-          return Date.now() - Date.parse(current.createdAt) < 45_000 ? current : null;
-        });
-        for (const call of calls) {
-          if (!wasTailorCallHeard(call.id)) {
-            announceTailorCall(call.id, t('sales.tailorCall.speech'), i18n.language);
-          }
+        const newest = calls.find((call) => !wasTailorCallAnswered(call.id)) ?? null;
+        setIncoming(newest);
+        if (!newest) {
+          stopTailorCallRing();
+          void closeTailorCallNotifications();
+          return;
         }
+        if (location.pathname !== '/incoming-call') {
+          navigate('/incoming-call');
+          return;
+        }
+        startTailorCallRing(newest.id, t('sales.tailorCall.speech'), i18n.language);
       } catch {
-        if (!stopped) setActive(null);
+        if (!stopped) {
+          setIncoming(null);
+          stopTailorCallRing();
+        }
       }
     };
 
     void tick();
     const timer = window.setInterval(() => void tick(), 3000);
+    const onVisible = () => {
+      void tick();
+    };
+    const onPush = (event: MessageEvent) => {
+      if (event.data?.type === 'shop-push' || event.data?.type === 'shop-open-call') {
+        void tick();
+      }
+      if (event.data?.type === 'shop-call-decline' && typeof event.data.callId === 'string') {
+        answerTailorCall(event.data.callId);
+        setIncoming(null);
+        void respondToTailorCall(event.data.callId).catch(() => undefined);
+        void closeTailorCallNotifications();
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onPush);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      navigator.serviceWorker?.removeEventListener('message', onPush);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      stopTailorCallRing();
     };
-  }, [i18n.language, t]);
+  }, [i18n.language, location.pathname, navigate, t]);
 
-  if (!active) return null;
+  if (!incoming) return null;
+
+  const finish = () => {
+    answerTailorCall(incoming.id);
+    setIncoming(null);
+    void closeTailorCallNotifications();
+    void respondToTailorCall(incoming.id).catch(() => undefined);
+  };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-16 z-[80] px-4">
-      <div className="mx-auto max-w-3xl rounded-2xl bg-black px-4 py-3 text-center text-white shadow-lg">
-        <p className="text-lg font-bold">{t('sales.tailorCall.banner')}</p>
-        <p className="text-sm text-white/80">{t('sales.tailorCall.bannerDetail', { name: active.calledByName })}</p>
-      </div>
-    </div>
+    <IncomingCallScreen
+      callerName={incoming.calledByName}
+      onAnswer={finish}
+      onDecline={finish}
+    />
   );
 };
 
