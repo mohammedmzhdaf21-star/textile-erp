@@ -772,10 +772,9 @@ const escapeLabelText = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-/** Printed shelf tag: the QR image and the item code only. */
-export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
+/** Printed shelf tag: the QR image and the item code. Piece-cut labels also print the meter amount. */
+export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string, details: string[] = []) => {
   const safeId = escapeLabelText(itemId);
-  const safeQr = escapeLabelText(qrDataUrl);
   return `<!DOCTYPE html>
 <html>
   <head>
@@ -786,23 +785,69 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
       .qr { display: flex; justify-content: center; }
       .qr img { width: 240px; height: 240px; }
       .id { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; word-break: break-all; }
+      .detail { margin-top: 6px; text-align: center; font-size: 13px; }
       @media print { body { margin: 0; } .label { border: none; } }
     </style>
   </head>
   <body>
-    <div class="label">
-      <div class="qr"><img src="${safeQr}" alt="${safeId}" /></div>
-      <div class="id">${safeId}</div>
-    </div>
+    ${buildInventoryLabelBody(itemId, qrDataUrl, details)}
     <script>window.onload = () => { window.print(); };</script>
   </body>
 </html>`;
 };
 
-export function openPrintedLabel(itemId: string, qrDataUrl: string): boolean {
+export function openPrintedLabel(itemId: string, qrDataUrl: string, details: string[] = []): boolean {
   const popup = window.open('', '_blank', 'width=420,height=560');
   if (!popup) return false;
-  popup.document.write(buildInventoryLabelHtml(itemId, qrDataUrl));
+  popup.document.write(buildInventoryLabelHtml(itemId, qrDataUrl, details));
+  popup.document.close();
+  return true;
+}
+
+const buildInventoryLabelBody = (itemId: string, qrDataUrl: string, details: string[] = []) => {
+  const safeId = escapeLabelText(itemId);
+  const safeQr = escapeLabelText(qrDataUrl);
+  const detailHtml = details
+    .map((line) => `<div class="detail">${escapeLabelText(line)}</div>`)
+    .join('');
+  return `<div class="label">
+      <div class="qr"><img src="${safeQr}" alt="${safeId}" /></div>
+      <div class="id">${safeId}</div>
+      ${detailHtml}
+    </div>`;
+};
+
+export function openPrintedLabels(
+  labels: Array<{ itemId: string; qrDataUrl: string; details?: string[] }>
+): boolean {
+  if (labels.length === 0) return false;
+  if (labels.length === 1) {
+    return openPrintedLabel(labels[0].itemId, labels[0].qrDataUrl, labels[0].details ?? []);
+  }
+  const popup = window.open('', '_blank', 'width=460,height=720');
+  if (!popup) return false;
+  const sections = labels
+    .map((label) => buildInventoryLabelBody(label.itemId, label.qrDataUrl, label.details ?? []))
+    .join('');
+  popup.document.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <title>${escapeLabelText(labels.map((label) => label.itemId).join(' / '))}</title>
+    <style>
+      body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+      .label { border: 2px solid #111; border-radius: 16px; padding: 16px; max-width: 280px; margin-bottom: 24px; }
+      .qr { display: flex; justify-content: center; }
+      .qr img { width: 240px; height: 240px; }
+      .id { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; word-break: break-all; }
+      .detail { margin-top: 6px; text-align: center; font-size: 13px; }
+      @media print { body { margin: 0; } .label { border: none; page-break-after: always; } }
+    </style>
+  </head>
+  <body>
+    ${sections}
+    <script>window.onload = () => { window.print(); };</script>
+  </body>
+</html>`);
   popup.document.close();
   return true;
 }
@@ -817,6 +862,7 @@ export const printInventoryLabel = (input: {
   colorName: string;
   branchLabel: string;
   amountLabel: string;
+  details?: string[];
   labels: {
     title: string;
     familyCode: string;
@@ -827,5 +873,5 @@ export const printInventoryLabel = (input: {
     destination: string;
   };
 }) => {
-  return openPrintedLabel(input.itemId, input.qrDataUrl);
+  return openPrintedLabel(input.itemId, input.qrDataUrl, input.details ?? []);
 };
