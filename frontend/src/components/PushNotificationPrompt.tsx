@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AUTH_USER_UPDATED, getCurrentUser } from '../lib/auth';
 import { playTailorCallChime, unlockTailorCallSound } from '../lib/tailorCallAnnounce';
+import { fetchTailorCallSound } from '../lib/tailorCallSound';
 import {
   currentPushSubscription,
   enablePushNotifications,
@@ -80,6 +81,7 @@ const PushNotificationPrompt: React.FC = () => {
     setError(null);
     try {
       await unlockTailorCallSound();
+      await fetchTailorCallSound().catch(() => undefined);
       await playTailorCallChime();
       await showTailorCallTestNotification(t('sales.tailorCall.banner'), t('pushNotifications.testBody'));
     } catch {

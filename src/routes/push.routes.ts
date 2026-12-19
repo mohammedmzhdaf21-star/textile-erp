@@ -1,15 +1,38 @@
 import { Router, Request, Response } from 'express';
-import { authenticate } from '../middleware/authenticate';
+import { authenticate, requireRole } from '../middleware/authenticate';
 import {
   deletePushSubscription,
   getVapidKeys,
   parsePushSubscription,
   savePushSubscription,
 } from '../lib/webPush';
+import { getTailorCallSound, parseTailorCallSound, saveTailorCallSound, TAILOR_CALL_SOUNDS } from '../lib/tailorCallSound';
 
 const router = Router();
 
 router.use(authenticate);
+
+router.get('/sound', async (_req: Request, res: Response) => {
+  try {
+    const sound = await getTailorCallSound();
+    return res.status(200).json({ sound, sounds: TAILOR_CALL_SOUNDS });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to load the tailor call sound' });
+  }
+});
+
+router.put('/sound', requireRole('ADMIN', 'MANAGER', 'OWNER'), async (req: Request, res: Response) => {
+  try {
+    const sound = parseTailorCallSound(req.body?.sound);
+    if (!sound) {
+      return res.status(400).json({ error: 'Choose one of the tailor call sounds' });
+    }
+    await saveTailorCallSound(sound, req.user!.userId);
+    return res.status(200).json({ sound, message: 'Tailor call sound saved' });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'Failed to save the tailor call sound' });
+  }
+});
 
 router.get('/public-key', async (_req: Request, res: Response) => {
   try {

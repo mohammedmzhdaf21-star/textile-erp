@@ -1,5 +1,6 @@
 import * as webpush from 'web-push';
 import { prisma } from './prisma';
+import { getTailorCallSound } from './tailorCallSound';
 
 export type PushPayload = {
   title: string;
@@ -7,6 +8,7 @@ export type PushPayload = {
   tag: string;
   url: string;
   callId?: string;
+  sound?: string;
 };
 
 type VapidKeys = {
@@ -119,13 +121,17 @@ export async function deletePushSubscription(employeeId: string, endpoint: strin
   });
 }
 
-export function tailorCallPushPayload(call: { id: string; calledByName: string }): PushPayload {
+export function tailorCallPushPayload(
+  call: { id: string; calledByName: string },
+  sound = 'chime'
+): PushPayload {
   return {
     title: 'بەرگدروو، وەرە بۆ فرۆشتن',
     body: `Tailor, come to sales. Called by ${call.calledByName}`,
     tag: `tailor-call-${call.id}`,
     url: '/',
     callId: call.id,
+    sound,
   };
 }
 
@@ -169,8 +175,9 @@ export async function sendTailorCallPush(call: { id: string; calledByName: strin
     where: { isTailor: true, isActive: true, deletedAt: null },
     select: { id: true },
   });
+  const sound = await getTailorCallSound();
   return sendPushToEmployees(
     tailors.map((tailor) => tailor.id),
-    tailorCallPushPayload(call)
+    tailorCallPushPayload(call, sound)
   );
 }

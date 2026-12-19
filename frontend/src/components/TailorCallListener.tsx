@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { announceTailorCall, wasTailorCallHeard } from '../lib/tailorCallAnnounce';
 import { fetchLatestTailorCalls, type TailorCall } from '../lib/tailorCallApi';
+import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
 const TailorCallListener: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -12,6 +13,7 @@ const TailorCallListener: React.FC = () => {
 
     const tick = async () => {
       try {
+        await fetchTailorCallSound().catch(() => undefined);
         const calls = await fetchLatestTailorCalls();
         if (stopped) return;
         const newest = calls[0] ?? null;

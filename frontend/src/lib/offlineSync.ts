@@ -386,6 +386,7 @@ const PREFETCH_PATHS = [
   '/plain-cloth',
   '/notifications',
   '/notifications/unread-count',
+  '/push/sound',
   '/greeting-queue/state',
   '/commissions/settings',
   '/trustees',

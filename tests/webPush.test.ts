@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parsePushSubscription, tailorCallPushPayload } from '../src/lib/webPush';
+import { parseTailorCallSound } from '../src/lib/tailorCallSound';
 
 describe('web push subscriptions', () => {
   it('accepts a browser push subscription and rejects an incomplete one', () => {
@@ -25,5 +26,12 @@ describe('web push subscriptions', () => {
     assert.equal(payload.callId, 'call-1');
     assert.match(payload.body, /Ava/);
     assert.match(payload.title, /بەرگدروو/);
+    assert.equal(payload.sound, 'chime');
+  });
+
+  it('keeps the admin sound choice on the tailor call notification', () => {
+    assert.equal(parseTailorCallSound('bell'), 'bell');
+    assert.equal(parseTailorCallSound('unknown'), null);
+    assert.equal(tailorCallPushPayload({ id: 'call-2', calledByName: 'Ava' }, 'alert').sound, 'alert');
   });
 });

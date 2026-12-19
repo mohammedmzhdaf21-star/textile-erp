@@ -20,6 +20,7 @@ import TrusteeCommission from './pages/TrusteeCommission';
 import SaleDetail from './pages/SaleDetail';
 import EmployeeAccounts from './pages/EmployeeAccounts';
 import BranchesPage from './pages/Branches';
+import NotificationSoundPage from './pages/NotificationSound';
 import ItemPricing from './pages/ItemPricing';
 import PlainClothPricing from './pages/PlainClothPricing';
 import SalesCommission from './pages/SalesCommission';
@@ -291,6 +292,14 @@ function App() {
           element={
             <ProtectedLayout>
               <BranchesPage />
+            </ProtectedLayout>
+          }
+        />
+        <Route
+          path="/notification-sound"
+          element={
+            <ProtectedLayout>
+              <NotificationSoundPage />
             </ProtectedLayout>
           }
         />

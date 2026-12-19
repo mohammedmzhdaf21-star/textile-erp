@@ -26,6 +26,31 @@
     "testing": "Testing…",
     "testBody": "This is a test. A real tailor call will look and sound like this."
   },
+  "notificationSound": {
+    "title": "Notification sound",
+    "subtitle": "Choose the sound the tailor hears when sales calls them. Preview a sound, then save it for every tailor device.",
+    "preview": "Preview",
+    "save": "Save sound",
+    "saving": "Saving…",
+    "saved": "The tailor call sound is saved.",
+    "saveFailed": "The sound could not be saved.",
+    "loadFailed": "The current sound could not be loaded.",
+    "adminOnly": "Only an admin can choose the notification sound.",
+    "sounds": {
+      "chime": "Chime",
+      "bell": "Bell",
+      "alert": "Alert",
+      "knock": "Knock",
+      "voice": "Voice only"
+    },
+    "soundHints": {
+      "chime": "Two rising tones, then the spoken call.",
+      "bell": "A ringing bell.",
+      "alert": "A short repeating alert.",
+      "knock": "A knocking sound.",
+      "voice": "The spoken call with no tone."
+    }
+  },
   "offline": {
     "title": "Offline",
     "saved": "This action is on the other shop phones now, even with no internet. Any phone that can reach the shop passes it on.",
@@ -200,6 +225,7 @@
     "newItem": "New Item",
     "employeeAccounts": "Employee Accounts",
     "branches": "Branches",
+    "notificationSound": "Notification sound",
     "activityHistory": "Activity History",
     "attendance": "Attendance",
     "attendanceQr": "Branch QR (Tablet)",
