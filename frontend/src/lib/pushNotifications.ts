@@ -55,12 +55,11 @@ export async function showTailorCallTestNotification(title: string, body: string
     icon: '/kutali-mzhda-logo.jpg',
     badge: '/kutali-mzhda-logo.jpg',
     tag: 'tailor-call-test',
-    renotify: true,
     requireInteraction: true,
     silent: false,
     vibrate: [280, 120, 280, 120, 520],
     data: { url: '/' },
-  });
+  } as NotificationOptions);
 }
 
 async function savePushSubscription() {

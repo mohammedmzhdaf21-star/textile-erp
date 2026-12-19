@@ -30,12 +30,11 @@ const TailorCallListener: React.FC = () => {
                   icon: '/kutali-mzhda-logo.jpg',
                   badge: '/kutali-mzhda-logo.jpg',
                   tag: `tailor-call-${call.id}`,
-                  renotify: true,
                   requireInteraction: true,
                   silent: false,
                   vibrate: [280, 120, 280, 120, 520],
                   data: { url: '/' },
-                })
+                } as NotificationOptions)
               );
             }
           }
