@@ -9,7 +9,7 @@ export type TailorCall = {
   createdAt: string;
 };
 
-const CALL_WINDOW_MS = 90_000;
+const CALL_WINDOW_MS = 180_000;
 const MAX_CALLS = 40;
 
 let calls: TailorCall[] = [];

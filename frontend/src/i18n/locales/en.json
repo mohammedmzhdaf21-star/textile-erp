@@ -6,7 +6,7 @@
   },
   "pushNotifications": {
     "title": "Turn on call notifications on this device",
-    "hint": "Do these steps on the phone or computer the tailor is using. After that, a tailor call can show and ring with sound when this device is locked, the app is closed, or another app is open.",
+    "hint": "Do these steps on the phone or computer the tailor is using. After that, a tailor call can ring even if the tailor has not opened the shop. Tap the incoming call to open the full call screen.",
     "enable": "Allow notifications",
     "enabling": "Turning on…",
     "denied": "Notifications are blocked on this device. Open the browser or phone settings, allow notifications for this shop, then tap Allow notifications again.",

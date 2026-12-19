@@ -195,6 +195,22 @@ self.addEventListener('push', (event) => {
       );
       clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       if (shopInFront) return;
+      for (const client of clients) {
+        if ('focus' in client) {
+          try {
+            await client.focus();
+          } catch {
+            // The phone keeps the other app in front until the tailor taps the call.
+          }
+        }
+      }
+      if (clients.length === 0) {
+        try {
+          await self.clients.openWindow(payload.url || '/');
+        } catch {
+          // Most phones only open the shop after the tailor taps the incoming call.
+        }
+      }
       await self.registration.showNotification(title, {
         body: payload.body || '',
         icon: '/kutali-mzhda-logo.jpg',
