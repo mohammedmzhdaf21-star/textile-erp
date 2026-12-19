@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v17';
+const SHELL_CACHE = 'textile-erp-shell-v18';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -183,6 +183,10 @@ function isIncomingCallUrl(url) {
   return String(url || '').includes('incoming-call');
 }
 
+function isApplePhone() {
+  return /iPhone|iPad|iPod/.test(self.navigator.userAgent || '');
+}
+
 async function openIncomingCallScreen(callUrl, payload) {
   const absoluteUrl = new URL(callUrl, self.location.origin).href;
   const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -266,17 +270,21 @@ self.addEventListener('push', (event) => {
           client.visibilityState === 'visible' &&
           client.focused
       );
-      if (shopInFront) return;
-      const opened = await openIncomingCallScreen(callUrl, payload);
-      if (opened) {
+      if (!shopInFront) {
+        await openIncomingCallScreen(callUrl, payload);
+      }
+      // A locked or closed phone can keep a hidden shop window. Moving that window
+      // does not put the dark call screen on the closed screen, so the call still
+      // has to appear there. iPhone also turns notifications off if a push shows nothing.
+      if (!shopInFront || isApplePhone()) {
         const existing = await self.registration.getNotifications();
         existing.forEach((notification) => {
-          if (String(notification.tag || '').startsWith('tailor-call-')) notification.close();
+          if (String(notification.tag || '').startsWith('tailor-call-') && notification.tag !== payload.tag) {
+            notification.close();
+          }
         });
-        return;
+        await showIncomingCallNotification(title, body, payload, callUrl);
       }
-      // No shop window could open the dark call screen, so the closed phone still has to ring.
-      await showIncomingCallNotification(title, body, payload, callUrl);
     })()
   );
 });

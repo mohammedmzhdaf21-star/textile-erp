@@ -18,14 +18,20 @@ const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({
 
   useEffect(() => {
     if (!navigator.serviceWorker) return;
-    void navigator.serviceWorker.ready
-      .then((registration) => registration.getNotifications())
-      .then((notes) => {
-        notes.forEach((note) => {
-          if (String(note.tag || '').startsWith('tailor-call-')) note.close();
-        });
-      })
-      .catch(() => undefined);
+    const closeVisibleCallNotes = () => {
+      if (document.visibilityState !== 'visible') return;
+      void navigator.serviceWorker.ready
+        .then((registration) => registration.getNotifications())
+        .then((notes) => {
+          notes.forEach((note) => {
+            if (String(note.tag || '').startsWith('tailor-call-')) note.close();
+          });
+        })
+        .catch(() => undefined);
+    };
+    closeVisibleCallNotes();
+    document.addEventListener('visibilitychange', closeVisibleCallNotes);
+    return () => document.removeEventListener('visibilitychange', closeVisibleCallNotes);
   }, []);
 
   return (

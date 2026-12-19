@@ -147,13 +147,16 @@
       document.getElementById('answer').addEventListener('click', finish);
       document.getElementById('decline').addEventListener('click', finish);
       document.getElementById('shop').addEventListener('click', () => location.replace('/dashboard'));
-      if (navigator.serviceWorker) {
+      function closeVisibleCallNotes() {
+        if (document.visibilityState !== 'visible' || !navigator.serviceWorker) return;
         navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((notes) => {
           notes.forEach((note) => {
             if (String(note.tag || '').startsWith('tailor-call-')) note.close();
           });
         }).catch(() => undefined);
       }
+      document.addEventListener('visibilitychange', closeVisibleCallNotes);
+      closeVisibleCallNotes();
       tick().catch(() => undefined);
       setInterval(() => tick().catch(() => undefined), 2000);
       setInterval(() => { if (currentCall) ring(); }, 1800);

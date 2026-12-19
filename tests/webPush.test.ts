@@ -43,13 +43,15 @@ describe('web push subscriptions', () => {
 
   it('shows the incoming call on a closed phone even if a hidden shop window is still open', () => {
     const sw = readFileSync(new URL('../frontend/public/sw.js', import.meta.url), 'utf8');
-    assert.match(sw, /textile-erp-shell-v17/);
+    const callPage = readFileSync(new URL('../frontend/public/incoming-call.html', import.meta.url), 'utf8');
+    assert.match(sw, /textile-erp-shell-v18/);
     assert.match(sw, /startsWith\(self.location.origin\)/);
-    assert.match(sw, /const opened = await openIncomingCallScreen/);
-    assert.match(sw, /if \(opened\)/);
+    assert.match(sw, /openIncomingCallScreen/);
     assert.match(sw, /showIncomingCallNotification/);
-    assert.match(sw, /if \(shopInFront\) return;/);
-    assert.doesNotMatch(sw, /applePhone/);
+    assert.match(sw, /if \(!shopInFront \|\| isApplePhone\(\)\)/);
+    assert.match(sw, /iPhone\|iPad\|iPod/);
+    assert.match(callPage, /visibilityState !== 'visible'/);
+    assert.match(sw, /notification.tag !== payload.tag/);
   });
 
   it('keeps the admin sound choice on the tailor call notification', () => {
