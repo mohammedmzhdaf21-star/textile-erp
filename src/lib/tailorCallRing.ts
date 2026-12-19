@@ -21,9 +21,13 @@ export function startTailorCallRinging(call: { id: string; calledByName: string 
     }
     const currentRing = ring;
     ring += 1;
-    void sendTailorCallPush(call, currentRing).catch((error) => {
-      console.error('Failed to send tailor call notification', error);
-    });
+    void sendTailorCallPush(call, currentRing)
+      .then((result) => {
+        console.log(`Tailor call push sent ${result.sent} removed ${result.removed}`);
+      })
+      .catch((error) => {
+        console.error('Failed to send tailor call notification', error);
+      });
   };
 
   sendRing();

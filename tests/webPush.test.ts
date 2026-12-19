@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { parsePushSubscription, tailorCallPushPayload } from '../src/lib/webPush';
 import { parseTailorCallSound } from '../src/lib/tailorCallSound';
@@ -38,6 +39,16 @@ describe('web push subscriptions', () => {
     const accepted = withAcceptedTailorCall({}, 'tailor-1', '2026-12-19T00:00:00.000Z');
     assert.equal(hasAcceptedTailorCall(accepted, 'tailor-1'), true);
     assert.equal(hasAcceptedTailorCall(accepted, 'tailor-2'), false);
+  });
+
+  it('shows the incoming call on a closed phone even if a hidden shop window is still open', () => {
+    const sw = readFileSync(new URL('../frontend/public/sw.js', import.meta.url), 'utf8');
+    assert.match(sw, /textile-erp-shell-v16/);
+    assert.match(sw, /startsWith\(self.location.origin\)/);
+    assert.match(sw, /if \(!shopInFront \|\| applePhone\)/);
+    assert.match(sw, /showIncomingCallNotification/);
+    assert.doesNotMatch(sw, /if \(callScreenOpen\)/);
+    assert.doesNotMatch(sw, /if \(shopInFront\) return;/);
   });
 
   it('keeps the admin sound choice on the tailor call notification', () => {

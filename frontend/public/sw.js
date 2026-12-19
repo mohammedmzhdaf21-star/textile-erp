@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v15';
+const SHELL_CACHE = 'textile-erp-shell-v16';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -220,6 +220,32 @@ async function openIncomingCallScreen(callUrl, payload) {
   }
 }
 
+async function showIncomingCallNotification(title, body, payload, callUrl) {
+  const notification = {
+    body,
+    icon: '/incoming-call-screen.png',
+    badge: '/kutali-mzhda-logo.jpg',
+    image: payload.image || '/incoming-call-screen.png',
+    tag: payload.tag || 'textile-erp',
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
+    actions: [
+      { action: 'decline', title: 'Decline' },
+      { action: 'answer', title: 'Answer' },
+    ],
+    data: { url: callUrl, callId: payload.callId || '' },
+  };
+  try {
+    await self.registration.showNotification(title, notification);
+  } catch {
+    delete notification.image;
+    delete notification.actions;
+    await self.registration.showNotification(title, notification);
+  }
+}
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
@@ -235,36 +261,20 @@ self.addEventListener('push', (event) => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       const shopInFront = clients.some(
-        (client) => client.visibilityState === 'visible' && client.focused
+        (client) =>
+          String(client.url || '').startsWith(self.location.origin) &&
+          client.visibilityState === 'visible' &&
+          client.focused
       );
-      if (shopInFront) return;
-      const opened = await openIncomingCallScreen(callUrl, payload);
-      const afterOpen = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const callScreenOpen = opened || afterOpen.some((client) => isIncomingCallUrl(client.url));
-      if (callScreenOpen) {
-        const existing = await self.registration.getNotifications();
-        existing.forEach((notification) => {
-          if (String(notification.tag || '').startsWith('tailor-call-')) notification.close();
-        });
-        return;
+      const applePhone = /iPhone|iPad|iPod/.test(self.navigator.userAgent || '');
+      if (!shopInFront) {
+        await openIncomingCallScreen(callUrl, payload);
       }
-      const notification = {
-        body,
-        icon: '/incoming-call-screen.png',
-        badge: '/kutali-mzhda-logo.jpg',
-        image: payload.image || '/incoming-call-screen.png',
-        tag: payload.tag || 'textile-erp',
-        renotify: true,
-        requireInteraction: true,
-        silent: false,
-        vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
-        data: { url: callUrl, callId: payload.callId || '' },
-      };
-      try {
-        await self.registration.showNotification(title, notification);
-      } catch {
-        delete notification.image;
-        await self.registration.showNotification(title, notification);
+      // A closed or locked phone can keep a hidden shop window. Moving that window
+      // does not put the call on the closed screen, so the call still has to appear there.
+      // iPhone also turns notifications off if a push arrives and nothing is shown.
+      if (!shopInFront || applePhone) {
+        await showIncomingCallNotification(title, body, payload, callUrl);
       }
     })()
   );
