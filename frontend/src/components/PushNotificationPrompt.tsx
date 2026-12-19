@@ -108,7 +108,7 @@ const PushNotificationPrompt: React.FC = () => {
   }
 
   return (
-    <div className="mx-4 mt-3 rounded-2xl border border-black bg-black px-4 py-3 text-white shadow-sm">
+    <div className="sticky top-0 z-[70] mx-4 mt-3 rounded-2xl border border-black bg-black px-4 py-3 text-white shadow-sm">
       <p className="text-sm font-bold">{t('pushNotifications.title')}</p>
       <p className="mt-1 text-sm text-white/80">{t('pushNotifications.hint')}</p>
       <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-white/90">
@@ -135,16 +135,14 @@ const PushNotificationPrompt: React.FC = () => {
         <p className="mt-2 text-sm text-amber-200">{t('pushNotifications.unsupported')}</p>
       ) : null}
       {error ? <p className="mt-2 text-sm font-semibold text-red-300">{error}</p> : null}
-      {supported && !iosNeedsHomeScreen ? (
-        <button
-          type="button"
-          onClick={() => void enable()}
-          disabled={busy}
-          className="mt-3 rounded-xl bg-white px-4 py-2 text-sm font-bold text-black disabled:bg-white/40"
-        >
-          {busy ? t('pushNotifications.enabling') : t('pushNotifications.enable')}
-        </button>
-      ) : null}
+      <button
+        type="button"
+        onClick={() => void enable()}
+        disabled={busy}
+        className="mt-3 rounded-xl bg-white px-4 py-2 text-sm font-bold text-black disabled:bg-white/40"
+      >
+        {busy ? t('pushNotifications.enabling') : t('pushNotifications.enable')}
+      </button>
     </div>
   );
 };

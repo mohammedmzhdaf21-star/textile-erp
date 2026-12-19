@@ -12,7 +12,7 @@
     "denied": "Notifications are blocked on this device. Open the browser or phone settings, allow notifications for this shop, then tap Allow notifications again.",
     "failed": "Notifications could not be turned on.",
     "unsupported": "This browser cannot receive shop notifications. Open the shop in Chrome on Android, or add it to the Home Screen on iPhone or iPad.",
-    "iosHomeScreen": "On iPhone or iPad, Safari can receive the call only after this shop is added to the Home Screen.",
+    "iosHomeScreen": "On iPhone or iPad, add this shop to the Home Screen, open it from that icon, sign in as the tailor, then tap Allow notifications.",
     "stepOpen": "Keep this shop open on the tailor device.",
     "stepAllow": "Tap Allow notifications on this screen.",
     "stepPhoneAllow": "When the phone or browser asks, tap Allow.",

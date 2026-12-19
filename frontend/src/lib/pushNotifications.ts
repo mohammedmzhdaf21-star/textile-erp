@@ -83,8 +83,11 @@ async function savePushSubscription() {
 
 export async function enablePushNotifications() {
   await unlockTailorCallSound();
+  if (isIosBrowser() && !isStandaloneApp()) {
+    throw new Error('ios-home-screen');
+  }
   if (!pushNotificationsSupported()) {
-    throw new Error(isIosBrowser() && !isStandaloneApp() ? 'ios-home-screen' : 'unsupported');
+    throw new Error('unsupported');
   }
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') {
