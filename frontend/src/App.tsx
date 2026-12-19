@@ -28,6 +28,7 @@ import ActivityHistory from './pages/ActivityHistory';
 import ActivityHistoryDetail from './pages/ActivityHistoryDetail';
 import Attendance from './pages/Attendance';
 import AttendanceCheckIn from './pages/AttendanceCheckIn';
+import AttendancePhotos from './pages/AttendancePhotos';
 import CustomerQueue from './pages/CustomerQueue';
 import Tailors from './pages/Tailors';
 import { AUTH_USER_UPDATED, getCurrentUser, isAuthenticated, refreshCurrentUser } from './lib/auth';
@@ -210,6 +211,14 @@ function App() {
           element={
             <ProtectedLayout>
               <AttendanceCheckIn />
+            </ProtectedLayout>
+          }
+        />
+        <Route
+          path="/attendance/photos"
+          element={
+            <ProtectedLayout>
+              <AttendancePhotos />
             </ProtectedLayout>
           }
         />

@@ -52,6 +52,17 @@ export function parseAttendanceQrValue(raw: string): ParsedAttendanceQr | null {
   return null;
 }
 
+export function parseCheckoutQrValue(raw: string): ParsedAttendanceQr | null {
+  const cleaned = raw.replace(INVISIBLE_CHARS, '').replace(/[\r\n\t]+/g, '').trim();
+  const pipeMatch = cleaned.match(/^OUT\|([A-Z]\d{3})\|(\d{4}-\d{2}-\d{2})\|([a-f0-9]+)$/i);
+  if (!pipeMatch) return null;
+  return {
+    branchId: pipeMatch[1].toUpperCase(),
+    attendanceDay: pipeMatch[2],
+    token: pipeMatch[3].toLowerCase(),
+  };
+}
+
 /** Normalize raw QR / barcode text into an inventory item ID or search query. */
 export function normalizeQrScanValue(raw: string): string {
   let value = raw

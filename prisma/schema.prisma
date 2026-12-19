@@ -797,6 +797,9 @@ model AttendanceRecord {
   branch        Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
   attendanceDay String   @db.VarChar(10)
   checkedInAt   DateTime @default(now())
+  checkInPhoto  String?  @db.Text
+  checkedOutAt  DateTime?
+  checkOutPhoto String?  @db.Text
 
   @@unique([employeeId, branchId, attendanceDay])
   @@index([branchId, attendanceDay])
@@ -808,6 +811,7 @@ model BranchGreetingQueue {
   branchId                  String   @id @db.VarChar(5)
   branch                    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
   currentIndex              Int      @default(0)
+  currentEmployeeId         String?
   maghribSnapshotIndex      Int?
   maghribSnapshotEmployeeId String?
   maghribSnapshotDay        String?  @db.VarChar(10)

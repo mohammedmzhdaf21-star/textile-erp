@@ -47,10 +47,19 @@ async function assertBranch(branchId: string) {
 }
 
 export async function listBranchQueueEmployees(branchId: string): Promise<QueueEmployee[]> {
+  const attendanceDay = getAttendanceDayKey();
+  const present = await prisma.attendanceRecord.findMany({
+    where: { branchId, attendanceDay, checkedOutAt: null },
+    select: { employeeId: true },
+  });
+  const presentIds = present.map((row) => row.employeeId);
+  if (presentIds.length === 0) return [];
+
   const links = await prisma.branchEmployee.findMany({
     where: {
       branchId,
       isActive: true,
+      employeeId: { in: presentIds },
       employee: {
         isActive: true,
         deletedAt: null,
@@ -66,6 +75,38 @@ export async function listBranchQueueEmployees(branchId: string): Promise<QueueE
   });
 
   return links.map((link) => link.employee);
+}
+
+function queueIndex(queue: QueueEmployee[], currentEmployeeId: string | null | undefined, currentIndex: number) {
+  if (currentEmployeeId) {
+    const found = queue.findIndex((employee) => employee.id === currentEmployeeId);
+    if (found >= 0) return found;
+  }
+  return currentIndex;
+}
+
+export async function handOffQueueIfCurrent(branchId: string, employeeId: string) {
+  const queue = await listBranchQueueEmployees(branchId);
+  const row = await getOrCreateQueueRow(branchId);
+  const index = queueIndex(queue, row.currentEmployeeId, row.currentIndex);
+  const { current, normalizedIndex } = pickCurrentAndNext(queue, index);
+  if (!current || current.id !== employeeId) {
+    if (current && row.currentEmployeeId !== current.id) {
+      await prisma.branchGreetingQueue.update({
+        where: { branchId },
+        data: { currentEmployeeId: current.id, currentIndex: normalizedIndex },
+      });
+    }
+    return;
+  }
+  const next = queue.length > 1 ? queue[(normalizedIndex + 1) % queue.length] : null;
+  await prisma.branchGreetingQueue.update({
+    where: { branchId },
+    data: {
+      currentEmployeeId: next?.id ?? null,
+      currentIndex: next ? queue.findIndex((employee) => employee.id === next.id) : 0,
+    },
+  });
 }
 
 export function pickCurrentAndNext(queue: QueueEmployee[], currentIndex: number) {
@@ -249,7 +290,10 @@ export async function getGreetingQueueState(input: {
   const branch = await assertBranch(input.branchId);
   const queue = await listBranchQueueEmployees(input.branchId);
   const row = await getOrCreateQueueRow(input.branchId, now);
-  const { current, next, normalizedIndex } = pickCurrentAndNext(queue, row.currentIndex);
+  const { current, next, normalizedIndex } = pickCurrentAndNext(
+    queue,
+    queueIndex(queue, row.currentEmployeeId, row.currentIndex)
+  );
 
   const attendanceDayKey = getAttendanceDayKey(now, ATTENDANCE_TIMEZONE);
   const { validFrom } = getAttendanceWindow(attendanceDayKey, ATTENDANCE_TIMEZONE);
@@ -287,11 +331,14 @@ export async function advanceGreetingQueue(input: {
   const queue = await listBranchQueueEmployees(input.branchId);
 
   if (queue.length === 0) {
-    throw new Error('No sales employees are assigned to this branch');
+    throw new Error('No one is checked in at this branch');
   }
 
   const row = await getOrCreateQueueRow(input.branchId, now);
-  const { current, normalizedIndex } = pickCurrentAndNext(queue, row.currentIndex);
+  const { current, normalizedIndex } = pickCurrentAndNext(
+    queue,
+    queueIndex(queue, row.currentEmployeeId, row.currentIndex)
+  );
 
   if (!current) {
     throw new Error('Queue is empty');
@@ -314,7 +361,7 @@ export async function advanceGreetingQueue(input: {
   const nextIndex = (normalizedIndex + 1) % queue.length;
   await prisma.branchGreetingQueue.update({
     where: { branchId: input.branchId },
-    data: { currentIndex: nextIndex },
+    data: { currentIndex: nextIndex, currentEmployeeId: queue[nextIndex]?.id ?? null },
   });
 
   await writeAuditLog({

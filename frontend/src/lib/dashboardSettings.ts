@@ -69,6 +69,7 @@ export const dashboardSections: Array<{ key: DashboardSectionKey; labelKey: stri
   { key: 'activityHistory', labelKey: 'nav.activityHistory', route: '/activity-history' },
   { key: 'attendance', labelKey: 'nav.attendanceQr', route: '/attendance' },
   { key: 'attendanceCheckIn', labelKey: 'nav.attendanceCheckIn', route: '/attendance/check-in' },
+  { key: 'attendanceCheckIn', labelKey: 'nav.attendancePhotos', route: '/attendance/photos' },
   { key: 'customerQueue', labelKey: 'nav.customerQueue', route: '/customer-queue' },
   { key: 'tailors', labelKey: 'nav.tailors', route: '/tailors' },
 ];

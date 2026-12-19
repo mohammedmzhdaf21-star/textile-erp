@@ -6,6 +6,7 @@ import { parseAllowedSections, roleHasFullAccess } from './employeeSections';
 export const ATTENDANCE_RESET_HOUR = 6;
 export const ATTENDANCE_TIMEZONE = process.env.ATTENDANCE_TIMEZONE || 'Asia/Baghdad';
 export const ATTENDANCE_QR_PREFIX = 'ATT';
+export const CHECKOUT_QR_PREFIX = 'OUT';
 
 type ZonedParts = {
   year: string;
@@ -138,6 +139,20 @@ export function buildAttendanceQrValue(branchId: string, attendanceDay: string, 
   return `${ATTENDANCE_QR_PREFIX}|${branchId}|${attendanceDay}|${token}`;
 }
 
+export function buildCheckoutQrValue(branchId: string, attendanceDay: string, token: string) {
+  return `${CHECKOUT_QR_PREFIX}|${branchId}|${attendanceDay}|${token}`;
+}
+
+export function readAttendancePhoto(value: unknown) {
+  if (typeof value !== 'string' || !value.startsWith('data:image/jpeg;base64,')) {
+    throw new Error('A front-camera photo is required');
+  }
+  if (value.length > 1_500_000) {
+    throw new Error('The photo is too large');
+  }
+  return value;
+}
+
 export function parseAttendanceQrValue(raw: string): {
   branchId: string;
   attendanceDay: string;
@@ -186,12 +201,20 @@ export function parseAttendanceQrValue(raw: string): {
   return null;
 }
 
-async function getEmployeeBranchIds(employeeId: string): Promise<string[]> {
-  const links = await prisma.branchEmployee.findMany({
-    where: { employeeId, isActive: true, branch: { isActive: true, deletedAt: null } },
-    select: { branchId: true },
-  });
-  return links.map((link) => link.branchId);
+export function parseCheckoutQrValue(raw: string): {
+  branchId: string;
+  attendanceDay: string;
+  token: string;
+} | null {
+  const cleaned = raw.trim().replace(/[\r\n\t\uFEFF\u200B-\u200D\u2060\u00A0]/g, '');
+  if (!cleaned) return null;
+  const pipeMatch = cleaned.match(/^OUT\|([A-Z]\d{3})\|(\d{4}-\d{2}-\d{2})\|([a-f0-9]+)$/i);
+  if (!pipeMatch) return null;
+  return {
+    branchId: pipeMatch[1].toUpperCase(),
+    attendanceDay: pipeMatch[2],
+    token: pipeMatch[3].toLowerCase(),
+  };
 }
 
 async function assertBranchExists(branchId: string) {
@@ -271,11 +294,12 @@ export async function getOrCreateDailyAttendanceQr(branchId: string, now: Date =
   return formatDailyQr(saved, attendanceDay, validFrom, validUntil);
 }
 
-function formatDailyQr(
+async function formatDailyQr(
   row: {
     branchId: string;
     qrCodeValue: string;
     qrCodeDataUrl: string | null;
+    token: string;
     validFrom: Date;
     validUntil: Date;
   },
@@ -283,11 +307,19 @@ function formatDailyQr(
   validFrom: Date,
   validUntil: Date
 ) {
+  const checkoutQrCodeValue = buildCheckoutQrValue(row.branchId, attendanceDay, row.token);
+  const checkoutQrCodeDataUrl = await QRCode.toDataURL(checkoutQrCodeValue, {
+    errorCorrectionLevel: 'M',
+    margin: 1,
+    width: 480,
+  });
   return {
     branchId: row.branchId,
     attendanceDay,
     qrCodeValue: row.qrCodeValue,
     qrCodeDataUrl: row.qrCodeDataUrl,
+    checkoutQrCodeValue,
+    checkoutQrCodeDataUrl,
     validFrom: validFrom.toISOString(),
     validUntil: validUntil.toISOString(),
     renewsAt: validUntil.toISOString(),
@@ -296,16 +328,18 @@ function formatDailyQr(
   };
 }
 
-export async function recordAttendanceCheckIn(input: {
-  employeeId: string;
-  employeeRole: string;
-  qrValue: string;
-  now?: Date;
-}) {
-  const now = input.now ?? new Date();
-  const parsed = parseAttendanceQrValue(input.qrValue);
+async function assignEmployeeToBranch(employeeId: string, branchId: string) {
+  await prisma.branchEmployee.upsert({
+    where: { branchId_employeeId: { branchId, employeeId } },
+    create: { branchId, employeeId, isActive: true },
+    update: { isActive: true, deactivatedAt: null },
+  });
+}
+
+async function loadValidQr(qrValue: string, kind: 'in' | 'out', now: Date) {
+  const parsed = kind === 'in' ? parseAttendanceQrValue(qrValue) : parseCheckoutQrValue(qrValue);
   if (!parsed) {
-    throw new Error('Invalid attendance QR code');
+    throw new Error(kind === 'in' ? 'Invalid attendance QR code' : 'Invalid checkout QR code');
   }
 
   const currentDay = getAttendanceDayKey(now);
@@ -331,12 +365,20 @@ export async function recordAttendanceCheckIn(input: {
     throw new Error('Attendance QR code is outside the valid check-in window');
   }
 
-  if (!roleHasFullAccess(input.employeeRole)) {
-    const branchIds = await getEmployeeBranchIds(input.employeeId);
-    if (!branchIds.includes(parsed.branchId)) {
-      throw new Error('You are not assigned to this branch');
-    }
-  }
+  return { parsed, qrRow };
+}
+
+export async function recordAttendanceCheckIn(input: {
+  employeeId: string;
+  employeeRole: string;
+  qrValue: string;
+  photo: unknown;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const photo = readAttendancePhoto(input.photo);
+  const { parsed, qrRow } = await loadValidQr(input.qrValue, 'in', now);
+  await assignEmployeeToBranch(input.employeeId, parsed.branchId);
 
   const employee = await prisma.employee.findFirst({
     where: { id: input.employeeId, isActive: true, deletedAt: null },
@@ -356,11 +398,21 @@ export async function recordAttendanceCheckIn(input: {
     },
   });
 
-  if (existing) {
+  if (existing && !existing.checkedOutAt) {
+    const saved = existing.checkInPhoto
+      ? existing
+      : await prisma.attendanceRecord.update({
+          where: { id: existing.id },
+          data: { checkInPhoto: photo },
+        });
     return {
       alreadyCheckedIn: true as const,
-      record: formatAttendanceRecord(existing, employee.name, qrRow.branch.name),
+      record: formatAttendanceRecord(saved, employee.name, qrRow.branch.name),
     };
+  }
+
+  if (existing?.checkedOutAt) {
+    throw new Error('You already checked out of this branch today');
   }
 
   const record = await prisma.attendanceRecord.create({
@@ -369,6 +421,7 @@ export async function recordAttendanceCheckIn(input: {
       branchId: parsed.branchId,
       attendanceDay: parsed.attendanceDay,
       checkedInAt: now,
+      checkInPhoto: photo,
     },
   });
 
@@ -378,8 +431,80 @@ export async function recordAttendanceCheckIn(input: {
   };
 }
 
+export async function hasOpenCheckIn(employeeId: string, qrValue: string, now: Date = new Date()) {
+  const { parsed } = await loadValidQr(qrValue, 'out', now);
+  const existing = await prisma.attendanceRecord.findUnique({
+    where: {
+      employeeId_branchId_attendanceDay: {
+        employeeId,
+        branchId: parsed.branchId,
+        attendanceDay: parsed.attendanceDay,
+      },
+    },
+    select: { checkedOutAt: true },
+  });
+  return Boolean(existing && !existing.checkedOutAt);
+}
+
+export async function recordAttendanceCheckOut(input: {
+  employeeId: string;
+  qrValue: string;
+  photo: unknown;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const photo = readAttendancePhoto(input.photo);
+  const { parsed, qrRow } = await loadValidQr(input.qrValue, 'out', now);
+
+  const employee = await prisma.employee.findFirst({
+    where: { id: input.employeeId, isActive: true, deletedAt: null },
+    select: { id: true, name: true, email: true },
+  });
+  if (!employee) {
+    throw new Error('Account not found');
+  }
+
+  const existing = await prisma.attendanceRecord.findUnique({
+    where: {
+      employeeId_branchId_attendanceDay: {
+        employeeId: input.employeeId,
+        branchId: parsed.branchId,
+        attendanceDay: parsed.attendanceDay,
+      },
+    },
+  });
+
+  if (!existing) {
+    throw new Error('Check in at this branch before checking out');
+  }
+  if (existing.checkedOutAt) {
+    return {
+      alreadyCheckedOut: true as const,
+      record: formatAttendanceRecord(existing, employee.name, qrRow.branch.name),
+    };
+  }
+
+  const record = await prisma.attendanceRecord.update({
+    where: { id: existing.id },
+    data: { checkedOutAt: now, checkOutPhoto: photo },
+  });
+
+  return {
+    alreadyCheckedOut: false as const,
+    record: formatAttendanceRecord(record, employee.name, qrRow.branch.name),
+  };
+}
+
 function formatAttendanceRecord(
-  row: { id: string; branchId: string; attendanceDay: string; checkedInAt: Date },
+  row: {
+    id: string;
+    branchId: string;
+    attendanceDay: string;
+    checkedInAt: Date;
+    checkInPhoto?: string | null;
+    checkedOutAt?: Date | null;
+    checkOutPhoto?: string | null;
+  },
   employeeName: string,
   branchName: string
 ) {
@@ -390,6 +515,9 @@ function formatAttendanceRecord(
     employeeName,
     attendanceDay: row.attendanceDay,
     checkedInAt: row.checkedInAt.toISOString(),
+    checkInPhoto: row.checkInPhoto ?? null,
+    checkedOutAt: row.checkedOutAt ? row.checkedOutAt.toISOString() : null,
+    checkOutPhoto: row.checkOutPhoto ?? null,
   };
 }
 
@@ -438,5 +566,8 @@ export async function listAttendanceRecords(input: {
     employeeEmail: row.employee.email,
     attendanceDay: row.attendanceDay,
     checkedInAt: row.checkedInAt.toISOString(),
+    checkInPhoto: row.checkInPhoto,
+    checkedOutAt: row.checkedOutAt ? row.checkedOutAt.toISOString() : null,
+    checkOutPhoto: row.checkOutPhoto,
   }));
 }

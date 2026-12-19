@@ -15,6 +15,7 @@ import {
   type GreetingQueueEvent,
   type GreetingQueueState,
 } from '../lib/greetingQueueApi';
+import { fetchAttendanceRecords } from '../lib/attendanceApi';
 
 const defaultBranchForUser = (user: User | null): BranchDestinationCode => {
   if (user?.branchIds?.length) {
@@ -58,6 +59,17 @@ const CustomerQueue: React.FC = () => {
       setLoading(false);
     }
   }, [branchId, t]);
+
+  useEffect(() => {
+    if (isAdmin) return;
+    void fetchAttendanceRecords()
+      .then((records) => {
+        const open = records.find((record) => !record.checkedOutAt);
+        const code = open ? BRANCH_CODE_BY_ID[open.branchId] : undefined;
+        if (code) setSelectedBranch(code as BranchDestinationCode);
+      })
+      .catch(() => undefined);
+  }, [isAdmin]);
 
   useEffect(() => {
     setLoading(true);
@@ -127,18 +139,26 @@ const CustomerQueue: React.FC = () => {
             </p>
           )}
         </div>
-        <label className="block text-sm font-medium text-gray-700">{t('customerQueue.branch')}</label>
-        <select
-          className="mt-2 w-full max-w-xs rounded-lg border border-gray-300 px-3 py-2"
-          value={selectedBranch}
-          onChange={(event) => setSelectedBranch(event.target.value as BranchDestinationCode)}
-        >
-          {BRANCH_DESTINATIONS.map((branch) => (
-            <option key={branch.code} value={branch.code}>
-              {getBranchLabel(t, branch.code)} ({branch.id})
-            </option>
-          ))}
-        </select>
+        {isAdmin ? (
+          <>
+            <label className="block text-sm font-medium text-gray-700">{t('customerQueue.branch')}</label>
+            <select
+              className="mt-2 w-full max-w-xs rounded-lg border border-gray-300 px-3 py-2"
+              value={selectedBranch}
+              onChange={(event) => setSelectedBranch(event.target.value as BranchDestinationCode)}
+            >
+              {BRANCH_DESTINATIONS.map((branch) => (
+                <option key={branch.code} value={branch.code}>
+                  {getBranchLabel(t, branch.code)} ({branch.id})
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <p className="text-sm font-medium text-gray-800">
+            {t('customerQueue.assignedBranch', { branch: branchLabel })}
+          </p>
+        )}
       </div>
 
       {error && (

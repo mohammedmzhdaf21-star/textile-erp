@@ -69,6 +69,7 @@ const navigation: Array<NavItem | NavGroup> = [
     items: [
       { to: '/attendance', labelKey: 'nav.attendanceQr', end: true },
       { to: '/attendance/check-in', labelKey: 'nav.attendanceCheckIn', end: true },
+      { to: '/attendance/photos', labelKey: 'nav.attendancePhotos', end: true },
     ],
   },
   { to: '/analytics', labelKey: 'nav.dataAnalysis', end: true },
