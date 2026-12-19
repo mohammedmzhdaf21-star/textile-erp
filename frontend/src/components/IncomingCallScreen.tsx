@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 type IncomingCallScreenProps = {
@@ -15,24 +15,6 @@ const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({
   onDecline,
 }) => {
   const { t } = useTranslation();
-
-  useEffect(() => {
-    if (!navigator.serviceWorker) return;
-    const closeVisibleCallNotes = () => {
-      if (document.visibilityState !== 'visible') return;
-      void navigator.serviceWorker.ready
-        .then((registration) => registration.getNotifications())
-        .then((notes) => {
-          notes.forEach((note) => {
-            if (String(note.tag || '').startsWith('tailor-call-')) note.close();
-          });
-        })
-        .catch(() => undefined);
-    };
-    closeVisibleCallNotes();
-    document.addEventListener('visibilitychange', closeVisibleCallNotes);
-    return () => document.removeEventListener('visibilitychange', closeVisibleCallNotes);
-  }, []);
 
   return (
     <div className="fixed left-0 top-0 z-[200] flex h-[100dvh] w-screen flex-col items-center justify-center bg-black px-6 text-white">

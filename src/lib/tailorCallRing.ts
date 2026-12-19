@@ -32,7 +32,6 @@ export function startTailorCallRinging(call: { id: string; calledByName: string 
 
   sendRing();
   const timer = setInterval(sendRing, RING_EVERY_MS);
-  timer.unref?.();
   timers.set(call.id, timer);
 }
 

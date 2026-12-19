@@ -38,6 +38,7 @@ import pushRoutes from './routes/push.routes';
 import branchRoutes from './routes/branches.routes';
 import deviceRoutes from './routes/devices.routes';
 import { authenticate } from './middleware/authenticate';
+import { resumeOpenTailorCallRinging } from './lib/tailorCallStore';
 import { bumpShopRevision, currentShopRevision } from './lib/shopLive';
 import { idempotency } from './lib/idempotency';
 import { refreshBranchCodeCache } from './lib/branches';
@@ -283,6 +284,12 @@ const server = app.listen(PORT, async () => {
     await refreshBranchCodeCache();
   } catch (error) {
     console.warn('Branch code cache failed to load:', error);
+  }
+
+  try {
+    await resumeOpenTailorCallRinging();
+  } catch (error) {
+    console.warn('Open tailor calls failed to resume:', error);
   }
 
   const migrationSteps: Array<[string, () => Promise<unknown>]> = [

@@ -159,7 +159,7 @@ export async function sendPushToEmployees(employeeIds: string[], payload: PushPa
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
           JSON.stringify(payload),
-          { TTL: 20, urgency: 'high' }
+          { TTL: 60, urgency: 'high' }
         );
         sent += 1;
       } catch (error) {

@@ -5,6 +5,7 @@ import IncomingCallScreen from '../components/IncomingCallScreen';
 import { getCurrentUser, isAuthenticated } from '../lib/auth';
 import { fetchTailorCallConsent } from '../lib/pushNotifications';
 import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
+import { closeTailorCallNotifications } from '../lib/tailorCallNotifications';
 import {
   answerTailorCall,
   startTailorCallRing,
@@ -44,6 +45,7 @@ const IncomingCallPage: React.FC = () => {
         setChecked(true);
         if (!newest) {
           stopTailorCallRing();
+          void closeTailorCallNotifications();
           return;
         }
         startTailorCallRing(newest.id, t('sales.tailorCall.speech'), i18n.language);
@@ -92,6 +94,7 @@ const IncomingCallPage: React.FC = () => {
     answerTailorCall(incoming.id);
     setIncoming(null);
     stopTailorCallRing();
+    void closeTailorCallNotifications();
     await respondToTailorCall(incoming.id).catch(() => undefined);
     navigate('/dashboard', { replace: true });
   };

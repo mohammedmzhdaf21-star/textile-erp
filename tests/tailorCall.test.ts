@@ -45,14 +45,15 @@ describe('tailor call', () => {
     assert.deepEqual(tailorCallsForViewer([call], true, false), []);
   });
 
-  it('drops a call after the announcement window', () => {
-    recordTailorCall({
+  it('keeps an unanswered call ringing after the old announcement window', () => {
+    const call = recordTailorCall({
       branchId: 'branch-a',
       calledById: 'emp-1',
       calledByName: 'Ava',
       createdAt: new Date(Date.now() - 240_000).toISOString(),
     });
-    assert.equal(listRecentTailorCalls().length, 0);
+    assert.equal(listRecentTailorCalls()[0]?.id, call.id);
+    assert.equal(isTailorCallOpen(call.id), true);
   });
 
   it('stops a closed-phone ring after the tailor answers', () => {

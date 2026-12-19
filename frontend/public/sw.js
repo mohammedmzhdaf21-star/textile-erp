@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v18';
+const SHELL_CACHE = 'textile-erp-shell-v19';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -277,13 +277,13 @@ self.addEventListener('push', (event) => {
       // does not put the dark call screen on the closed screen, so the call still
       // has to appear there. iPhone also turns notifications off if a push shows nothing.
       if (!shopInFront || isApplePhone()) {
+        await showIncomingCallNotification(title, body, payload, callUrl);
         const existing = await self.registration.getNotifications();
         existing.forEach((notification) => {
           if (String(notification.tag || '').startsWith('tailor-call-') && notification.tag !== payload.tag) {
             notification.close();
           }
         });
-        await showIncomingCallNotification(title, body, payload, callUrl);
       }
     })()
   );

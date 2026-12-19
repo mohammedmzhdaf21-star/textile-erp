@@ -10,6 +10,7 @@ import {
 } from '../lib/tailorCallAnnounce';
 import { fetchTailorCallConsent } from '../lib/pushNotifications';
 import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
+import { closeTailorCallNotifications } from '../lib/tailorCallNotifications';
 import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
 const TailorCallListener: React.FC = () => {
@@ -38,6 +39,7 @@ const TailorCallListener: React.FC = () => {
         setIncoming(newest);
         if (!newest) {
           stopTailorCallRing();
+          void closeTailorCallNotifications();
           return;
         }
         if (location.pathname !== '/incoming-call') {
@@ -65,6 +67,8 @@ const TailorCallListener: React.FC = () => {
       if (event.data?.type === 'shop-call-decline' && typeof event.data.callId === 'string') {
         answerTailorCall(event.data.callId);
         setIncoming(null);
+        void respondToTailorCall(event.data.callId).catch(() => undefined);
+        void closeTailorCallNotifications();
       }
     };
     navigator.serviceWorker?.addEventListener('message', onPush);
@@ -85,6 +89,7 @@ const TailorCallListener: React.FC = () => {
   const finish = () => {
     answerTailorCall(incoming.id);
     setIncoming(null);
+    void closeTailorCallNotifications();
     void respondToTailorCall(incoming.id).catch(() => undefined);
   };
 

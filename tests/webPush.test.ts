@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { parsePushSubscription, tailorCallPushPayload } from '../src/lib/webPush';
 import { parseTailorCallSound } from '../src/lib/tailorCallSound';
 import { acceptedTailorIds, hasAcceptedTailorCall, withAcceptedTailorCall } from '../src/lib/tailorCallConsent';
+import { parseOpenTailorCalls } from '../src/lib/tailorCallStore';
 
 describe('web push subscriptions', () => {
   it('accepts a browser push subscription and rejects an incomplete one', () => {
@@ -44,14 +45,46 @@ describe('web push subscriptions', () => {
   it('shows the incoming call on a closed phone even if a hidden shop window is still open', () => {
     const sw = readFileSync(new URL('../frontend/public/sw.js', import.meta.url), 'utf8');
     const callPage = readFileSync(new URL('../frontend/public/incoming-call.html', import.meta.url), 'utf8');
-    assert.match(sw, /textile-erp-shell-v18/);
+    assert.match(sw, /textile-erp-shell-v19/);
     assert.match(sw, /startsWith\(self.location.origin\)/);
     assert.match(sw, /openIncomingCallScreen/);
     assert.match(sw, /showIncomingCallNotification/);
     assert.match(sw, /if \(!shopInFront \|\| isApplePhone\(\)\)/);
     assert.match(sw, /iPhone\|iPad\|iPod/);
-    assert.match(callPage, /visibilityState !== 'visible'/);
+    assert.match(callPage, /closeCallNotes/);
+    assert.doesNotMatch(callPage, /visibilityState !== 'visible'/);
     assert.match(sw, /notification.tag !== payload.tag/);
+    const ring = readFileSync(new URL('../src/lib/tailorCallRing.ts', import.meta.url), 'utf8');
+    assert.match(ring, /RING_EVERY_MS = 5000/);
+    assert.doesNotMatch(ring, /unref/);
+  });
+
+  it('restores unanswered tailor calls so ringing can continue after a restart', () => {
+    assert.deepEqual(
+      parseOpenTailorCalls({
+        calls: [
+          {
+            id: 'call-9',
+            branchId: 'branch-a',
+            saleId: null,
+            calledById: 'emp-1',
+            calledByName: 'Ava',
+            createdAt: '2026-12-19T14:54:39.968Z',
+          },
+        ],
+      }),
+      [
+        {
+          id: 'call-9',
+          branchId: 'branch-a',
+          saleId: null,
+          calledById: 'emp-1',
+          calledByName: 'Ava',
+          createdAt: '2026-12-19T14:54:39.968Z',
+        },
+      ]
+    );
+    assert.deepEqual(parseOpenTailorCalls({}), []);
   });
 
   it('keeps the admin sound choice on the tailor call notification', () => {

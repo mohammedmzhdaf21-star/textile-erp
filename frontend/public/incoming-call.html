@@ -133,7 +133,10 @@
         const data = await response.json();
         const call = (data.calls || [])[0] || null;
         if (call) showCall(call);
-        else showEmpty();
+        else {
+          showEmpty();
+          closeCallNotes();
+        }
       }
 
       async function finish() {
@@ -141,22 +144,21 @@
         const id = currentCall.id;
         currentCall = null;
         await api('/tailor-calls/' + id + '/respond', { method: 'POST', body: '{}' }).catch(() => undefined);
+        closeCallNotes();
         location.replace('/dashboard');
       }
 
       document.getElementById('answer').addEventListener('click', finish);
       document.getElementById('decline').addEventListener('click', finish);
       document.getElementById('shop').addEventListener('click', () => location.replace('/dashboard'));
-      function closeVisibleCallNotes() {
-        if (document.visibilityState !== 'visible' || !navigator.serviceWorker) return;
+      function closeCallNotes() {
+        if (!navigator.serviceWorker) return;
         navigator.serviceWorker.ready.then((registration) => registration.getNotifications()).then((notes) => {
           notes.forEach((note) => {
             if (String(note.tag || '').startsWith('tailor-call-')) note.close();
           });
         }).catch(() => undefined);
       }
-      document.addEventListener('visibilitychange', closeVisibleCallNotes);
-      closeVisibleCallNotes();
       tick().catch(() => undefined);
       setInterval(() => tick().catch(() => undefined), 2000);
       setInterval(() => { if (currentCall) ring(); }, 1800);

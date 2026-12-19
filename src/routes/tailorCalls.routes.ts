@@ -9,6 +9,7 @@ import {
   tailorCallsForViewer,
 } from '../lib/tailorCall';
 import { startTailorCallRinging, stopTailorCallRinging } from '../lib/tailorCallRing';
+import { persistOpenTailorCalls } from '../lib/tailorCallStore';
 import { tailorHasAcceptedCall } from '../lib/tailorCallConsent';
 
 const router = Router();
@@ -46,6 +47,9 @@ router.post('/:id/respond', async (req: Request, res: Response) => {
 
   markTailorCallHandled(callId);
   stopTailorCallRinging(callId);
+  await persistOpenTailorCalls().catch((error) => {
+    console.error('Failed to save the answered tailor call', error);
+  });
   return res.status(200).json({ ok: true });
 });
 
@@ -88,6 +92,9 @@ router.post('/', async (req: Request, res: Response) => {
     });
     const tailorCount = await prisma.employee.count({
       where: { isTailor: true, isActive: true, deletedAt: null },
+    });
+    await persistOpenTailorCalls().catch((error) => {
+      console.error('Failed to save the open tailor call', error);
     });
     startTailorCallRinging(call);
 
