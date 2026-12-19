@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../lib/api';
 import { useTranslation } from 'react-i18next';
 import { formatCurrency } from '../lib/currency';
 import { BRANCH_ID_BY_CODE, getSalesBranches } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
+import { useShopLive } from '../lib/shopLive';
 import {
   createTrusteeRule,
   deleteTrusteeRule,
@@ -209,7 +210,9 @@ const TrusteeCommission: React.FC = () => {
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [salesByBranch, setSalesByBranch] = useState<Record<string, Sale[]>>(emptySalesByBranch);
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadSeq = useRef(0);
   const [message, setMessage] = useState<string | null>(null);
   const [expandedResultId, setExpandedResultId] = useState<string | null>(null);
   const [expandedBranchKey, setExpandedBranchKey] = useState<string | null>(null);
@@ -360,13 +363,16 @@ const TrusteeCommission: React.FC = () => {
     }
   };
 
-  const loadCommissions = async () => {
-    setLoading(true);
+  const loadCommissions = useCallback(async (quiet = false) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) {
+      setLoading(true);
+      setMessage(null);
+      setExpandedResultId(null);
+      setExpandedBranchKey(null);
+      setExpandedDayKey(null);
+    }
     setError(null);
-    setMessage(null);
-    setExpandedResultId(null);
-    setExpandedBranchKey(null);
-    setExpandedDayKey(null);
 
     try {
       const start = new Date(fromDate);
@@ -375,48 +381,73 @@ const TrusteeCommission: React.FC = () => {
       end.setHours(23, 59, 59, 999);
 
       if (start > end) {
+        if (seq !== loadSeq.current) return;
         setSalesByBranch(emptySalesByBranch());
         setError(t('trusteeCommission.invalidDateRange'));
-        setLoading(false);
+        setHasLoaded(true);
         return;
       }
 
       const branchesToLoad = uniqueBranches(
-        activeRules.flatMap((rule) => rule.branches)
+        rules.filter((rule) => rule.isActive).flatMap((rule) => rule.branches)
       );
 
       const loadedEntries = await Promise.all(
         branchesToLoad.map(async (branch) => {
-          const response = await api.get('/sales', {
-            params: {
-              branchId: BRANCH_ID_BY_CODE[branch],
-              fromDate: start.toISOString(),
-              toDate: end.toISOString(),
-              includeVoided: false,
-              pageSize: 200,
-            },
-          });
-          return [branch, extractSales(response.data)] as const;
+          const sales: Sale[] = [];
+          let page = 1;
+          let totalPages = 1;
+          while (page <= totalPages) {
+            const response = await api.get('/sales', {
+              params: {
+                branchId: BRANCH_ID_BY_CODE[branch],
+                fromDate: start.toISOString(),
+                toDate: end.toISOString(),
+                includeVoided: false,
+                page,
+                pageSize: 200,
+              },
+            });
+            sales.push(...extractSales(response.data));
+            const reportedPages = Number(response.data?.pagination?.totalPages ?? 1);
+            totalPages = Number.isFinite(reportedPages) && reportedPages > 0 ? reportedPages : 1;
+            page += 1;
+          }
+          return [branch, sales] as const;
         })
       );
 
+      if (seq !== loadSeq.current) return;
       setSalesByBranch({
         ...emptySalesByBranch(),
         ...Object.fromEntries(loadedEntries),
       });
+      setHasLoaded(true);
     } catch (err: any) {
+      if (seq !== loadSeq.current) return;
       const status = err?.response?.status;
       const body = err?.response?.data;
       setSalesByBranch(emptySalesByBranch());
+      setHasLoaded(true);
       setError(
         `Request failed${status ? ` (status ${status})` : ''}: ${
           body?.error ?? body?.message ?? err?.message ?? t('trusteeCommission.failedToLoad')
         }`
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  };
+  }, [fromDate, rules, t, toDate]);
+
+  useEffect(() => {
+    if (rulesLoading) return;
+    void loadCommissions(false);
+  }, [loadCommissions, rulesLoading]);
+
+  useShopLive(() => {
+    if (rulesLoading) return;
+    void loadCommissions(true);
+  });
 
   return (
     <div className="max-w-full overflow-x-hidden p-4">
@@ -427,7 +458,7 @@ const TrusteeCommission: React.FC = () => {
             {t('trusteeCommission.subtitle')}
           </p>
         </div>
-        <button type="button" onClick={loadCommissions} className="btn-primary">
+        <button type="button" onClick={() => void loadCommissions(false)} className="btn-primary">
           {t('trusteeCommission.loadCommission')}
         </button>
       </div>
@@ -575,16 +606,20 @@ const TrusteeCommission: React.FC = () => {
               </div>
               <div className="rounded-2xl bg-magenta-500 p-4 text-white">
                 <div className="text-sm opacity-80">{t('trusteeCommission.linkedBranchRevenue')}</div>
-                <div className="mt-1 text-2xl font-bold">{formatCurrency(totalBranchRevenue)}</div>
+                <div className="mt-1 text-2xl font-bold">
+                  {hasLoaded ? formatCurrency(totalBranchRevenue) : t('trusteeCommission.loading')}
+                </div>
               </div>
               <div className="rounded-2xl bg-black p-4 text-white">
                 <div className="text-sm opacity-80">{t('trusteeCommission.trusteeCommission')}</div>
-                <div className="mt-1 text-2xl font-bold">{formatCurrency(totalTrusteeCommission)}</div>
+                <div className="mt-1 text-2xl font-bold">
+                  {hasLoaded ? formatCurrency(totalTrusteeCommission) : t('trusteeCommission.loading')}
+                </div>
               </div>
             </div>
           </div>
 
-          {loading ? (
+          {loading || (!hasLoaded && !error) ? (
             <div className="rounded-3xl border border-gray-200 bg-white p-6 text-gray-600 shadow-sm">
               {t('trusteeCommission.loading')}
             </div>
