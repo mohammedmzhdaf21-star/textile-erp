@@ -62,7 +62,7 @@ export async function showTailorCallTestNotification(title: string, body: string
       { action: 'answer', title: 'Answer' },
       { action: 'decline', title: 'Decline' },
     ],
-    data: { url: '/' },
+    data: { url: '/incoming-call' },
   } as NotificationOptions);
 }
 

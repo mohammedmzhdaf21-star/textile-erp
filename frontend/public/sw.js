@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v9';
+const SHELL_CACHE = 'textile-erp-shell-v10';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -179,6 +179,34 @@ self.addEventListener('sync', (event) => {
   }
 });
 
+async function openIncomingCallScreen(callUrl, payload) {
+  const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windowClients) {
+    client.postMessage({ type: 'shop-open-call', url: callUrl, payload });
+    try {
+      if ('navigate' in client) {
+        const navigated = await client.navigate(callUrl);
+        if (navigated) {
+          if ('focus' in navigated) await navigated.focus();
+          return true;
+        }
+      }
+      if ('focus' in client) {
+        await client.focus();
+        return true;
+      }
+    } catch {
+      // The phone may keep the other app in front until the tailor opens the call.
+    }
+  }
+  try {
+    const opened = await self.clients.openWindow(callUrl);
+    return Boolean(opened);
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
@@ -197,22 +225,7 @@ self.addEventListener('push', (event) => {
       );
       clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       if (shopInFront) return;
-      for (const client of clients) {
-        if ('focus' in client) {
-          try {
-            await client.focus();
-          } catch {
-            // The phone keeps the other app in front until the tailor taps the call.
-          }
-        }
-      }
-      if (clients.length === 0) {
-        try {
-          await self.clients.openWindow(callUrl);
-        } catch {
-          // Most phones only open the shop after the tailor taps the incoming call.
-        }
-      }
+      await openIncomingCallScreen(callUrl, payload);
       await self.registration.showNotification(title, {
         body,
         icon: '/kutali-mzhda-logo.jpg',
@@ -242,17 +255,16 @@ self.addEventListener('notificationclick', (event) => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       if (event.action === 'decline') {
         clients.forEach((client) => client.postMessage({ type: 'shop-call-decline', callId }));
+        if (clients.length === 0) {
+          try {
+            await self.clients.openWindow(target);
+          } catch {
+            // The tailor can open the shop and decline from the incoming call screen.
+          }
+        }
         return;
       }
-      for (const client of clients) {
-        if ('focus' in client) {
-          await client.focus();
-          if ('navigate' in client) await client.navigate(target);
-          client.postMessage({ type: 'shop-push', payload: { callId } });
-          return;
-        }
-      }
-      await self.clients.openWindow(target);
+      await openIncomingCallScreen(target, { callId });
     })()
   );
 });

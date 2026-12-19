@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import IncomingCallScreen from './IncomingCallScreen';
 import {
   answerTailorCall,
   startTailorCallRing,
@@ -81,7 +82,10 @@ const TailorCallListener: React.FC = () => {
       if (!document.hidden) void tick();
     };
     const onPush = (event: MessageEvent) => {
-      if (event.data?.type === 'shop-push') void tick();
+      if (event.data?.type === 'shop-push' || event.data?.type === 'shop-open-call') {
+        if (location.pathname !== '/incoming-call') navigate('/incoming-call');
+        void tick();
+      }
       if (event.data?.type === 'shop-call-decline' && typeof event.data.callId === 'string') {
         answerTailorCall(event.data.callId);
         setIncoming(null);
@@ -109,31 +113,11 @@ const TailorCallListener: React.FC = () => {
   };
 
   return (
-    <div className="fixed left-0 top-0 z-[200] flex h-[100dvh] w-screen flex-col items-center justify-center bg-black px-6 text-white">
-      <p className="text-sm font-semibold uppercase tracking-[0.25em] text-white/70">{t('sales.tailorCall.incoming')}</p>
-      <div className="mt-8 flex h-28 w-28 items-center justify-center rounded-full bg-white text-4xl font-black text-black animate-pulse">
-        ☎
-      </div>
-      <p className="mt-8 text-center text-4xl font-extrabold">{t('sales.tailorCall.banner')}</p>
-      <p className="mt-3 text-center text-lg text-white/80">{t('sales.tailorCall.incomingDetail', { name: incoming.calledByName })}</p>
-      <p className="mt-3 text-center text-sm text-white/60">{t('sales.tailorCall.ringing')}</p>
-      <div className="mt-12 grid w-full max-w-md grid-cols-2 gap-4">
-        <button
-          type="button"
-          onClick={finish}
-          className="rounded-full bg-red-600 px-4 py-5 text-lg font-bold text-white"
-        >
-          {t('sales.tailorCall.decline')}
-        </button>
-        <button
-          type="button"
-          onClick={finish}
-          className="rounded-full bg-green-600 px-4 py-5 text-lg font-bold text-white"
-        >
-          {t('sales.tailorCall.answer')}
-        </button>
-      </div>
-    </div>
+    <IncomingCallScreen
+      callerName={incoming.calledByName}
+      onAnswer={finish}
+      onDecline={finish}
+    />
   );
 };
 
