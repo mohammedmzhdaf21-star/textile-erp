@@ -129,9 +129,41 @@ const userHasFullAccess = (
   return user?.role === 'OWNER' && user.allowedSections == null;
 };
 
+const SALE_COLLECTION_ROUTES = new Set(['/sales/daily', '/sales/history', '/sales/owed']);
+const SALE_DETAIL_SECTIONS: DashboardSectionKey[] = [
+  'sales',
+  'dailySales',
+  'historySales',
+  'owedMoney',
+  'commissionPayouts',
+];
+
 const sectionKeyForRoute = (route: string): DashboardSectionKey | null => {
   if (route === '/task-history') return 'taskEmployee';
   return dashboardSections.find((section) => section.route === route)?.key ?? null;
+};
+
+const isSaleDetailRoute = (route: string) => {
+  if (!route.startsWith('/sales/') || SALE_COLLECTION_ROUTES.has(route)) return false;
+  const saleId = route.slice('/sales/'.length);
+  return Boolean(saleId) && !saleId.includes('/');
+};
+
+const isActivityHistoryDetailRoute = (route: string) => {
+  if (!route.startsWith('/activity-history/')) return false;
+  const entryId = route.slice('/activity-history/'.length);
+  return Boolean(entryId) && !entryId.includes('/');
+};
+
+const sectionsAllowRoute = (sections: readonly string[], route: string) => {
+  if (isSaleDetailRoute(route)) {
+    return SALE_DETAIL_SECTIONS.some((key) => sections.includes(key));
+  }
+  if (isActivityHistoryDetailRoute(route)) {
+    return sections.includes('activityHistory');
+  }
+  const key = sectionKeyForRoute(route);
+  return Boolean(key && sections.includes(key));
 };
 
 export const canAccessRoute = (
@@ -146,19 +178,15 @@ export const canAccessRoute = (
     return Boolean(serverSections?.includes('tailors'));
   }
   if (user.role === 'OWNER' && Array.isArray(serverSections)) {
-    const key = sectionKeyForRoute(route);
-    return Boolean(key && serverSections.includes(key));
+    return sectionsAllowRoute(serverSections, route);
   }
   if (serverSections && serverSections.length > 0) {
-    const key = sectionKeyForRoute(route);
-    return Boolean(key && serverSections.includes(key));
+    return sectionsAllowRoute(serverSections, route);
   }
 
   const rule = getEmployeeAccessRule(user.email);
   if (!rule) return true;
-  return dashboardSections.some(
-    (section) => section.route === route && rule.sections.includes(section.key)
-  );
+  return sectionsAllowRoute(rule.sections, route);
 };
 
 export const ADMIN_ONLY_ROUTES = new Set([

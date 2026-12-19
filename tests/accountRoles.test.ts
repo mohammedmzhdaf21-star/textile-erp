@@ -38,6 +38,49 @@ describe('owner and tailor account roles', () => {
       ),
       false
     );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'sales'] },
+        '/sales/sale-123'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessRoute(
+        {
+          role: 'OWNER',
+          email: 'owner@shop.test',
+          allowedSections: ['dashboard', 'commissionPayouts'],
+        },
+        '/sales/sale-123'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'historySales'] },
+        '/sales/daily'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard'] },
+        '/sales/sale-123'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        {
+          role: 'OWNER',
+          email: 'owner@shop.test',
+          allowedSections: ['dashboard', 'activityHistory'],
+        },
+        '/activity-history/entry-123'
+      ),
+      true
+    );
   });
 
   it('treats a tailor like a staff account that needs device approval', () => {

@@ -19,6 +19,7 @@ describe('canAccessRoute tailor section', () => {
     assert.equal(canAccessRoute({ role: 'ADMIN', email: 'admin@shop.test' }, '/tailors'), true);
     assert.equal(canAccessRoute({ role: 'MANAGER', email: 'manager@shop.test' }, '/tailors'), true);
     assert.equal(canAccessRoute(employee, '/sales'), true);
+    assert.equal(canAccessRoute(employee, '/sales/sale-123'), true);
     assert.equal(canAccessRoute(employee, '/task-employee'), true);
     assert.equal(canAccessRoute(employee, '/task-history'), true);
   });
