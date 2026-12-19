@@ -42,6 +42,7 @@ describe('tailor call', () => {
     });
     assert.deepEqual(tailorCallsForViewer([call], false), []);
     assert.equal(tailorCallsForViewer([call], true)[0]?.id, call.id);
+    assert.deepEqual(tailorCallsForViewer([call], true, false), []);
   });
 
   it('drops a call after the announcement window', () => {

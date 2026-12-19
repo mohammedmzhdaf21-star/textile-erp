@@ -9,6 +9,7 @@ import {
   tailorCallsForViewer,
 } from '../lib/tailorCall';
 import { startTailorCallRinging, stopTailorCallRinging } from '../lib/tailorCallRing';
+import { tailorHasAcceptedCall } from '../lib/tailorCallConsent';
 
 const router = Router();
 
@@ -20,8 +21,9 @@ router.get('/latest', async (req: Request, res: Response) => {
     select: { isTailor: true, isActive: true, deletedAt: true },
   });
   const viewerIsTailor = Boolean(viewer?.isTailor && viewer.isActive && !viewer.deletedAt);
+  const accepted = viewerIsTailor ? await tailorHasAcceptedCall(req.user!.userId) : false;
   return res.status(200).json({
-    calls: tailorCallsForViewer(listRecentTailorCalls(), viewerIsTailor),
+    calls: tailorCallsForViewer(listRecentTailorCalls(), viewerIsTailor, accepted),
   });
 });
 
@@ -32,6 +34,9 @@ router.post('/:id/respond', async (req: Request, res: Response) => {
   });
   if (!viewer?.isTailor || !viewer.isActive || viewer.deletedAt) {
     return res.status(403).json({ error: 'Only a tailor can answer this call' });
+  }
+  if (!(await tailorHasAcceptedCall(req.user!.userId))) {
+    return res.status(403).json({ error: 'Accept incoming calls before answering' });
   }
 
   const callId = String(req.params.id || '').trim();

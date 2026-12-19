@@ -1,11 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { authenticate, requireRole } from '../middleware/authenticate';
+import { prisma } from '../lib/prisma';
 import {
   deletePushSubscription,
   getVapidKeys,
   parsePushSubscription,
   savePushSubscription,
 } from '../lib/webPush';
+import { acceptTailorCall, tailorHasAcceptedCall } from '../lib/tailorCallConsent';
 import { getTailorCallSound, parseTailorCallSound, saveTailorCallSound, TAILOR_CALL_SOUNDS } from '../lib/tailorCallSound';
 
 const router = Router();
@@ -31,6 +33,31 @@ router.put('/sound', requireRole('ADMIN', 'MANAGER', 'OWNER'), async (req: Reque
     return res.status(200).json({ sound, message: 'Tailor call sound saved' });
   } catch (error: any) {
     return res.status(400).json({ error: error.message || 'Failed to save the tailor call sound' });
+  }
+});
+
+router.get('/call-consent', async (req: Request, res: Response) => {
+  try {
+    const accepted = await tailorHasAcceptedCall(req.user!.userId);
+    return res.status(200).json({ accepted });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Failed to load the call acceptance' });
+  }
+});
+
+router.post('/call-consent', async (req: Request, res: Response) => {
+  try {
+    const viewer = await prisma.employee.findUnique({
+      where: { id: req.user!.userId },
+      select: { isTailor: true, isActive: true, deletedAt: true },
+    });
+    if (!viewer?.isTailor || !viewer.isActive || viewer.deletedAt) {
+      return res.status(403).json({ error: 'Only a tailor can accept incoming calls' });
+    }
+    await acceptTailorCall(req.user!.userId);
+    return res.status(200).json({ accepted: true });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'Failed to accept incoming calls' });
   }
 });
 

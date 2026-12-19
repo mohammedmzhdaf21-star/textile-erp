@@ -140,3 +140,13 @@ export async function refreshPushSubscription() {
 export function pushNotificationsMarkedReady() {
   return localStorage.getItem(PUSH_READY_KEY) === '1';
 }
+
+export async function fetchTailorCallConsent() {
+  const { data } = await api.get<{ accepted: boolean }>('/push/call-consent');
+  return Boolean(data.accepted);
+}
+
+export async function acceptTailorCallProcedure() {
+  const { data } = await api.post<{ accepted: boolean }>('/push/call-consent', {});
+  return Boolean(data.accepted);
+}

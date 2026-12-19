@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate } from 'react-router-dom';
 import IncomingCallScreen from '../components/IncomingCallScreen';
 import { getCurrentUser, isAuthenticated } from '../lib/auth';
+import { fetchTailorCallConsent } from '../lib/pushNotifications';
 import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
 import {
   answerTailorCall,
@@ -25,6 +26,16 @@ const IncomingCallPage: React.FC = () => {
 
     const tick = async () => {
       try {
+        const accepted = await fetchTailorCallConsent().catch(() => false);
+        if (!accepted) {
+          if (!stopped) {
+            setIncoming(null);
+            setChecked(true);
+            stopTailorCallRing();
+            navigate('/dashboard', { replace: true });
+          }
+          return;
+        }
         await fetchTailorCallSound().catch(() => undefined);
         const calls = await fetchLatestTailorCalls();
         if (stopped) return;
@@ -66,7 +77,7 @@ const IncomingCallPage: React.FC = () => {
       window.removeEventListener('pageshow', onVisible);
       stopTailorCallRing();
     };
-  }, [i18n.language, t]);
+  }, [i18n.language, navigate, t]);
 
   if (!isAuthenticated()) {
     return <Navigate to="/login" replace state={{ from: '/incoming-call' }} />;

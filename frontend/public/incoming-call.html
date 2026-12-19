@@ -123,6 +123,12 @@
           location.replace('/login');
           return;
         }
+        const consentResponse = await api('/push/call-consent');
+        const consent = await consentResponse.json();
+        if (!consent.accepted) {
+          location.replace('/dashboard');
+          return;
+        }
         const response = await api('/tailor-calls/latest');
         const data = await response.json();
         const call = (data.calls || [])[0] || null;

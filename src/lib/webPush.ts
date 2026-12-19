@@ -1,5 +1,6 @@
 import * as webpush from 'web-push';
 import { prisma } from './prisma';
+import { acceptedTailorIds, readTailorCallConsent } from './tailorCallConsent';
 import { getTailorCallSound } from './tailorCallSound';
 
 export type PushPayload = {
@@ -180,9 +181,10 @@ export async function sendTailorCallPush(call: { id: string; calledByName: strin
     where: { isTailor: true, isActive: true, deletedAt: null },
     select: { id: true },
   });
+  const accepted = new Set(acceptedTailorIds(await readTailorCallConsent()));
   const sound = await getTailorCallSound();
   return sendPushToEmployees(
-    tailors.map((tailor) => tailor.id),
+    tailors.map((tailor) => tailor.id).filter((id) => accepted.has(id)),
     tailorCallPushPayload(call, sound, ring)
   );
 }

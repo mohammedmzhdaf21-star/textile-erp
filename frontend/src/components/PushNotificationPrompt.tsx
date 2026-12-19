@@ -4,13 +4,15 @@ import { AUTH_USER_UPDATED, getCurrentUser } from '../lib/auth';
 import { playTailorCallChime, unlockTailorCallSound } from '../lib/tailorCallAnnounce';
 import { fetchTailorCallSound } from '../lib/tailorCallSound';
 import {
+  acceptTailorCallProcedure,
   currentPushSubscription,
   enablePushNotifications,
+  fetchTailorCallConsent,
   isIosBrowser,
   isStandaloneApp,
+  keepTailorPhoneReady,
   notificationPermission,
   pushNotificationsSupported,
-  keepTailorPhoneReady,
   refreshPushSubscription,
   showTailorCallTestNotification,
 } from '../lib/pushNotifications';
@@ -23,6 +25,9 @@ function tailorSignedIn() {
 const PushNotificationPrompt: React.FC = () => {
   const { t } = useTranslation();
   const [isTailor, setIsTailor] = useState(tailorSignedIn);
+  const [accepted, setAccepted] = useState(false);
+  const [consentLoaded, setConsentLoaded] = useState(false);
+  const [readConsequences, setReadConsequences] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +36,15 @@ const PushNotificationPrompt: React.FC = () => {
 
   const refreshState = async () => {
     if (!tailorSignedIn()) {
+      setAccepted(false);
+      setReady(false);
+      setConsentLoaded(false);
+      return;
+    }
+    const consent = await fetchTailorCallConsent().catch(() => false);
+    setAccepted(consent);
+    setConsentLoaded(true);
+    if (!consent) {
       setReady(false);
       return;
     }
@@ -58,21 +72,44 @@ const PushNotificationPrompt: React.FC = () => {
     return () => window.removeEventListener('pointerdown', unlock);
   }, [isTailor]);
 
-  if (!isTailor) return null;
+  if (!isTailor || !consentLoaded) return null;
+
+  const turnOnNotifications = async () => {
+    await enablePushNotifications();
+    await showTailorCallTestNotification(t('sales.tailorCall.banner'), t('pushNotifications.testBody'));
+    setReady(true);
+  };
+
+  const showEnableError = (enableError: unknown) => {
+    const code = enableError instanceof Error ? enableError.message : '';
+    if (code === 'denied') setError(t('pushNotifications.denied'));
+    else if (code === 'ios-home-screen') setError(t('pushNotifications.iosHomeScreen'));
+    else if (code === 'unsupported') setError(t('pushNotifications.unsupported'));
+    else setError(t('pushNotifications.failed'));
+  };
 
   const enable = async () => {
+    if (!readConsequences) return;
     setBusy(true);
     setError(null);
     try {
-      await enablePushNotifications();
-      await showTailorCallTestNotification(t('sales.tailorCall.banner'), t('pushNotifications.testBody'));
-      setReady(true);
+      await acceptTailorCallProcedure();
+      setAccepted(true);
+      await turnOnNotifications();
     } catch (enableError) {
-      const code = enableError instanceof Error ? enableError.message : '';
-      if (code === 'denied') setError(t('pushNotifications.denied'));
-      else if (code === 'ios-home-screen') setError(t('pushNotifications.iosHomeScreen'));
-      else if (code === 'unsupported') setError(t('pushNotifications.unsupported'));
-      else setError(t('pushNotifications.failed'));
+      showEnableError(enableError);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const allowNotifications = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await turnOnNotifications();
+    } catch (enableError) {
+      showEnableError(enableError);
     } finally {
       setBusy(false);
     }
@@ -93,7 +130,7 @@ const PushNotificationPrompt: React.FC = () => {
     }
   };
 
-  if (ready) {
+  if (accepted && ready) {
     return (
       <div className="mx-4 mt-3 rounded-2xl border border-black bg-white px-4 py-3 text-black shadow-sm">
         <p className="text-sm font-bold">{t('pushNotifications.readyTitle')}</p>
@@ -111,26 +148,46 @@ const PushNotificationPrompt: React.FC = () => {
     );
   }
 
+  if (accepted) {
+    return (
+      <div className="sticky top-0 z-[70] mx-4 mt-3 rounded-2xl border border-black bg-black px-4 py-4 text-white shadow-sm">
+        <p className="text-base font-bold">{t('pushNotifications.readyTitle')}</p>
+        <p className="mt-1 text-sm text-white/80">{t('pushNotifications.allowHint')}</p>
+        {iosNeedsHomeScreen ? (
+          <p className="mt-2 text-sm text-amber-200">{t('pushNotifications.iosHomeScreen')}</p>
+        ) : null}
+        {error ? <p className="mt-2 text-sm font-semibold text-red-300">{error}</p> : null}
+        <button
+          type="button"
+          onClick={() => void allowNotifications()}
+          disabled={busy}
+          className="mt-4 w-full rounded-xl bg-white px-4 py-4 text-base font-bold text-black disabled:bg-white/40"
+        >
+          {busy ? t('pushNotifications.enabling') : t('pushNotifications.allow')}
+        </button>
+      </div>
+    );
+  }
+
+  const consequences = [
+    t('pushNotifications.consequenceUntil'),
+    t('pushNotifications.consequenceClosed'),
+    t('pushNotifications.consequenceButtons'),
+    t('pushNotifications.consequenceRing'),
+    t('pushNotifications.consequenceShop'),
+    t('pushNotifications.consequenceAllow'),
+  ];
+
   return (
     <div className="sticky top-0 z-[70] mx-4 mt-3 rounded-2xl border border-black bg-black px-4 py-4 text-white shadow-sm">
       <p className="text-base font-bold">{t('pushNotifications.title')}</p>
       <p className="mt-1 text-sm text-white/80">{t('pushNotifications.hint')}</p>
-      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-white/90">
-        {iosNeedsHomeScreen ? (
-          <>
-            <li>{t('pushNotifications.stepIosShare')}</li>
-            <li>{t('pushNotifications.stepIosHome')}</li>
-            <li>{t('pushNotifications.stepIosOpen')}</li>
-            <li>{t('pushNotifications.stepAllow')}</li>
-          </>
-        ) : (
-          <>
-            <li>{t('pushNotifications.stepAllow')}</li>
-            <li>{t('pushNotifications.stepPhoneAllow')}</li>
-            <li>{t('pushNotifications.stepVolume')}</li>
-          </>
-        )}
-      </ol>
+      <p className="mt-3 text-sm font-bold">{t('pushNotifications.consequencesTitle')}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/90">
+        {consequences.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
       {iosNeedsHomeScreen ? (
         <p className="mt-2 text-sm text-amber-200">{t('pushNotifications.iosHomeScreen')}</p>
       ) : null}
@@ -138,10 +195,19 @@ const PushNotificationPrompt: React.FC = () => {
         <p className="mt-2 text-sm text-amber-200">{t('pushNotifications.unsupported')}</p>
       ) : null}
       {error ? <p className="mt-2 text-sm font-semibold text-red-300">{error}</p> : null}
+      <label className="mt-4 flex items-start gap-3 text-sm font-semibold">
+        <input
+          type="checkbox"
+          checked={readConsequences}
+          onChange={(event) => setReadConsequences(event.target.checked)}
+          className="mt-1 h-5 w-5"
+        />
+        <span>{t('pushNotifications.readConsequences')}</span>
+      </label>
       <button
         type="button"
         onClick={() => void enable()}
-        disabled={busy}
+        disabled={busy || !readConsequences}
         className="mt-4 w-full rounded-xl bg-white px-4 py-4 text-base font-bold text-black disabled:bg-white/40"
       >
         {busy ? t('pushNotifications.enabling') : t('pushNotifications.enable')}

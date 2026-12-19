@@ -57,6 +57,10 @@ export function resetTailorCalls() {
 }
 
 /** The announcement is for tailor accounts only. */
-export function tailorCallsForViewer(callsToSend: TailorCall[], viewerIsTailor: boolean): TailorCall[] {
-  return viewerIsTailor ? callsToSend : [];
+export function tailorCallsForViewer(
+  callsToSend: TailorCall[],
+  viewerIsTailor: boolean,
+  accepted = true
+): TailorCall[] {
+  return viewerIsTailor && accepted ? callsToSend : [];
 }

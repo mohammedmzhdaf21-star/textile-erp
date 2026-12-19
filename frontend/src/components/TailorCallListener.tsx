@@ -8,6 +8,7 @@ import {
   stopTailorCallRing,
   wasTailorCallAnswered,
 } from '../lib/tailorCallAnnounce';
+import { fetchTailorCallConsent } from '../lib/pushNotifications';
 import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
 import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
@@ -22,6 +23,14 @@ const TailorCallListener: React.FC = () => {
 
     const tick = async () => {
       try {
+        const accepted = await fetchTailorCallConsent().catch(() => false);
+        if (!accepted) {
+          if (!stopped) {
+            setIncoming(null);
+            stopTailorCallRing();
+          }
+          return;
+        }
         await fetchTailorCallSound().catch(() => undefined);
         const calls = await fetchLatestTailorCalls();
         if (stopped) return;
@@ -51,7 +60,6 @@ const TailorCallListener: React.FC = () => {
     };
     const onPush = (event: MessageEvent) => {
       if (event.data?.type === 'shop-push' || event.data?.type === 'shop-open-call') {
-        if (location.pathname !== '/incoming-call') navigate('/incoming-call');
         void tick();
       }
       if (event.data?.type === 'shop-call-decline' && typeof event.data.callId === 'string') {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parsePushSubscription, tailorCallPushPayload } from '../src/lib/webPush';
 import { parseTailorCallSound } from '../src/lib/tailorCallSound';
+import { acceptedTailorIds, hasAcceptedTailorCall, withAcceptedTailorCall } from '../src/lib/tailorCallConsent';
 
 describe('web push subscriptions', () => {
   it('accepts a browser push subscription and rejects an incomplete one', () => {
@@ -29,6 +30,14 @@ describe('web push subscriptions', () => {
     assert.match(payload.body, /Ava/);
     assert.match(payload.title, /Incoming call/);
     assert.equal(payload.sound, 'chime');
+  });
+
+  it('keeps a closed-phone call off until that tailor accepts', () => {
+    assert.deepEqual(acceptedTailorIds({}), []);
+    assert.equal(hasAcceptedTailorCall({}, 'tailor-1'), false);
+    const accepted = withAcceptedTailorCall({}, 'tailor-1', '2026-12-19T00:00:00.000Z');
+    assert.equal(hasAcceptedTailorCall(accepted, 'tailor-1'), true);
+    assert.equal(hasAcceptedTailorCall(accepted, 'tailor-2'), false);
   });
 
   it('keeps the admin sound choice on the tailor call notification', () => {
