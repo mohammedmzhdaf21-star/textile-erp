@@ -115,6 +115,21 @@ const Attendance: React.FC = () => {
               )}
               <p className="break-all text-center text-xs text-gray-500">{qr.qrCodeValue}</p>
             </div>
+
+            <div className="mt-8 border-t border-gray-100 pt-6">
+              <h3 className="text-lg font-semibold text-black">{t('attendance.checkOutTitle')}</h3>
+              <p className="mt-1 text-sm text-gray-600">{t('attendance.checkOutTabletHint')}</p>
+              <div className="mt-4 flex flex-col items-center gap-4">
+                {qr.checkoutQrCodeDataUrl ? (
+                  <img
+                    src={qr.checkoutQrCodeDataUrl}
+                    alt={t('attendance.checkoutQrAlt')}
+                    className="h-72 w-72 max-w-full rounded-lg border border-gray-200 bg-white p-3"
+                  />
+                ) : null}
+                <p className="break-all text-center text-xs text-gray-500">{qr.checkoutQrCodeValue}</p>
+              </div>
+            </div>
           </div>
 
           <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">

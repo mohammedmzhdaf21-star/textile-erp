@@ -7,6 +7,8 @@ import {
   getAttendanceDayKey,
   getAttendanceWindow,
   parseAttendanceQrValue,
+  parseCheckoutQrValue,
+  buildCheckoutQrValue,
 } from '../src/lib/attendance';
 
 describe('getAttendanceDayKey', () => {
@@ -63,5 +65,16 @@ describe('attendance QR payload', () => {
       attendanceDay: '2026-09-11',
       token: 'deadbeef',
     });
+  });
+
+  it('keeps the checkout QR on the branch from the tablet', () => {
+    const value = buildCheckoutQrValue('B003', '2026-09-10', 'abc123');
+    assert.equal(value, 'OUT|B003|2026-09-10|abc123');
+    assert.deepEqual(parseCheckoutQrValue(value), {
+      branchId: 'B003',
+      attendanceDay: '2026-09-10',
+      token: 'abc123',
+    });
+    assert.equal(parseAttendanceQrValue(value), null);
   });
 });

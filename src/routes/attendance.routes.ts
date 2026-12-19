@@ -5,7 +5,12 @@ import {
   getOrCreateDailyAttendanceQr,
   listAttendanceRecords,
   recordAttendanceCheckIn,
+  recordAttendanceCheckOut,
+  hasOpenCheckIn,
+  parseCheckoutQrValue,
+  readAttendancePhoto,
 } from '../lib/attendance';
+import { handOffQueueIfCurrent } from '../lib/greetingQueue';
 
 const router = Router();
 
@@ -47,11 +52,37 @@ router.post('/check-in', async (req: Request, res: Response) => {
       employeeId: req.user!.userId,
       employeeRole: req.user!.role,
       qrValue,
+      photo: req.body?.photo,
     });
 
     return res.status(200).json(result);
   } catch (error: any) {
     return res.status(400).json({ error: error.message || 'Check-in failed' });
+  }
+});
+
+router.post('/check-out', async (req: Request, res: Response) => {
+  try {
+    const qrValue = typeof req.body?.qrValue === 'string' ? req.body.qrValue : '';
+    if (!qrValue.trim()) {
+      return res.status(400).json({ error: 'qrValue is required' });
+    }
+
+    readAttendancePhoto(req.body?.photo);
+    const parsed = parseCheckoutQrValue(qrValue);
+    if (parsed && (await hasOpenCheckIn(req.user!.userId, qrValue))) {
+      await handOffQueueIfCurrent(parsed.branchId, req.user!.userId);
+    }
+
+    const result = await recordAttendanceCheckOut({
+      employeeId: req.user!.userId,
+      qrValue,
+      photo: req.body?.photo,
+    });
+
+    return res.status(200).json(result);
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'Check-out failed' });
   }
 });
 

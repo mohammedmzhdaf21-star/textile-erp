@@ -5,6 +5,8 @@ export type DailyAttendanceQr = {
   attendanceDay: string;
   qrCodeValue: string;
   qrCodeDataUrl: string | null;
+  checkoutQrCodeValue?: string;
+  checkoutQrCodeDataUrl?: string | null;
   validFrom: string;
   validUntil: string;
   renewsAt: string;
@@ -21,6 +23,9 @@ export type AttendanceRecord = {
   employeeEmail?: string;
   attendanceDay: string;
   checkedInAt: string;
+  checkInPhoto?: string | null;
+  checkedOutAt?: string | null;
+  checkOutPhoto?: string | null;
 };
 
 export async function fetchDailyAttendanceQr(branchId: string) {
@@ -30,11 +35,19 @@ export async function fetchDailyAttendanceQr(branchId: string) {
   return data.qr;
 }
 
-export async function checkInAttendance(qrValue: string) {
+export async function checkInAttendance(qrValue: string, photo: string) {
   const { data } = await api.post<{
     alreadyCheckedIn: boolean;
     record: AttendanceRecord;
-  }>('/attendance/check-in', { qrValue });
+  }>('/attendance/check-in', { qrValue, photo });
+  return data;
+}
+
+export async function checkOutAttendance(qrValue: string, photo: string) {
+  const { data } = await api.post<{
+    alreadyCheckedOut: boolean;
+    record: AttendanceRecord;
+  }>('/attendance/check-out', { qrValue, photo });
   return data;
 }
 
