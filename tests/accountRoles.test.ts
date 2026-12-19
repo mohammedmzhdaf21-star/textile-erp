@@ -10,13 +10,34 @@ import { canEditInventoryStock } from '../src/lib/inventoryAccess';
 import { canAccessRoute } from '../frontend/src/lib/dashboardSettings';
 
 describe('owner and tailor account roles', () => {
-  it('gives an owner the same full access as an admin', () => {
+  it('lets an owner keep account powers and see only the chosen pages', () => {
     assert.equal(roleHasFullAccess('OWNER'), true);
     assert.equal(roleCanManageAccounts('OWNER'), true);
     assert.equal(roleSatisfies('OWNER', ['ADMIN']), true);
     assert.equal(roleSatisfies('OWNER', ['ADMIN', 'MANAGER']), true);
     assert.equal(canEditInventoryStock('OWNER', false), true);
     assert.equal(canAccessRoute({ role: 'OWNER', email: 'owner@shop.test' }, '/tailors'), true);
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'sales'] },
+        '/sales'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'sales'] },
+        '/tailors'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'sales'] },
+        '/employee-accounts'
+      ),
+      false
+    );
   });
 
   it('treats a tailor like a staff account that needs device approval', () => {

@@ -51,7 +51,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (!canAccessAdminRoute(user, location.pathname)) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={firstAccessibleRoute(user)} replace />;
   }
 
   if (!canAccessRoute(user, location.pathname)) {

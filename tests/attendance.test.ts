@@ -45,6 +45,9 @@ describe('allowsAttendanceTablet', () => {
     assert.equal(allowsAttendanceTablet('EMPLOYEE', ['sales', 'taskEmployee']), false);
     assert.equal(allowsAttendanceTablet('EMPLOYEE', ['sales', 'attendance']), true);
     assert.equal(allowsAttendanceTablet('TRUSTEE', null), true);
+    assert.equal(allowsAttendanceTablet('OWNER', null), true);
+    assert.equal(allowsAttendanceTablet('OWNER', ['sales']), false);
+    assert.equal(allowsAttendanceTablet('OWNER', ['attendance']), true);
   });
 });
 
