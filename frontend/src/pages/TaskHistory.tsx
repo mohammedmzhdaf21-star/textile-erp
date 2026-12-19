@@ -13,7 +13,10 @@ import {
 
 const TaskHistory: React.FC = () => {
   const { t } = useTranslation();
-  const canReview = getCurrentUser()?.role === 'ADMIN' || getCurrentUser()?.role === 'MANAGER';
+  const canReview =
+    getCurrentUser()?.role === 'ADMIN' ||
+    getCurrentUser()?.role === 'MANAGER' ||
+    getCurrentUser()?.role === 'OWNER';
   const [works, setWorks] = useState<BranchWork[]>([]);
   const [detail, setDetail] = useState<BranchWork | null>(null);
   const [error, setError] = useState<string | null>(null);

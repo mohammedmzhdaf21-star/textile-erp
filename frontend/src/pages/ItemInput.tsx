@@ -107,7 +107,7 @@ const ItemInputPage: React.FC = () => {
   const selectedColor = colors.find((color) => color.id === colorId);
   const currentUser = getCurrentUser();
   const canManageColors =
-    currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
+    currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER' || currentUser?.role === 'OWNER';
   const branchLabel =
     BRANCH_DESTINATIONS.find((branch) => branch.code === destination)
       ? t(BRANCH_DESTINATIONS.find((branch) => branch.code === destination)!.labelKey)

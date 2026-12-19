@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getCurrentUser, type User } from '../lib/auth';
+import { canChooseCustomerQueueBranchBar, getCurrentUser, roleHasFullAccess, type User } from '../lib/auth';
 import {
   BRANCH_CODE_BY_ID,
   BRANCH_DESTINATIONS,
@@ -10,8 +10,10 @@ import {
 } from '../lib/inventoryCodes';
 import {
   advanceGreetingQueue,
+  fetchCustomerQueueBranchBar,
   fetchGreetingQueueEvents,
   fetchGreetingQueueState,
+  saveCustomerQueueBranchBar,
   type GreetingQueueEvent,
   type GreetingQueueState,
 } from '../lib/greetingQueueApi';
@@ -37,9 +39,12 @@ const CustomerQueue: React.FC = () => {
   const [advancing, setAdvancing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [branchBarVisible, setBranchBarVisible] = useState(true);
+  const [savingBranchBar, setSavingBranchBar] = useState(false);
 
   const branchId = BRANCH_ID_BY_CODE[selectedBranch];
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const isAdmin = roleHasFullAccess(user?.role);
+  const canChooseBranchBar = canChooseCustomerQueueBranchBar(user);
 
   const formatDateTime = (value: string) =>
     new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -59,6 +64,12 @@ const CustomerQueue: React.FC = () => {
       setLoading(false);
     }
   }, [branchId, t]);
+
+  useEffect(() => {
+    void fetchCustomerQueueBranchBar()
+      .then(setBranchBarVisible)
+      .catch(() => setBranchBarVisible(true));
+  }, []);
 
   useEffect(() => {
     if (isAdmin) return;
@@ -89,6 +100,19 @@ const CustomerQueue: React.FC = () => {
   }, [selectedBranch, t]);
 
   const canAdvance = Boolean(state?.current && (state.isMyTurn || isAdmin));
+
+  const handleBranchBarChange = async (visible: boolean) => {
+    if (!canChooseBranchBar || savingBranchBar) return;
+    setSavingBranchBar(true);
+    setError(null);
+    try {
+      setBranchBarVisible(await saveCustomerQueueBranchBar(visible));
+    } catch (saveError: unknown) {
+      setError(saveError instanceof Error ? saveError.message : t('customerQueue.branchBarSaveFailed'));
+    } finally {
+      setSavingBranchBar(false);
+    }
+  };
 
   const handleAdvance = async () => {
     if (!state?.current || advancing) return;
@@ -139,7 +163,22 @@ const CustomerQueue: React.FC = () => {
             </p>
           )}
         </div>
-        {isAdmin ? (
+        {canChooseBranchBar ? (
+          <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={branchBarVisible}
+              disabled={savingBranchBar}
+              onChange={(event) => void handleBranchBarChange(event.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-gray-800">{t('customerQueue.showBranchBar')}</span>
+              <span className="mt-0.5 block text-xs text-gray-500">{t('customerQueue.showBranchBarHint')}</span>
+            </span>
+          </label>
+        ) : null}
+        {isAdmin && branchBarVisible ? (
           <>
             <label className="block text-sm font-medium text-gray-700">{t('customerQueue.branch')}</label>
             <select

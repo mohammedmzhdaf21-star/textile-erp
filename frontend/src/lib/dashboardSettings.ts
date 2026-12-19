@@ -122,7 +122,7 @@ export const getEmployeeAccessRule = (email?: string | null) => {
 };
 
 const userHasFullAccess = (user?: { role?: string } | null) =>
-  user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
 
 const sectionKeyForRoute = (route: string): DashboardSectionKey | null => {
   if (route === '/task-history') return 'taskEmployee';
@@ -170,7 +170,7 @@ export function firstAccessibleRoute(
 
 export const canAccessAdminRoute = (user: { role?: string } | null | undefined, route: string) => {
   if (!ADMIN_ONLY_ROUTES.has(route)) return true;
-  return user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  return user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
 };
 
 export const readCommissionSettings = () => {

@@ -17,7 +17,7 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const includeInactive =
       req.query.includeInactive === 'true' &&
-      (req.user!.role === 'ADMIN' || req.user!.role === 'MANAGER');
+      (req.user!.role === 'ADMIN' || req.user!.role === 'MANAGER' || req.user!.role === 'OWNER');
     const items = await listPlainClothPricing({ includeInactive });
     return res.status(200).json({ items });
   } catch (error: any) {

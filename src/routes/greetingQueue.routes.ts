@@ -1,14 +1,43 @@
 import { Router, Request, Response } from 'express';
-import { authenticate } from '../middleware/authenticate';
+import { authenticate, requireRole } from '../middleware/authenticate';
 import {
   advanceGreetingQueue,
   getGreetingQueueState,
   listRecentGreetingEvents,
 } from '../lib/greetingQueue';
+import {
+  getCustomerQueueBranchBarVisible,
+  saveCustomerQueueBranchBarVisible,
+} from '../lib/customerQueueSettings';
+import { roleCanManageAccounts } from '../lib/employeeSections';
 
 const router = Router();
 
 router.use(authenticate);
+
+router.get('/branch-bar', async (_req: Request, res: Response) => {
+  try {
+    const visible = await getCustomerQueueBranchBarVisible();
+    return res.status(200).json({ visible });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'Failed to load the branch selector setting' });
+  }
+});
+
+router.put('/branch-bar', requireRole('ADMIN'), async (req: Request, res: Response) => {
+  try {
+    if (!roleCanManageAccounts(req.user!.role)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (typeof req.body?.visible !== 'boolean') {
+      return res.status(400).json({ error: 'visible must be true or false' });
+    }
+    const visible = await saveCustomerQueueBranchBarVisible(req.body.visible, req.user!.userId);
+    return res.status(200).json({ visible });
+  } catch (error: any) {
+    return res.status(400).json({ error: error.message || 'Failed to save the branch selector setting' });
+  }
+});
 
 router.get('/state', async (req: Request, res: Response) => {
   try {

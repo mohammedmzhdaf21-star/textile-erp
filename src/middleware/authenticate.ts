@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, JwtPayload } from '../lib/jwt';
 import { checkEmployeeAccess } from '../lib/employeeAccess';
+import { roleSatisfies } from '../lib/employeeSections';
 
 // ============================================================
 // 🛡️ AUTHENTICATION MIDDLEWARE
@@ -86,7 +87,7 @@ export function requireRole(...allowedRoles: string[]) {
       return;
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!roleSatisfies(req.user.role, allowedRoles)) {
       res.status(403).json({
         error: 'Forbidden',
         message: `This action requires one of these roles: ${allowedRoles.join(', ')}`,

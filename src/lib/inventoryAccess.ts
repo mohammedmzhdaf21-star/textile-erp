@@ -32,7 +32,7 @@ export function isEmployeeAllowedInventoryPatch(body: unknown): boolean {
 }
 
 function hasInventoryManagerAccess(role?: string) {
-  return role === 'ADMIN' || role === 'MANAGER';
+  return role === 'ADMIN' || role === 'MANAGER' || role === 'OWNER';
 }
 
 export function canEditInventoryStock(role: string | undefined, granted: boolean) {
@@ -40,7 +40,7 @@ export function canEditInventoryStock(role: string | undefined, granted: boolean
 }
 
 function hasEmployeeStockAccess(role?: string) {
-  return role === 'EMPLOYEE' || role === 'TRUSTEE';
+  return role === 'EMPLOYEE' || role === 'TRUSTEE' || role === 'TAILOR';
 }
 
 export function requireInventoryCreateAccess(

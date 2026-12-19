@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  roleCanManageAccounts,
+  roleHasFullAccess,
+  roleRequiresSignInApproval,
+  roleSatisfies,
+} from '../src/lib/employeeSections';
+import { canEditInventoryStock } from '../src/lib/inventoryAccess';
+import { canAccessRoute } from '../frontend/src/lib/dashboardSettings';
+
+describe('owner and tailor account roles', () => {
+  it('gives an owner the same full access as an admin', () => {
+    assert.equal(roleHasFullAccess('OWNER'), true);
+    assert.equal(roleCanManageAccounts('OWNER'), true);
+    assert.equal(roleSatisfies('OWNER', ['ADMIN']), true);
+    assert.equal(roleSatisfies('OWNER', ['ADMIN', 'MANAGER']), true);
+    assert.equal(canEditInventoryStock('OWNER', false), true);
+    assert.equal(canAccessRoute({ role: 'OWNER', email: 'owner@shop.test' }, '/tailors'), true);
+  });
+
+  it('treats a tailor like a staff account that needs device approval', () => {
+    assert.equal(roleHasFullAccess('TAILOR'), false);
+    assert.equal(roleRequiresSignInApproval('TAILOR'), true);
+    assert.equal(roleSatisfies('TAILOR', ['EMPLOYEE']), true);
+    assert.equal(roleSatisfies('TAILOR', ['ADMIN', 'MANAGER']), false);
+    assert.equal(canEditInventoryStock('TAILOR', false), false);
+    assert.equal(
+      canAccessRoute(
+        { role: 'TAILOR', email: 'tailor@shop.test', allowedSections: ['dashboard', 'tailors'] },
+        '/tailors'
+      ),
+      true
+    );
+  });
+});
