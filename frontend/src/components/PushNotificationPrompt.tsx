@@ -10,6 +10,7 @@ import {
   isStandaloneApp,
   notificationPermission,
   pushNotificationsSupported,
+  keepTailorPhoneReady,
   refreshPushSubscription,
   showTailorCallTestNotification,
 } from '../lib/pushNotifications';
@@ -35,6 +36,7 @@ const PushNotificationPrompt: React.FC = () => {
     }
     if (supported && notificationPermission() === 'granted') {
       await refreshPushSubscription();
+      await keepTailorPhoneReady();
     }
     const subscription = supported ? await currentPushSubscription() : null;
     setReady(Boolean(supported && notificationPermission() === 'granted' && subscription));

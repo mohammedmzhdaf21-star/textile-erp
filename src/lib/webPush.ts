@@ -9,19 +9,8 @@ export type PushPayload = {
   url: string;
   callId?: string;
   sound?: string;
-  web_push?: number;
-  notification?: {
-    title: string;
-    body: string;
-    navigate: string;
-    silent: boolean;
-    app_badge?: string;
-  };
+  image?: string;
 };
-
-function shopOrigin() {
-  return (process.env.ERP_PUBLIC_URL || 'https://43.224.33.201').replace(/\/$/, '');
-}
 
 type VapidKeys = {
   publicKey: string;
@@ -138,8 +127,8 @@ export function tailorCallPushPayload(
   sound = 'chime',
   ring = 1
 ): PushPayload {
-  const title = 'پەیوەندی هاتوو';
-  const body = `Sales is calling. Called by ${call.calledByName}`;
+  const title = 'Incoming call';
+  const body = `Tailor, come to sales. Called by ${call.calledByName}`;
   return {
     title,
     body,
@@ -147,14 +136,7 @@ export function tailorCallPushPayload(
     url: '/incoming-call',
     callId: call.id,
     sound,
-    web_push: 8030,
-    notification: {
-      title,
-      body,
-      navigate: `${shopOrigin()}/incoming-call`,
-      silent: false,
-      app_badge: '1',
-    },
+    image: '/incoming-call-screen.png',
   };
 }
 

@@ -52,15 +52,16 @@ export async function showTailorCallTestNotification(title: string, body: string
   const registration = await navigator.serviceWorker.ready;
   await registration.showNotification(title, {
     body,
-    icon: '/kutali-mzhda-logo.jpg',
+    icon: '/incoming-call-screen.png',
     badge: '/kutali-mzhda-logo.jpg',
+    image: '/incoming-call-screen.png',
     tag: 'tailor-call-test',
     requireInteraction: true,
     silent: false,
     vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
     actions: [
-      { action: 'answer', title: 'Answer' },
       { action: 'decline', title: 'Decline' },
+      { action: 'answer', title: 'Answer' },
     ],
     data: { url: '/incoming-call' },
   } as NotificationOptions);
@@ -85,8 +86,24 @@ async function savePushSubscription() {
   return subscription;
 }
 
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+
+let keepAliveAudio: HTMLAudioElement | null = null;
+
+export async function keepTailorPhoneReady() {
+  if (typeof Audio === 'undefined') return;
+  if (!keepAliveAudio) {
+    keepAliveAudio = new Audio(SILENT_WAV);
+    keepAliveAudio.loop = true;
+    keepAliveAudio.volume = 0.01;
+  }
+  await keepAliveAudio.play().catch(() => undefined);
+}
+
 export async function enablePushNotifications() {
   await unlockTailorCallSound();
+  await keepTailorPhoneReady();
   if (isIosBrowser() && !isStandaloneApp()) {
     throw new Error('ios-home-screen');
   }
@@ -106,6 +123,7 @@ export async function refreshPushSubscription() {
   if (!pushNotificationsSupported() || Notification.permission !== 'granted') return;
   try {
     await savePushSubscription();
+    await keepTailorPhoneReady();
   } catch {
     // The tailor can turn notifications on again from the prompt.
   }

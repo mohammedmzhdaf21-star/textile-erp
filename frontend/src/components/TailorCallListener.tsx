@@ -20,15 +20,16 @@ async function showIncomingCallNotification(call: TailorCall, title: string, bod
   const registration = await navigator.serviceWorker?.ready;
   await registration?.showNotification(title, {
     body,
-    icon: '/kutali-mzhda-logo.jpg',
+    icon: '/incoming-call-screen.png',
     badge: '/kutali-mzhda-logo.jpg',
+    image: '/incoming-call-screen.png',
     tag: `tailor-call-${call.id}`,
     requireInteraction: true,
     silent: false,
     vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
     actions: [
-      { action: 'answer', title: answer },
       { action: 'decline', title: decline },
+      { action: 'answer', title: answer },
     ],
     data: { url: '/incoming-call', callId: call.id },
   } as NotificationOptions);

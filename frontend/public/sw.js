@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v10';
+const SHELL_CACHE = 'textile-erp-shell-v12';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -200,7 +200,7 @@ async function openIncomingCallScreen(callUrl, payload) {
     }
   }
   try {
-    const opened = await self.clients.openWindow(callUrl);
+    const opened = await self.clients.openWindow(new URL(callUrl, self.location.origin).href);
     return Boolean(opened);
   } catch {
     return false;
@@ -216,8 +216,8 @@ self.addEventListener('push', (event) => {
       } catch {
         payload = { title: 'Textile ERP', body: event.data ? event.data.text() : '' };
       }
-      const title = payload.title || payload.notification?.title || 'Textile ERP';
-      const body = payload.body || payload.notification?.body || '';
+      const title = payload.title || 'Incoming call';
+      const body = payload.body || 'Tailor, come to sales';
       const callUrl = payload.url || '/incoming-call';
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const shopInFront = clients.some(
@@ -225,23 +225,29 @@ self.addEventListener('push', (event) => {
       );
       clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
       if (shopInFront) return;
-      await openIncomingCallScreen(callUrl, payload);
-      await self.registration.showNotification(title, {
+      const notification = {
         body,
-        icon: '/kutali-mzhda-logo.jpg',
+        icon: '/incoming-call-screen.png',
         badge: '/kutali-mzhda-logo.jpg',
+        image: payload.image || '/incoming-call-screen.png',
         tag: payload.tag || 'textile-erp',
         renotify: true,
         requireInteraction: true,
         silent: false,
         vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
         actions: [
-          { action: 'answer', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
+          { action: 'answer', title: 'Answer' },
         ],
-        navigate: payload.notification?.navigate || callUrl,
         data: { url: callUrl, callId: payload.callId || '' },
-      });
+      };
+      try {
+        await self.registration.showNotification(title, notification);
+      } catch {
+        delete notification.image;
+        await self.registration.showNotification(title, notification);
+      }
+      await openIncomingCallScreen(callUrl, payload);
     })()
   );
 });
