@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v8';
+const SHELL_CACHE = 'textile-erp-shell-v9';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -188,7 +188,9 @@ self.addEventListener('push', (event) => {
       } catch {
         payload = { title: 'Textile ERP', body: event.data ? event.data.text() : '' };
       }
-      const title = payload.title || 'Textile ERP';
+      const title = payload.title || payload.notification?.title || 'Textile ERP';
+      const body = payload.body || payload.notification?.body || '';
+      const callUrl = payload.url || '/incoming-call';
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const shopInFront = clients.some(
         (client) => client.visibilityState === 'visible' && client.focused
@@ -206,13 +208,13 @@ self.addEventListener('push', (event) => {
       }
       if (clients.length === 0) {
         try {
-          await self.clients.openWindow(payload.url || '/incoming-call');
+          await self.clients.openWindow(callUrl);
         } catch {
           // Most phones only open the shop after the tailor taps the incoming call.
         }
       }
       await self.registration.showNotification(title, {
-        body: payload.body || '',
+        body,
         icon: '/kutali-mzhda-logo.jpg',
         badge: '/kutali-mzhda-logo.jpg',
         tag: payload.tag || 'textile-erp',
@@ -224,7 +226,8 @@ self.addEventListener('push', (event) => {
           { action: 'answer', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
         ],
-        data: { url: payload.url || '/incoming-call', callId: payload.callId || '' },
+        navigate: payload.notification?.navigate || callUrl,
+        data: { url: callUrl, callId: payload.callId || '' },
       });
     })()
   );

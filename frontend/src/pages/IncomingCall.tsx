@@ -46,9 +46,18 @@ const IncomingCallPage: React.FC = () => {
 
     void tick();
     const timer = window.setInterval(() => void tick(), 2000);
+    const onVisible = () => {
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
       stopTailorCallRing();
     };
   }, [i18n.language, t]);
