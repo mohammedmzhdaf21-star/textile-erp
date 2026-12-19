@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import QrScanInput from '../components/QrScanInput';
@@ -21,7 +21,7 @@ import { getColorLabel } from '../lib/colorLabels';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 import { BRANCH_CODE_BY_ID, BRANCH_ID_BY_CODE, getSalesBranches, resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
-import { printPieceInventoryLabel } from '../lib/pieceLabel';
+import { pieceInventoryLabelDetails, printPieceInventoryLabel, printPieceInventoryLabels } from '../lib/pieceLabel';
 import {
   cutRollToPieceStock,
   itemSubCode,
@@ -268,10 +268,16 @@ const SalesView: React.FC = () => {
   const [cutSaleSummary, setCutSaleSummary] = useState<RollCutSummary | null>(null);
   const [pieceCutSummary, setPieceCutSummary] = useState<PieceCutSummary | null>(null);
   const [expandedSection, setExpandedSection] = useState<SalesInputSection | null>(null);
+  const pieceCutPanelRef = useRef<HTMLDivElement | null>(null);
 
   const toggleSection = (section: SalesInputSection) => {
     setExpandedSection((current) => (current === section ? null : section));
   };
+
+  useEffect(() => {
+    if (!pieceCutSummary) return;
+    pieceCutPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [pieceCutSummary]);
 
   useEffect(() => {
     void fetchCommissionSettingsFromServer().catch(() => undefined);
@@ -682,7 +688,7 @@ const SalesView: React.FC = () => {
       setPackageComponentsSold([]);
       setScanMessage(splitMessage);
       setMinimumPriceMessage(null);
-      setExpandedSection(null);
+      setExpandedSection(splitMessage ? 'pieceScan' : null);
     } catch (error: any) {
       const status = error?.response?.status;
       const body = error?.response?.data;
@@ -859,6 +865,7 @@ const SalesView: React.FC = () => {
       pieceLength: pieceCutSummary.remnantMeters,
       colorName: pieceCutSummary.colorName,
       branchId: pieceCutSummary.branchId,
+      caption: t('sales.storeRemnantLabel'),
     });
     if (!printed) alert(t('errors.allowPopups'));
   };
@@ -875,13 +882,36 @@ const SalesView: React.FC = () => {
       pieceLength: pieceCutSummary.soldMeters,
       colorName: pieceCutSummary.colorName,
       branchId: pieceCutSummary.branchId,
+      caption: t('sales.customerPieceLabel'),
     });
     if (!printed) alert(t('errors.allowPopups'));
   };
 
   const printBothPieceCutLabels = () => {
-    printPieceStoreRemnantLabel();
-    printPieceCustomerLabel();
+    if (!pieceCutSummary) return;
+    const printed = printPieceInventoryLabels([
+      {
+        itemId: pieceCutSummary.soldPieceItemId,
+        qrDataUrl: pieceCutSummary.soldQrCodeDataUrl,
+        details: pieceInventoryLabelDetails({
+          t,
+          type: pieceCutSummary.soldType === 'REMANENT' ? 'REMANENT' : 'PIECE',
+          pieceLength: pieceCutSummary.soldMeters,
+          caption: t('sales.customerPieceLabel'),
+        }),
+      },
+      {
+        itemId: pieceCutSummary.remnantPieceItemId,
+        qrDataUrl: pieceCutSummary.remnantQrCodeDataUrl,
+        details: pieceInventoryLabelDetails({
+          t,
+          type: 'REMANENT',
+          pieceLength: pieceCutSummary.remnantMeters,
+          caption: t('sales.storeRemnantLabel'),
+        }),
+      },
+    ]);
+    if (!printed) alert(t('errors.allowPopups'));
   };
 
   const createSale = async () => {
@@ -1281,88 +1311,89 @@ const SalesView: React.FC = () => {
               {t('sales.addPieceScannedItem')}
             </button>
 
-            {pieceCutSummary && (
-              <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
-                <p className="text-sm font-semibold text-green-800">{t('sales.pieceSplitQrTitle')}</p>
-                <p className="mt-1 text-sm text-green-700">{t('sales.pieceSplitQrHint')}</p>
-                <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                  <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
-                    <p className="text-sm font-semibold text-black">{t('sales.storeRemnantLabel')}</p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-[140px_1fr]">
-                      <img
-                        src={pieceCutSummary.remnantQrCodeDataUrl}
-                        alt={t('itemConversion.qrAlt', { id: pieceCutSummary.remnantPieceItemId })}
-                        className="h-36 w-36 rounded-xl bg-white p-2"
-                      />
-                      <div className="text-sm">
-                        <div className="break-all text-gray-700">{pieceCutSummary.remnantPieceItemId}</div>
-                        <div className="mt-1 text-gray-500">
-                          {pieceCutSummary.remnantMeters.toFixed(2)} m
-                        </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={printPieceStoreRemnantLabel}
-                            className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
-                          >
-                            {t('sales.printStoreRemnantLabel')}
-                          </button>
-                          <a
-                            className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
-                            href={pieceCutSummary.remnantQrCodeDataUrl}
-                            download={`${pieceCutSummary.remnantPieceItemId}-qr.png`}
-                          >
-                            {t('itemConversion.downloadQr')}
-                          </a>
-                        </div>
+          </SalesCollapsibleSection>
+
+          {pieceCutSummary && (
+            <div ref={pieceCutPanelRef} className="rounded-2xl border border-green-200 bg-white p-4 shadow-sm">
+              <p className="text-sm font-semibold text-green-800">{t('sales.pieceSplitQrTitle')}</p>
+              <p className="mt-1 text-sm text-green-700">{t('sales.pieceSplitQrHint')}</p>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="rounded-2xl border border-magenta-200 bg-magenta-50/40 p-4">
+                  <p className="text-sm font-semibold text-black">{t('sales.customerPieceLabel')}</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-[140px_1fr]">
+                    <img
+                      src={pieceCutSummary.soldQrCodeDataUrl}
+                      alt={t('itemConversion.qrAlt', { id: pieceCutSummary.soldPieceItemId })}
+                      className="h-36 w-36 rounded-xl bg-white p-2"
+                    />
+                    <div className="text-sm">
+                      <div className="break-all text-gray-700">{pieceCutSummary.soldPieceItemId}</div>
+                      <div className="mt-1 text-gray-500">
+                        {pieceCutSummary.soldMeters.toFixed(2)} m
                       </div>
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-magenta-200 bg-magenta-50/40 p-4">
-                    <p className="text-sm font-semibold text-black">{t('sales.customerPieceLabel')}</p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-[140px_1fr]">
-                      <img
-                        src={pieceCutSummary.soldQrCodeDataUrl}
-                        alt={t('itemConversion.qrAlt', { id: pieceCutSummary.soldPieceItemId })}
-                        className="h-36 w-36 rounded-xl bg-white p-2"
-                      />
-                      <div className="text-sm">
-                        <div className="break-all text-gray-700">{pieceCutSummary.soldPieceItemId}</div>
-                        <div className="mt-1 text-gray-500">
-                          {pieceCutSummary.soldMeters.toFixed(2)} m
-                        </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={printPieceCustomerLabel}
-                            className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
-                          >
-                            {t('sales.printCustomerLabel')}
-                          </button>
-                          <a
-                            className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
-                            href={pieceCutSummary.soldQrCodeDataUrl}
-                            download={`${pieceCutSummary.soldPieceItemId}-qr.png`}
-                          >
-                            {t('itemConversion.downloadQr')}
-                          </a>
-                        </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={printPieceCustomerLabel}
+                          className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                        >
+                          {t('sales.printCustomerLabel')}
+                        </button>
+                        <a
+                          className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                          href={pieceCutSummary.soldQrCodeDataUrl}
+                          download={`${pieceCutSummary.soldPieceItemId}-qr.png`}
+                        >
+                          {t('itemConversion.downloadQr')}
+                        </a>
                       </div>
                     </div>
                   </div>
                 </div>
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={printBothPieceCutLabels}
-                    className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800"
-                  >
-                    {t('sales.printBothLabels')}
-                  </button>
+                <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                  <p className="text-sm font-semibold text-black">{t('sales.storeRemnantLabel')}</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-[140px_1fr]">
+                    <img
+                      src={pieceCutSummary.remnantQrCodeDataUrl}
+                      alt={t('itemConversion.qrAlt', { id: pieceCutSummary.remnantPieceItemId })}
+                      className="h-36 w-36 rounded-xl bg-white p-2"
+                    />
+                    <div className="text-sm">
+                      <div className="break-all text-gray-700">{pieceCutSummary.remnantPieceItemId}</div>
+                      <div className="mt-1 text-gray-500">
+                        {pieceCutSummary.remnantMeters.toFixed(2)} m
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={printPieceStoreRemnantLabel}
+                          className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                        >
+                          {t('sales.printStoreRemnantLabel')}
+                        </button>
+                        <a
+                          className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                          href={pieceCutSummary.remnantQrCodeDataUrl}
+                          download={`${pieceCutSummary.remnantPieceItemId}-qr.png`}
+                        >
+                          {t('itemConversion.downloadQr')}
+                        </a>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-            )}
-          </SalesCollapsibleSection>
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={printBothPieceCutLabels}
+                  className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800"
+                >
+                  {t('sales.printBothLabels')}
+                </button>
+              </div>
+            </div>
+          )}
 
           <SalesCollapsibleSection
             title={t('sales.rollScanTitle')}
