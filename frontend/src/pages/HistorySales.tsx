@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { useTranslation } from 'react-i18next';
@@ -176,13 +176,19 @@ const HistorySales: React.FC = () => {
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const loadSeq = useRef(0);
+  const selectedDateKeyRef = useRef<string | null>(null);
+  const searchActiveRef = useRef(false);
+  selectedDateKeyRef.current = selectedDateKey;
+  searchActiveRef.current = searchResults !== null;
 
   React.useEffect(() => {
     window.scrollTo({ top: 0, left: 0 });
   }, []);
 
   useShopLive(() => {
-    if (selectedBranch) void loadBranchHistory(selectedBranch);
+    if (selectedBranch) void loadBranchHistory(selectedBranch, true);
+    if (searchActiveRef.current) void runSaleSearch(true);
   });
 
   const selectedBucket = buckets.find((bucket) => bucket.key === selectedDateKey);
@@ -210,13 +216,17 @@ const HistorySales: React.FC = () => {
     return Object.values(groups).sort((a, b) => b.total - a.total);
   }, [selectedBucket]);
 
-  const loadBranchHistory = async (branch: string) => {
-    setSelectedBranch(branch);
-    setSelectedDateKey(null);
-    setSearchResults(null);
-    setSearchError(null);
-    setLoading(true);
-    setError(null);
+  const loadBranchHistory = async (branch: string, quiet = false) => {
+    const seq = ++loadSeq.current;
+    const keepDateKey = quiet ? selectedDateKeyRef.current : null;
+    if (!quiet) {
+      setSelectedBranch(branch);
+      setSelectedDateKey(null);
+      setSearchResults(null);
+      setSearchError(null);
+      setLoading(true);
+      setError(null);
+    }
 
     const nextBuckets = buildPastDateBuckets();
 
@@ -238,32 +248,40 @@ const HistorySales: React.FC = () => {
         })
       );
 
+      if (seq !== loadSeq.current) return;
       setBuckets(loadedBuckets);
-      setSelectedDateKey(loadedBuckets.find((bucket) => bucket.sales.length > 0)?.key || loadedBuckets[0]?.key || null);
+      setSelectedDateKey(
+        keepDateKey && loadedBuckets.some((bucket) => bucket.key === keepDateKey)
+          ? keepDateKey
+          : loadedBuckets.find((bucket) => bucket.sales.length > 0)?.key || loadedBuckets[0]?.key || null
+      );
     } catch (err: any) {
+      if (seq !== loadSeq.current) return;
       const status = err?.response?.status;
       const body = err?.response?.data;
-      setBuckets([]);
+      if (!quiet) setBuckets([]);
       setError(
         `Request failed${status ? ` (status ${status})` : ''}: ${
           body?.error ?? body?.message ?? err?.message ?? t('historySales.failedToLoad')
         }`
       );
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current && !quiet) setLoading(false);
     }
   };
 
-  const runSaleSearch = async () => {
+  const runSaleSearch = async (quiet = false) => {
     const query = searchQuery.trim();
     if (!query) {
-      setSearchError(t('historySales.searchRequired'));
+      if (!quiet) setSearchError(t('historySales.searchRequired'));
       return;
     }
 
-    setSearchLoading(true);
-    setSearchError(null);
-    setSearchResults(null);
+    if (!quiet) {
+      setSearchLoading(true);
+      setSearchError(null);
+      setSearchResults(null);
+    }
 
     try {
       const response = await api.get('/sales', {
@@ -297,8 +315,8 @@ const HistorySales: React.FC = () => {
   };
 
   const refreshAfterSaleChange = () => {
-    if (selectedBranch) void loadBranchHistory(selectedBranch);
-    if (searchResults) void runSaleSearch();
+    if (selectedBranch) void loadBranchHistory(selectedBranch, true);
+    if (searchResults) void runSaleSearch(true);
   };
 
   const renderSaleButton = (sale: Sale) => {
