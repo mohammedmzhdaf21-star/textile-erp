@@ -8,8 +8,6 @@ import {
   resetTailorCalls,
   tailorCallsForViewer,
 } from '../src/lib/tailorCall';
-import { normalizeTailorPhone, tailorPhoneDialUrl } from '../src/lib/tailorPhone';
-
 describe('tailor call', () => {
   beforeEach(() => {
     resetTailorCalls();
@@ -66,11 +64,5 @@ describe('tailor call', () => {
     markTailorCallHandled(call.id);
     assert.equal(isTailorCallOpen(call.id), false);
     assert.equal(listRecentTailorCalls().length, 0);
-  });
-
-  it('rings the saved tailor phone number', () => {
-    assert.equal(normalizeTailorPhone('0750 123 4567'), '+9647501234567');
-    assert.equal(tailorPhoneDialUrl('0750 123 4567'), 'tel:+9647501234567');
-    assert.equal(normalizeTailorPhone(''), null);
   });
 });

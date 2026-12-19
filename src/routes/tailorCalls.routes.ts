@@ -9,27 +9,10 @@ import {
   tailorCallsForViewer,
 } from '../lib/tailorCall';
 import { startTailorCallRinging, stopTailorCallRinging } from '../lib/tailorCallRing';
-import { normalizeTailorPhone, tailorPhoneDialUrl } from '../lib/tailorPhone';
 
 const router = Router();
 
 router.use(authenticate);
-
-async function listTailorPhones() {
-  const tailors = await prisma.employee.findMany({
-    where: { isTailor: true, isActive: true, deletedAt: null },
-    select: { id: true, name: true, phone: true },
-    orderBy: { name: 'asc' },
-  });
-  return tailors
-    .map((tailor) => {
-      const phone = normalizeTailorPhone(tailor.phone);
-      const dialUrl = tailorPhoneDialUrl(tailor.phone);
-      if (!phone || !dialUrl) return null;
-      return { id: tailor.id, name: tailor.name, phone, dialUrl };
-    })
-    .filter((tailor): tailor is { id: string; name: string; phone: string; dialUrl: string } => Boolean(tailor));
-}
 
 router.get('/latest', async (req: Request, res: Response) => {
   const viewer = await prisma.employee.findUnique({
@@ -40,10 +23,6 @@ router.get('/latest', async (req: Request, res: Response) => {
   return res.status(200).json({
     calls: tailorCallsForViewer(listRecentTailorCalls(), viewerIsTailor),
   });
-});
-
-router.get('/phones', async (_req: Request, res: Response) => {
-  return res.status(200).json({ tailors: await listTailorPhones() });
 });
 
 router.post('/:id/respond', async (req: Request, res: Response) => {
@@ -105,10 +84,9 @@ router.post('/', async (req: Request, res: Response) => {
     const tailorCount = await prisma.employee.count({
       where: { isTailor: true, isActive: true, deletedAt: null },
     });
-    const phones = await listTailorPhones();
     startTailorCallRinging(call);
 
-    return res.status(201).json({ call, tailorCount, phones });
+    return res.status(201).json({ call, tailorCount });
   } catch (error: any) {
     return res.status(400).json({ error: error.message || 'Failed to call the tailor' });
   }

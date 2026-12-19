@@ -389,7 +389,6 @@ const PREFETCH_PATHS = [
   '/push/sound',
   '/greeting-queue/state',
   '/commissions/settings',
-  '/tailor-calls/phones',
   '/trustees',
   '/sign-in-requests/pending',
 ];
