@@ -195,6 +195,7 @@ export const ADMIN_ONLY_ROUTES = new Set([
   '/plain-cloth',
   '/sales-commission',
   '/branches',
+  '/attendance/photos',
 ]);
 
 export function firstAccessibleRoute(
