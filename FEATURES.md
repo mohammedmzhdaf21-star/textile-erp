@@ -44,7 +44,7 @@ Deploy and develop from `main` so nothing is lost when starting a new session or
 - **Cut from roll & sell:** cut piece, record sale, print QR label (for exchange)
 - QR snapshot saved on sale items (daily/history sales + sale detail)
 - Payment methods: **Cash**, **FIB**, and others
-- **Call a tailor:** on the tailor device, open the shop, tap Allow notifications, then accept the phone prompt. A sales call then arrives as an incoming call even if the tailor has not opened the shop. The phone rings, and tapping the call opens a full screen with Answer and Decline. On iPhone or iPad, add the shop to the Home Screen first. An admin can choose the ringtone on Notification sound.
+- **Call a tailor:** on the tailor device, open the shop, tap Allow notifications, then accept the phone prompt. A sales call rings the tailor phone number, so a closed phone shows the phone's own full-screen incoming call. The shop call also keeps ringing until the tailor answers or declines, and opening it shows Answer and Decline. On iPhone or iPad, add the shop to the Home Screen first. An admin can choose the ringtone on Notification sound. The tailor account needs a saved phone number.
 
 ## Exchange
 

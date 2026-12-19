@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   answerTailorCall,
   startTailorCallRing,
   stopTailorCallRing,
   wasTailorCallAnswered,
 } from '../lib/tailorCallAnnounce';
-import { fetchLatestTailorCalls, type TailorCall } from '../lib/tailorCallApi';
+import { fetchLatestTailorCalls, respondToTailorCall, type TailorCall } from '../lib/tailorCallApi';
 import { fetchTailorCallSound } from '../lib/tailorCallSound';
 
 const shownNotifications = new Set<string>();
@@ -28,12 +29,14 @@ async function showIncomingCallNotification(call: TailorCall, title: string, bod
       { action: 'answer', title: answer },
       { action: 'decline', title: decline },
     ],
-    data: { url: '/', callId: call.id },
+    data: { url: '/incoming-call', callId: call.id },
   } as NotificationOptions);
 }
 
 const TailorCallListener: React.FC = () => {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [incoming, setIncoming] = useState<TailorCall | null>(null);
 
   useEffect(() => {
@@ -48,6 +51,10 @@ const TailorCallListener: React.FC = () => {
         setIncoming(newest);
         if (!newest) {
           stopTailorCallRing();
+          return;
+        }
+        if (location.pathname !== '/incoming-call') {
+          navigate('/incoming-call');
           return;
         }
         startTailorCallRing(newest.id, t('sales.tailorCall.speech'), i18n.language);
@@ -91,13 +98,14 @@ const TailorCallListener: React.FC = () => {
       window.removeEventListener('focus', onVisible);
       stopTailorCallRing();
     };
-  }, [i18n.language, t]);
+  }, [i18n.language, location.pathname, navigate, t]);
 
   if (!incoming) return null;
 
   const finish = () => {
     answerTailorCall(incoming.id);
     setIncoming(null);
+    void respondToTailorCall(incoming.id).catch(() => undefined);
   };
 
   return (

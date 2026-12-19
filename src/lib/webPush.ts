@@ -123,13 +123,14 @@ export async function deletePushSubscription(employeeId: string, endpoint: strin
 
 export function tailorCallPushPayload(
   call: { id: string; calledByName: string },
-  sound = 'chime'
+  sound = 'chime',
+  ring = 1
 ): PushPayload {
   return {
     title: 'پەیوەندی هاتوو',
     body: `Sales is calling. Called by ${call.calledByName}`,
-    tag: `tailor-call-${call.id}`,
-    url: '/',
+    tag: `tailor-call-${call.id}-${ring}`,
+    url: '/incoming-call',
     callId: call.id,
     sound,
   };
@@ -153,7 +154,7 @@ export async function sendPushToEmployees(employeeIds: string[], payload: PushPa
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
           JSON.stringify(payload),
-          { TTL: 90, urgency: 'high' }
+          { TTL: 20, urgency: 'high' }
         );
         sent += 1;
       } catch (error) {
@@ -170,7 +171,7 @@ export async function sendPushToEmployees(employeeIds: string[], payload: PushPa
   return { sent, removed };
 }
 
-export async function sendTailorCallPush(call: { id: string; calledByName: string }) {
+export async function sendTailorCallPush(call: { id: string; calledByName: string }, ring = 1) {
   const tailors = await prisma.employee.findMany({
     where: { isTailor: true, isActive: true, deletedAt: null },
     select: { id: true },
@@ -178,6 +179,6 @@ export async function sendTailorCallPush(call: { id: string; calledByName: strin
   const sound = await getTailorCallSound();
   return sendPushToEmployees(
     tailors.map((tailor) => tailor.id),
-    tailorCallPushPayload(call, sound)
+    tailorCallPushPayload(call, sound, ring)
   );
 }

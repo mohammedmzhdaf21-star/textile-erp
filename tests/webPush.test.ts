@@ -22,8 +22,9 @@ describe('web push subscriptions', () => {
 
   it('builds a tailor call notification that can ring a closed phone', () => {
     const payload = tailorCallPushPayload({ id: 'call-1', calledByName: 'Ava' });
-    assert.equal(payload.tag, 'tailor-call-call-1');
+    assert.equal(payload.tag, 'tailor-call-call-1-1');
     assert.equal(payload.callId, 'call-1');
+    assert.equal(payload.url, '/incoming-call');
     assert.match(payload.body, /Ava/);
     assert.match(payload.title, /پەیوەندی هاتوو/);
     assert.equal(payload.sound, 'chime');

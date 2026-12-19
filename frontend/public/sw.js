@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v7';
+const SHELL_CACHE = 'textile-erp-shell-v8';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -206,7 +206,7 @@ self.addEventListener('push', (event) => {
       }
       if (clients.length === 0) {
         try {
-          await self.clients.openWindow(payload.url || '/');
+          await self.clients.openWindow(payload.url || '/incoming-call');
         } catch {
           // Most phones only open the shop after the tailor taps the incoming call.
         }
@@ -224,7 +224,7 @@ self.addEventListener('push', (event) => {
           { action: 'answer', title: 'Answer' },
           { action: 'decline', title: 'Decline' },
         ],
-        data: { url: payload.url || '/', callId: payload.callId || '' },
+        data: { url: payload.url || '/incoming-call', callId: payload.callId || '' },
       });
     })()
   );
@@ -232,7 +232,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = event.notification.data?.url || '/';
+  const target = event.notification.data?.url || '/incoming-call';
   const callId = event.notification.data?.callId || '';
   event.waitUntil(
     (async () => {
