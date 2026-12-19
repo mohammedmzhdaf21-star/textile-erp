@@ -16,14 +16,26 @@ const NotificationSoundPage: React.FC = () => {
   const user = getCurrentUser();
   const canEdit = user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
   const [sound, setSound] = useState<TailorCallSound>('chime');
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     void fetchTailorCallSound()
-      .then((result) => setSound(result.sound))
-      .catch(() => setError(t('notificationSound.loadFailed')));
+      .then((result) => {
+        if (active) setSound(result.sound);
+      })
+      .catch(() => {
+        if (active) setError(t('notificationSound.loadFailed'));
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [t]);
 
   if (!canEdit) {
@@ -62,7 +74,8 @@ const NotificationSoundPage: React.FC = () => {
       <div className="card animate-fade-in">
         <h1 className="text-3xl font-extrabold text-black">{t('notificationSound.title')}</h1>
         <p className="mt-2 text-gray-600">{t('notificationSound.subtitle')}</p>
-        <div className="mt-6 space-y-3">
+        {!loaded ? <p className="mt-6 text-sm text-gray-600">{t('notificationSound.loading')}</p> : null}
+        <div className={`mt-6 space-y-3 ${loaded ? '' : 'hidden'}`}>
           {TAILOR_CALL_SOUNDS.map((option) => (
             <label
               key={option}

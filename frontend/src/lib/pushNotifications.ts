@@ -57,7 +57,11 @@ export async function showTailorCallTestNotification(title: string, body: string
     tag: 'tailor-call-test',
     requireInteraction: true,
     silent: false,
-    vibrate: [280, 120, 280, 120, 520],
+    vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
+    actions: [
+      { action: 'answer', title: 'Answer' },
+      { action: 'decline', title: 'Decline' },
+    ],
     data: { url: '/' },
   } as NotificationOptions);
 }

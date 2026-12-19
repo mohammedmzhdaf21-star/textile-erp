@@ -43,7 +43,7 @@ describe('tailor call', () => {
       branchId: 'branch-a',
       calledById: 'emp-1',
       calledByName: 'Ava',
-      createdAt: new Date(Date.now() - 60_000).toISOString(),
+      createdAt: new Date(Date.now() - 120_000).toISOString(),
     });
     assert.equal(listRecentTailorCalls().length, 0);
   });

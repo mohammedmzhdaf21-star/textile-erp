@@ -6,13 +6,18 @@ import {
   unlockTailorCallAudio,
 } from './tailorCallSound';
 
-const HEARD_KEY = 'textile-erp-tailor-call-heard';
+const ANSWERED_KEY = 'textile-erp-tailor-call-answered';
+const RING_EVERY_MS = 2800;
 
 let unlocked = false;
+let ringingId: string | null = null;
+let ringTimer: number | null = null;
+let ringSpeech = '';
+let ringLanguage = 'en';
 
-function heardIds(): Set<string> {
+function answeredIds(): Set<string> {
   try {
-    const raw = sessionStorage.getItem(HEARD_KEY);
+    const raw = sessionStorage.getItem(ANSWERED_KEY);
     const parsed = raw ? (JSON.parse(raw) as string[]) : [];
     return new Set(Array.isArray(parsed) ? parsed : []);
   } catch {
@@ -20,15 +25,18 @@ function heardIds(): Set<string> {
   }
 }
 
-function remember(id: string) {
-  const ids = heardIds();
+function rememberAnswered(id: string) {
+  const ids = answeredIds();
   ids.add(id);
-  const next = [...ids].slice(-30);
-  sessionStorage.setItem(HEARD_KEY, JSON.stringify(next));
+  sessionStorage.setItem(ANSWERED_KEY, JSON.stringify([...ids].slice(-30)));
+}
+
+export function wasTailorCallAnswered(id: string) {
+  return answeredIds().has(id);
 }
 
 export function wasTailorCallHeard(id: string) {
-  return heardIds().has(id);
+  return wasTailorCallAnswered(id) || ringingId === id;
 }
 
 export async function unlockTailorCallSound() {
@@ -49,29 +57,72 @@ export async function playTailorCallChime() {
 
 function speak(text: string, language: string) {
   if (!window.speechSynthesis || !text) return;
-  const say = () => {
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = language === 'ckb' ? 'ar' : 'en-US';
-    utterance.rate = 0.86;
-    window.speechSynthesis.speak(utterance);
-  };
   window.speechSynthesis.cancel();
-  say();
-  window.setTimeout(say, 2400);
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = language === 'ckb' ? 'ar' : 'en-US';
+  utterance.rate = 0.86;
+  window.speechSynthesis.speak(utterance);
+}
+
+function vibrateRing() {
+  try {
+    navigator.vibrate?.([500, 180, 500, 180, 500, 700]);
+  } catch {
+    // Some phones ignore vibration from the shop page.
+  }
+}
+
+async function ringOnce() {
+  vibrateRing();
+  try {
+    const sound = await playTailorCallChime();
+    if (tailorCallSoundUsesVoice(sound)) speak(ringSpeech, ringLanguage);
+  } catch {
+    // A missing speaker must not hide the incoming call.
+  }
+}
+
+export function startTailorCallRing(id: string, speech: string, language: string) {
+  if (wasTailorCallAnswered(id)) return;
+  if (ringingId === id) return;
+  stopTailorCallRing();
+  ringingId = id;
+  ringSpeech = speech;
+  ringLanguage = language;
+  void ringOnce();
+  ringTimer = window.setInterval(() => {
+    if (ringingId !== id) return;
+    void ringOnce();
+  }, RING_EVERY_MS);
+}
+
+export function stopTailorCallRing() {
+  ringingId = null;
+  if (ringTimer != null) {
+    window.clearInterval(ringTimer);
+    ringTimer = null;
+  }
+  window.speechSynthesis?.cancel();
+  try {
+    navigator.vibrate?.(0);
+  } catch {
+    // Ignore phones that cannot stop vibration.
+  }
+}
+
+export function answerTailorCall(id: string) {
+  rememberAnswered(id);
+  if (ringingId === id) stopTailorCallRing();
 }
 
 export function announceTailorCall(id: string, speech: string, language: string) {
-  if (wasTailorCallHeard(id)) return;
-  remember(id);
-  try {
-    void playTailorCallChime().then((sound) => {
-      if (tailorCallSoundUsesVoice(sound)) speak(speech, language);
-    });
-  } catch {
-    // The call is already saved. A missing speaker must not undo it.
-  }
+  startTailorCallRing(id, speech, language);
 }
 
 export function tailorCallSoundUnlocked() {
   return unlocked;
+}
+
+export function ringingTailorCallId() {
+  return ringingId;
 }

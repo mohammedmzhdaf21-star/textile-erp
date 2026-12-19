@@ -25,7 +25,7 @@ describe('web push subscriptions', () => {
     assert.equal(payload.tag, 'tailor-call-call-1');
     assert.equal(payload.callId, 'call-1');
     assert.match(payload.body, /Ava/);
-    assert.match(payload.title, /بەرگدروو/);
+    assert.match(payload.title, /پەیوەندی هاتوو/);
     assert.equal(payload.sound, 'chime');
   });
 

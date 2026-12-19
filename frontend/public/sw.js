@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v6';
+const SHELL_CACHE = 'textile-erp-shell-v7';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -203,8 +203,12 @@ self.addEventListener('push', (event) => {
         renotify: true,
         requireInteraction: true,
         silent: false,
-        vibrate: [280, 120, 280, 120, 520],
-        data: { url: payload.url || '/' },
+        vibrate: [500, 180, 500, 180, 500, 180, 500, 900],
+        actions: [
+          { action: 'answer', title: 'Answer' },
+          { action: 'decline', title: 'Decline' },
+        ],
+        data: { url: payload.url || '/', callId: payload.callId || '' },
       });
     })()
   );
@@ -213,13 +217,19 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const target = event.notification.data?.url || '/';
+  const callId = event.notification.data?.callId || '';
   event.waitUntil(
     (async () => {
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (event.action === 'decline') {
+        clients.forEach((client) => client.postMessage({ type: 'shop-call-decline', callId }));
+        return;
+      }
       for (const client of clients) {
         if ('focus' in client) {
           await client.focus();
           if ('navigate' in client) await client.navigate(target);
+          client.postMessage({ type: 'shop-push', payload: { callId } });
           return;
         }
       }

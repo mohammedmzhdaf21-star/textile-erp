@@ -126,8 +126,8 @@ export function tailorCallPushPayload(
   sound = 'chime'
 ): PushPayload {
   return {
-    title: 'بەرگدروو، وەرە بۆ فرۆشتن',
-    body: `Tailor, come to sales. Called by ${call.calledByName}`,
+    title: 'پەیوەندی هاتوو',
+    body: `Sales is calling. Called by ${call.calledByName}`,
     tag: `tailor-call-${call.id}`,
     url: '/',
     callId: call.id,
