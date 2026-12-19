@@ -44,7 +44,7 @@ Deploy and develop from `main` so nothing is lost when starting a new session or
 - **Cut from roll & sell:** cut piece, record sale, print QR label (for exchange)
 - QR snapshot saved on sale items (daily/history sales + sale detail)
 - Payment methods: **Cash**, **FIB**, and others
-- **Call a tailor:** the tailor phone can get a sound notification when the app is closed or the tailor is using another app, after that phone allows notifications
+- **Call a tailor:** on the tailor device, open the shop, tap Allow notifications, then accept the phone prompt. After that the phone can show and ring a tailor call when the app is closed or another app is open. On iPhone or iPad, add the shop to the Home Screen first.
 
 ## Exchange
 

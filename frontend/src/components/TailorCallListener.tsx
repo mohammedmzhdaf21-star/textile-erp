@@ -23,6 +23,21 @@ const TailorCallListener: React.FC = () => {
         for (const call of calls) {
           if (!wasTailorCallHeard(call.id)) {
             announceTailorCall(call.id, t('sales.tailorCall.speech'), i18n.language);
+            if (document.hidden && Notification.permission === 'granted') {
+              void navigator.serviceWorker?.ready.then((registration) =>
+                registration.showNotification(t('sales.tailorCall.banner'), {
+                  body: t('sales.tailorCall.bannerDetail', { name: call.calledByName }),
+                  icon: '/kutali-mzhda-logo.jpg',
+                  badge: '/kutali-mzhda-logo.jpg',
+                  tag: `tailor-call-${call.id}`,
+                  renotify: true,
+                  requireInteraction: true,
+                  silent: false,
+                  vibrate: [280, 120, 280, 120, 520],
+                  data: { url: '/' },
+                })
+              );
+            }
           }
         }
       } catch {

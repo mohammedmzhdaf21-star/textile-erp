@@ -5,13 +5,26 @@
     "kurdish": "کوردی سۆرانی"
   },
   "pushNotifications": {
-    "title": "Turn on call notifications",
-    "hint": "Allow notifications so a tailor call can ring with sound when this phone is locked, the app is closed, or you are using another app.",
+    "title": "Turn on call notifications on this device",
+    "hint": "Do these steps on the phone or computer the tailor is using. After that, a tailor call can show and ring with sound when this device is locked, the app is closed, or another app is open.",
     "enable": "Allow notifications",
     "enabling": "Turning on…",
-    "denied": "Notifications are blocked on this phone. Allow them in the browser settings, then try again.",
+    "denied": "Notifications are blocked on this device. Open the browser or phone settings, allow notifications for this shop, then tap Allow notifications again.",
     "failed": "Notifications could not be turned on.",
-    "iosHomeScreen": "On iPhone, add this shop to the Home Screen first, then open it from that icon and allow notifications."
+    "unsupported": "This browser cannot receive shop notifications. Open the shop in Chrome on Android, or add it to the Home Screen on iPhone or iPad.",
+    "iosHomeScreen": "On iPhone or iPad, Safari can receive the call only after this shop is added to the Home Screen.",
+    "stepOpen": "Keep this shop open on the tailor device.",
+    "stepAllow": "Tap Allow notifications on this screen.",
+    "stepPhoneAllow": "When the phone or browser asks, tap Allow.",
+    "stepVolume": "Turn the volume up and leave silent mode off.",
+    "stepIosShare": "In Safari, tap the Share button.",
+    "stepIosHome": "Tap Add to Home Screen.",
+    "stepIosOpen": "Open the shop from the new Home Screen icon, then sign in as the tailor.",
+    "readyTitle": "Call notifications are on for this device",
+    "readyHint": "Tap Test sound to hear the call ring and see the notification.",
+    "test": "Test sound",
+    "testing": "Testing…",
+    "testBody": "This is a test. A real tailor call will look and sound like this."
   },
   "offline": {
     "title": "Offline",

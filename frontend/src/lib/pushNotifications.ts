@@ -1,4 +1,5 @@
 import api from './api';
+import { unlockTailorCallSound, playTailorCallChime } from './tailorCallAnnounce';
 
 const PUSH_READY_KEY = 'textile-erp-push-ready';
 
@@ -21,7 +22,11 @@ export function pushNotificationsSupported() {
 }
 
 export function isIosBrowser() {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent);
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
 }
 
 export function isStandaloneApp() {
@@ -31,19 +36,36 @@ export function isStandaloneApp() {
   );
 }
 
+export function notificationPermission() {
+  if (typeof Notification === 'undefined') return 'unsupported';
+  return Notification.permission;
+}
+
 export async function currentPushSubscription() {
   if (!pushNotificationsSupported()) return null;
   const registration = await navigator.serviceWorker.ready;
   return registration.pushManager.getSubscription();
 }
 
-export async function enablePushNotifications() {
+export async function showTailorCallTestNotification(title: string, body: string) {
+  if (!pushNotificationsSupported() || Notification.permission !== 'granted') return;
+  const registration = await navigator.serviceWorker.ready;
+  await registration.showNotification(title, {
+    body,
+    icon: '/kutali-mzhda-logo.jpg',
+    badge: '/kutali-mzhda-logo.jpg',
+    tag: 'tailor-call-test',
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    vibrate: [280, 120, 280, 120, 520],
+    data: { url: '/' },
+  });
+}
+
+async function savePushSubscription() {
   if (!pushNotificationsSupported()) {
-    throw new Error('unsupported');
-  }
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') {
-    throw new Error(permission === 'denied' ? 'denied' : 'dismissed');
+    throw new Error(isIosBrowser() && !isStandaloneApp() ? 'ios-home-screen' : 'unsupported');
   }
   const registration = await navigator.serviceWorker.register('/sw.js');
   await navigator.serviceWorker.ready;
@@ -60,10 +82,24 @@ export async function enablePushNotifications() {
   return subscription;
 }
 
+export async function enablePushNotifications() {
+  await unlockTailorCallSound();
+  if (!pushNotificationsSupported()) {
+    throw new Error(isIosBrowser() && !isStandaloneApp() ? 'ios-home-screen' : 'unsupported');
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new Error(permission === 'denied' ? 'denied' : 'dismissed');
+  }
+  const subscription = await savePushSubscription();
+  await playTailorCallChime();
+  return subscription;
+}
+
 export async function refreshPushSubscription() {
   if (!pushNotificationsSupported() || Notification.permission !== 'granted') return;
   try {
-    await enablePushNotifications();
+    await savePushSubscription();
   } catch {
     // The tailor can turn notifications on again from the prompt.
   }

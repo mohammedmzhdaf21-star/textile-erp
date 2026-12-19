@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v5';
+const SHELL_CACHE = 'textile-erp-shell-v6';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
