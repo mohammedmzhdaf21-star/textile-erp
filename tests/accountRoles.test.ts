@@ -7,7 +7,7 @@ import {
   roleSatisfies,
 } from '../src/lib/employeeSections';
 import { canEditInventoryStock } from '../src/lib/inventoryAccess';
-import { canAccessRoute } from '../frontend/src/lib/dashboardSettings';
+import { canAccessAdminRoute, canAccessRoute } from '../frontend/src/lib/dashboardSettings';
 
 describe('owner and tailor account roles', () => {
   it('lets an owner keep account powers and see only the chosen pages', () => {
@@ -37,6 +37,74 @@ describe('owner and tailor account roles', () => {
         '/employee-accounts'
       ),
       false
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'sales'] },
+        '/sales/sale-123'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessRoute(
+        {
+          role: 'OWNER',
+          email: 'owner@shop.test',
+          allowedSections: ['dashboard', 'commissionPayouts'],
+        },
+        '/sales/sale-123'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard', 'historySales'] },
+        '/sales/daily'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'OWNER', email: 'owner@shop.test', allowedSections: ['dashboard'] },
+        '/sales/sale-123'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        {
+          role: 'OWNER',
+          email: 'owner@shop.test',
+          allowedSections: ['dashboard', 'activityHistory'],
+        },
+        '/activity-history/entry-123'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessAdminRoute(
+        { role: 'OWNER', allowedSections: ['dashboard', 'attendanceCheckIn'] },
+        '/attendance/photos'
+      ),
+      true
+    );
+    assert.equal(
+      canAccessAdminRoute({ role: 'ADMIN' }, '/attendance/photos'),
+      true
+    );
+    assert.equal(
+      canAccessAdminRoute(
+        { role: 'EMPLOYEE', allowedSections: ['dashboard', 'attendanceCheckIn'] },
+        '/attendance/photos'
+      ),
+      false
+    );
+    assert.equal(
+      canAccessRoute(
+        { role: 'EMPLOYEE', email: 'worker@shop.test', allowedSections: ['dashboard', 'attendanceCheckIn'] },
+        '/attendance/check-in'
+      ),
+      true
     );
   });
 
