@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { authenticate } from '../middleware/authenticate';
 import { prisma } from '../lib/prisma';
 import { listRecentTailorCalls, recordTailorCall, tailorCallsForViewer } from '../lib/tailorCall';
+import { sendTailorCallPush } from '../lib/webPush';
 
 const router = Router();
 
@@ -57,6 +58,9 @@ router.post('/', async (req: Request, res: Response) => {
     });
     const tailorCount = await prisma.employee.count({
       where: { isTailor: true, isActive: true, deletedAt: null },
+    });
+    void sendTailorCallPush(call).catch((error) => {
+      console.error('Failed to send tailor call notification', error);
     });
 
     return res.status(201).json({ call, tailorCount });

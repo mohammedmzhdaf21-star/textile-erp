@@ -32,9 +32,14 @@ const TailorCallListener: React.FC = () => {
 
     void tick();
     const timer = window.setInterval(() => void tick(), 3000);
+    const onPush = (event: MessageEvent) => {
+      if (event.data?.type === 'shop-push') void tick();
+    };
+    navigator.serviceWorker?.addEventListener('message', onPush);
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      navigator.serviceWorker?.removeEventListener('message', onPush);
     };
   }, [i18n.language, t]);
 

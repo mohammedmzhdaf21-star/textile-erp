@@ -44,6 +44,7 @@ Deploy and develop from `main` so nothing is lost when starting a new session or
 - **Cut from roll & sell:** cut piece, record sale, print QR label (for exchange)
 - QR snapshot saved on sale items (daily/history sales + sale detail)
 - Payment methods: **Cash**, **FIB**, and others
+- **Call a tailor:** the tailor phone can get a sound notification when the app is closed or the tailor is using another app, after that phone allows notifications
 
 ## Exchange
 

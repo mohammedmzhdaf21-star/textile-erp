@@ -4,6 +4,15 @@
     "english": "English",
     "kurdish": "کوردی سۆرانی"
   },
+  "pushNotifications": {
+    "title": "Turn on call notifications",
+    "hint": "Allow notifications so a tailor call can ring with sound when this phone is locked, the app is closed, or you are using another app.",
+    "enable": "Allow notifications",
+    "enabling": "Turning on…",
+    "denied": "Notifications are blocked on this phone. Allow them in the browser settings, then try again.",
+    "failed": "Notifications could not be turned on.",
+    "iosHomeScreen": "On iPhone, add this shop to the Home Screen first, then open it from that icon and allow notifications."
+  },
   "offline": {
     "title": "Offline",
     "saved": "This action is on the other shop phones now, even with no internet. Any phone that can reach the shop passes it on.",

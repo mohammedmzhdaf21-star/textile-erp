@@ -20,6 +20,7 @@ export interface User {
   isActive?: boolean;
   assignedWork?: string | null;
   canEditInventory?: boolean;
+  isTailor?: boolean;
   allowedSections?: DashboardSectionKey[] | null;
   branchIds?: string[];
   lastLoginAt?: string | null;

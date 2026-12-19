@@ -34,6 +34,7 @@ import attendanceRoutes from './routes/attendance.routes';
 import greetingQueueRoutes from './routes/greetingQueue.routes';
 import tailorMeasurementRoutes from './routes/tailorMeasurements.routes';
 import tailorCallRoutes from './routes/tailorCalls.routes';
+import pushRoutes from './routes/push.routes';
 import branchRoutes from './routes/branches.routes';
 import deviceRoutes from './routes/devices.routes';
 import { authenticate } from './middleware/authenticate';
@@ -212,6 +213,7 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/greeting-queue', greetingQueueRoutes);
 app.use('/api/tailor-measurements', tailorMeasurementRoutes);
 app.use('/api/tailor-calls', tailorCallRoutes);
+app.use('/api/push', pushRoutes);
 app.use('/api/branches', branchRoutes);
 
 // ============================================================

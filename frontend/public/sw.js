@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'textile-erp-shell-v3';
+const SHELL_CACHE = 'textile-erp-shell-v5';
 const DB_NAME = 'textile-erp-offline';
 const DB_VERSION = 3;
 
@@ -177,4 +177,53 @@ self.addEventListener('sync', (event) => {
   if (event.tag === 'textile-erp-flush') {
     event.waitUntil(flushQueue().catch(() => undefined));
   }
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let payload = {};
+      try {
+        payload = event.data ? event.data.json() : {};
+      } catch {
+        payload = { title: 'Textile ERP', body: event.data ? event.data.text() : '' };
+      }
+      const title = payload.title || 'Textile ERP';
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const shopInFront = clients.some(
+        (client) => client.visibilityState === 'visible' && client.focused
+      );
+      clients.forEach((client) => client.postMessage({ type: 'shop-push', payload }));
+      if (shopInFront) return;
+      await self.registration.showNotification(title, {
+        body: payload.body || '',
+        icon: '/kutali-mzhda-logo.jpg',
+        badge: '/kutali-mzhda-logo.jpg',
+        tag: payload.tag || 'textile-erp',
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [280, 120, 280, 120, 520],
+        data: { url: payload.url || '/' },
+      });
+    })()
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = event.notification.data?.url || '/';
+  event.waitUntil(
+    (async () => {
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        if ('focus' in client) {
+          await client.focus();
+          if ('navigate' in client) await client.navigate(target);
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
+    })()
+  );
 });
