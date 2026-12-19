@@ -5,7 +5,9 @@ import {
   DEFAULT_EMPLOYEE_SECTIONS,
   EmployeeSectionKey,
   parseAllowedSections,
+  roleHasFixedFullAccess,
   roleHasFullAccess,
+  DEFAULT_OWNER_SECTIONS,
   DEFAULT_TAILOR_SECTIONS,
 } from './employeeSections';
 import { markRegistrationNotificationsRead } from './notifications';
@@ -58,7 +60,7 @@ const formatEmployee = (employee: {
   isTailor: employee.isTailor,
   canEditInventory: roleHasFullAccess(employee.role) || employee.canEditInventory,
   registrationNote: employee.registrationNote,
-  allowedSections: roleHasFullAccess(employee.role)
+  allowedSections: roleHasFixedFullAccess(employee.role)
     ? null
     : parseAllowedSections(employee.allowedSections),
   branchIds: employee.branches.filter((link) => link.isActive).map((link) => link.branchId),
@@ -129,11 +131,15 @@ export async function createEmployee(input: {
   }
 
   const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
-  const sections = roleHasFullAccess(input.role)
+  const sections = roleHasFixedFullAccess(input.role)
     ? null
     : [
         ...(input.allowedSections ??
-          (input.role === 'TAILOR' ? DEFAULT_TAILOR_SECTIONS : DEFAULT_EMPLOYEE_SECTIONS)),
+          (input.role === 'TAILOR'
+            ? DEFAULT_TAILOR_SECTIONS
+            : input.role === 'OWNER'
+              ? DEFAULT_OWNER_SECTIONS
+              : DEFAULT_EMPLOYEE_SECTIONS)),
       ];
   if (input.role === 'TAILOR' && sections && !sections.includes('tailors')) {
     sections.push('tailors');
@@ -208,10 +214,14 @@ export async function updateEmployee(
 
   const nextRole = input.role ?? existing.role;
   let nextSections: EmployeeSectionKey[] | null = null;
-  if (roleHasFullAccess(nextRole)) {
+  if (roleHasFixedFullAccess(nextRole)) {
     nextSections = null;
   } else if (input.allowedSections !== undefined) {
-    nextSections = input.allowedSections ?? DEFAULT_EMPLOYEE_SECTIONS;
+    nextSections =
+      input.allowedSections ??
+      (nextRole === 'OWNER' ? DEFAULT_OWNER_SECTIONS : DEFAULT_EMPLOYEE_SECTIONS);
+  } else if (nextRole === 'OWNER') {
+    nextSections = parseAllowedSections(existing.allowedSections) ?? DEFAULT_OWNER_SECTIONS;
   } else {
     nextSections = parseAllowedSections(existing.allowedSections) ?? DEFAULT_EMPLOYEE_SECTIONS;
   }

@@ -233,13 +233,14 @@ export function allowsAttendanceTablet(
   role: string,
   sections: readonly string[] | null | undefined
 ) {
-  if (roleHasFullAccess(role)) return true;
-  if (!sections || sections.length === 0) return true;
-  return sections.includes('attendance');
+  if (role === 'ADMIN' || role === 'MANAGER') return true;
+  if (role === 'OWNER' && sections == null) return true;
+  if (role !== 'OWNER' && (!sections || sections.length === 0)) return true;
+  return Boolean(sections?.includes('attendance'));
 }
 
 export async function canViewAttendanceTablet(employeeId: string, role: string) {
-  if (roleHasFullAccess(role)) return true;
+  if (role === 'ADMIN' || role === 'MANAGER') return true;
   const employee = await prisma.employee.findUnique({
     where: { id: employeeId },
     select: { allowedSections: true },

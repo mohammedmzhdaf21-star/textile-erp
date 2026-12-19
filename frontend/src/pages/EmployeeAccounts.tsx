@@ -34,6 +34,19 @@ const DEFAULT_SECTIONS: DashboardSectionKey[] = [
   "taskEmployee",
 ];
 
+const ALL_SECTIONS: DashboardSectionKey[] = [
+  ...new Set(dashboardSections.map((section) => section.key)),
+];
+
+const sectionsForRole = (role: UserRole, current: DashboardSectionKey[]): DashboardSectionKey[] => {
+  if (role === "OWNER") return [...ALL_SECTIONS];
+  if (role === "TAILOR") {
+    return current.includes("tailors") ? current : [...current, "tailors"];
+  }
+  if (role === "EMPLOYEE" || role === "TRUSTEE") return [...DEFAULT_SECTIONS];
+  return current;
+};
+
 const emptyForm = () => ({
   name: "",
   email: "",
@@ -118,7 +131,9 @@ export default function EmployeeAccounts() {
       branchIds: [...employee.branchIds],
       allowedSections: employee.allowedSections?.length
         ? [...employee.allowedSections]
-        : [...DEFAULT_SECTIONS],
+        : employee.role === "OWNER"
+          ? [...ALL_SECTIONS]
+          : [...DEFAULT_SECTIONS],
       isActive: employee.isActive,
       isTailor: employee.isTailor,
       canEditInventory: employee.canEditInventory,
@@ -146,8 +161,10 @@ export default function EmployeeAccounts() {
     }));
   };
 
-  const showAccessPanel = form.role === "EMPLOYEE" || form.role === "TRUSTEE" || form.role === "TAILOR";
-  const roleNeedsDeviceApproval = showAccessPanel;
+  const showAccessPanel =
+    form.role === "EMPLOYEE" || form.role === "TRUSTEE" || form.role === "TAILOR" || form.role === "OWNER";
+  const roleNeedsDeviceApproval =
+    form.role === "EMPLOYEE" || form.role === "TRUSTEE" || form.role === "TAILOR";
 
   const handleSubmit = async () => {
     if (!canEdit) return;
@@ -335,10 +352,8 @@ export default function EmployeeAccounts() {
                     ...current,
                     role,
                     isTailor: role === "TAILOR" ? true : current.isTailor,
-                    allowedSections:
-                      role === "TAILOR" && !current.allowedSections.includes("tailors")
-                        ? [...current.allowedSections, "tailors"]
-                        : current.allowedSections,
+                    canEditInventory: role === "OWNER" ? true : current.canEditInventory,
+                    allowedSections: sectionsForRole(role, current.allowedSections),
                   }));
                 }}
                 className="input-field mt-1"
@@ -371,7 +386,7 @@ export default function EmployeeAccounts() {
                 </span>
               </span>
             </label>
-            {showAccessPanel ? (
+            {showAccessPanel && form.role !== "OWNER" ? (
               <label className="flex items-start gap-3 rounded-xl bg-gray-50 px-4 py-3 text-sm md:col-span-2">
                 <input
                   type="checkbox"
@@ -570,7 +585,7 @@ export default function EmployeeAccounts() {
                       )}
                       {employee.role !== "ADMIN" &&
                         employee.role !== "MANAGER" &&
-                        employee.role !== "OWNER" &&
+                        (employee.role !== "OWNER" || employee.allowedSections != null) &&
                         (
                           [
                             ["tailors", "employeeAccounts.canSeeTailors"],
@@ -616,7 +631,9 @@ export default function EmployeeAccounts() {
                             </span>
                           );
                         })}
-                      {employee.role === "ADMIN" || employee.role === "MANAGER" || employee.role === "OWNER" ? (
+                      {employee.role === "ADMIN" ||
+                      employee.role === "MANAGER" ||
+                      (employee.role === "OWNER" && employee.allowedSections == null) ? (
                         <span className="rounded-full border border-magenta-200 bg-magenta-50 px-2 py-1 text-magenta-700">
                           {t("employeeAccounts.fullAccessBadge")}
                         </span>

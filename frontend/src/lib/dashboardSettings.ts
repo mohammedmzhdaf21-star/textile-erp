@@ -121,8 +121,13 @@ export const getEmployeeAccessRule = (email?: string | null) => {
   return readEmployeeAccessRules()[email.toLowerCase()];
 };
 
-const userHasFullAccess = (user?: { role?: string } | null) =>
-  user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
+const userHasFullAccess = (
+  user?: { role?: string; allowedSections?: DashboardSectionKey[] | null } | null
+) => {
+  if (user?.role === 'ADMIN' || user?.role === 'MANAGER') return true;
+  // Older owner accounts stored no section list and still see every page.
+  return user?.role === 'OWNER' && user.allowedSections == null;
+};
 
 const sectionKeyForRoute = (route: string): DashboardSectionKey | null => {
   if (route === '/task-history') return 'taskEmployee';
@@ -139,6 +144,10 @@ export const canAccessRoute = (
   const serverSections = user.allowedSections;
   if (route === '/tailors') {
     return Boolean(serverSections?.includes('tailors'));
+  }
+  if (user.role === 'OWNER' && Array.isArray(serverSections)) {
+    const key = sectionKeyForRoute(route);
+    return Boolean(key && serverSections.includes(key));
   }
   if (serverSections && serverSections.length > 0) {
     const key = sectionKeyForRoute(route);
@@ -168,9 +177,14 @@ export function firstAccessibleRoute(
   return match?.route ?? '/dashboard';
 }
 
-export const canAccessAdminRoute = (user: { role?: string } | null | undefined, route: string) => {
+export const canAccessAdminRoute = (
+  user: { role?: string; allowedSections?: DashboardSectionKey[] | null } | null | undefined,
+  route: string
+) => {
   if (!ADMIN_ONLY_ROUTES.has(route)) return true;
-  return user?.role === 'ADMIN' || user?.role === 'MANAGER' || user?.role === 'OWNER';
+  if (user?.role === 'ADMIN' || user?.role === 'MANAGER') return true;
+  if (user?.role === 'OWNER') return canAccessRoute(user, route);
+  return false;
 };
 
 export const readCommissionSettings = () => {
