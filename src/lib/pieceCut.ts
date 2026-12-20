@@ -136,7 +136,6 @@ export async function cutPieceForSale(
         colorId: source.colorId,
         code: source.code,
         designCode: source.designCode || '',
-        isArchived: false,
       },
     });
 

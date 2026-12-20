@@ -1281,6 +1281,8 @@ const SalesView: React.FC = () => {
               {t('sales.addPieceScannedItem')}
             </button>
 
+          </SalesCollapsibleSection>
+
             {pieceCutSummary && (
               <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
                 <p className="text-sm font-semibold text-green-800">{t('sales.pieceSplitQrTitle')}</p>
@@ -1362,7 +1364,6 @@ const SalesView: React.FC = () => {
                 </div>
               </div>
             )}
-          </SalesCollapsibleSection>
 
           <SalesCollapsibleSection
             title={t('sales.rollScanTitle')}
@@ -1442,6 +1443,8 @@ const SalesView: React.FC = () => {
               {isCuttingRoll ? t('sales.cuttingRoll') : t('sales.cutRollAndAddToCart')}
             </button>
 
+          </SalesCollapsibleSection>
+
             {cutSaleSummary && (
               <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
                 <p className="text-sm font-semibold text-green-800">{t('sales.rollCutQrTitle')}</p>
@@ -1479,7 +1482,6 @@ const SalesView: React.FC = () => {
                 </div>
               </div>
             )}
-          </SalesCollapsibleSection>
 
           <SalesCollapsibleSection
             title={t('sales.plainClothTitle')}
