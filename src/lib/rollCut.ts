@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { prisma } from './prisma';
 import {
   buildInventoryItemId,
+  resolveMeteredInstanceKey,
   resolvePieceInstanceKey,
 } from './inventoryCodes';
 import { isBelowRemnantThreshold, meterStockUpdateAfterDeduction } from './inventoryRules';
@@ -164,7 +165,6 @@ export async function cutRollToPiece(
             type: 'PIECE',
             code: roll.code,
             designCode: roll.designCode || '',
-            isArchived: false,
           },
         });
         pieceInstanceKey = resolvePieceInstanceKey({
@@ -186,6 +186,36 @@ export async function cutRollToPiece(
           colorId: roll.colorId,
           pieceLength: cutMeters,
         });
+      } else if (createAsRemnant) {
+        const familyRemnants = await tx.inventoryItem.findMany({
+          where: {
+            branchId: roll.branchId,
+            colorId: roll.colorId,
+            type: 'REMANENT',
+            code: roll.code,
+            designCode: roll.designCode || '',
+          },
+        });
+        const remnantKey = resolveMeteredInstanceKey({
+          type: 'REMANENT',
+          items: familyRemnants.map((item) => ({
+            id: item.id,
+            branchId: item.branchId,
+            code: item.code,
+            subCode: item.subCode,
+            costPrice: item.costPrice ?? undefined,
+            colorId: item.colorId,
+            type: item.type,
+            packageKey: item.packageKey,
+            designCode: item.designCode,
+          })),
+          branchId: roll.branchId,
+          familyCode: roll.code,
+          subCode,
+          colorId: roll.colorId,
+          designCode: roll.designCode || '',
+        });
+        pieceInstanceKey = remnantKey || undefined;
       }
 
       pieceItemId = buildInventoryItemId({
@@ -200,24 +230,30 @@ export async function cutRollToPiece(
         designCode: roll.designCode,
       });
 
-      if (uniquePiece && !createAsRemnant) {
+      if ((uniquePiece && !createAsRemnant) || createAsRemnant) {
         let attempt = 0;
         while (attempt < 50) {
           const taken = await tx.inventoryItem.findUnique({ where: { id: pieceItemId } });
-          if (!taken || taken.isArchived) break;
+          if (!taken) break;
           attempt += 1;
-          const nextInstance = (pieceInstanceKey?.match(/^piece-(\d+)$/)?.[1]
-            ? Number(pieceInstanceKey.match(/^piece-(\d+)$/)![1])
-            : 0) + 1;
-          pieceInstanceKey = `piece-${nextInstance}`;
+          if (createAsRemnant) {
+            const current = pieceInstanceKey?.match(/^remnant-(\d+)$/)?.[1];
+            const nextInstance = (current ? Number(current) : 1) + 1;
+            pieceInstanceKey = `remnant-${nextInstance}`;
+          } else {
+            const nextInstance = (pieceInstanceKey?.match(/^piece-(\d+)$/)?.[1]
+              ? Number(pieceInstanceKey.match(/^piece-(\d+)$/)![1])
+              : 0) + 1;
+            pieceInstanceKey = `piece-${nextInstance}`;
+          }
           pieceItemId = buildInventoryItemId({
             branchId: roll.branchId,
             familyCode: roll.code,
             subCode,
             colorName: roll.color.name,
             colorId: roll.colorId,
-            type: 'PIECE',
-            pieceLength: cutMeters,
+            type: createAsRemnant ? 'REMANENT' : 'PIECE',
+            pieceLength: createAsRemnant ? undefined : cutMeters,
             instanceKey: pieceInstanceKey,
             designCode: roll.designCode,
           });

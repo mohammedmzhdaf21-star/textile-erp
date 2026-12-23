@@ -59,6 +59,9 @@ type InventorySaleLine = {
   packageSummary?: string;
   qrCodeValue?: string;
   qrCodeDataUrl?: string;
+  pieceLength?: number;
+  subCode?: number;
+  branchId?: string;
 };
 
 type PlainClothSaleLine = {
@@ -186,6 +189,10 @@ type RollCutSummary = {
   rollSourceId: string;
   createAsRemnant: boolean;
   pieceLength: number;
+  familyCode: number;
+  subCode: number;
+  colorName?: string;
+  branchId: string;
 };
 
 function SalesCollapsibleSection({
@@ -266,6 +273,7 @@ const SalesView: React.FC = () => {
   const [rollCutSource, setRollCutSource] = useState<RollInventoryItem | null>(null);
   const [isCuttingRoll, setIsCuttingRoll] = useState(false);
   const [cutSaleSummary, setCutSaleSummary] = useState<RollCutSummary | null>(null);
+  const [completedSaleQrLabels, setCompletedSaleQrLabels] = useState<InventorySaleLine[]>([]);
   const [pieceCutSummary, setPieceCutSummary] = useState<PieceCutSummary | null>(null);
   const [expandedSection, setExpandedSection] = useState<SalesInputSection | null>(null);
 
@@ -646,6 +654,7 @@ const SalesView: React.FC = () => {
 
       await fetchCommissionSettingsFromServer().catch(() => undefined);
 
+      setCompletedSaleQrLabels([]);
       setCart((current) => [
         ...current,
         {
@@ -674,6 +683,9 @@ const SalesView: React.FC = () => {
           packageSummary,
           qrCodeValue,
           qrCodeDataUrl,
+          pieceLength: soldAsUnit === 'METER' ? quantity : Number(scanState.soldMeters) || Number(item.pieceLength) || undefined,
+          subCode: Number(item.subCode ?? item.costPrice ?? 0),
+          branchId: item.branchId,
         },
       ]);
       setScanState((current) => ({ ...current, inventoryItemId: '', soldMeters: 1 }));
@@ -683,6 +695,11 @@ const SalesView: React.FC = () => {
       setScanMessage(splitMessage);
       setMinimumPriceMessage(null);
       setExpandedSection(null);
+      if (qrCodeDataUrl) {
+        window.requestAnimationFrame(() => {
+          document.getElementById('cut-sale-qr')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      }
     } catch (error: any) {
       const status = error?.response?.status;
       const body = error?.response?.data;
@@ -769,6 +786,7 @@ const SalesView: React.FC = () => {
 
       await fetchCommissionSettingsFromServer().catch(() => undefined);
 
+      setCompletedSaleQrLabels([]);
       setCart((current) => [
         ...current,
         {
@@ -796,6 +814,9 @@ const SalesView: React.FC = () => {
           colorName: rollCutSource.color?.name,
           qrCodeValue: result.pieceItemId,
           qrCodeDataUrl: result.qrCodeDataUrl,
+          pieceLength: result.pieceLength ?? meters,
+          subCode: itemSubCode(rollCutSource),
+          branchId: rollCutSource.branchId,
         },
       ]);
 
@@ -809,6 +830,10 @@ const SalesView: React.FC = () => {
         rollSourceId: rollCutSource.id,
         createAsRemnant: result.createAsRemnant,
         pieceLength: result.pieceLength ?? meters,
+        familyCode: rollCutSource.code,
+        subCode: itemSubCode(rollCutSource),
+        colorName: rollCutSource.color?.name,
+        branchId: rollCutSource.branchId,
       });
       setExpandedSection(null);
       setScanMessage(
@@ -817,6 +842,9 @@ const SalesView: React.FC = () => {
           meters: meters.toFixed(2),
         })
       );
+      window.requestAnimationFrame(() => {
+        document.getElementById('cut-sale-qr')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } catch (error: any) {
       const status = error?.response?.status;
       const body = error?.response?.data;
@@ -832,17 +860,33 @@ const SalesView: React.FC = () => {
   };
 
   const printRollCutLabel = () => {
-    if (!cutSaleSummary || !rollCutSource) return;
+    if (!cutSaleSummary) return;
     const printed = printPieceInventoryLabel({
       t,
       itemId: cutSaleSummary.pieceItemId,
       qrDataUrl: cutSaleSummary.qrCodeDataUrl,
-      familyCode: rollCutSource.code,
-      subCode: itemSubCode(rollCutSource),
+      familyCode: cutSaleSummary.familyCode,
+      subCode: cutSaleSummary.subCode,
       type: cutSaleSummary.createAsRemnant ? 'REMANENT' : 'PIECE',
       pieceLength: cutSaleSummary.pieceLength,
-      colorName: rollCutSource.color?.name,
-      branchId: rollCutSource.branchId,
+      colorName: cutSaleSummary.colorName,
+      branchId: cutSaleSummary.branchId,
+    });
+    if (!printed) alert(t('errors.allowPopups'));
+  };
+
+  const printCartPieceLabel = (line: InventorySaleLine) => {
+    if (!line.qrCodeDataUrl) return;
+    const printed = printPieceInventoryLabel({
+      t,
+      itemId: line.inventoryItemId,
+      qrDataUrl: line.qrCodeDataUrl,
+      familyCode: line.code ?? 0,
+      subCode: line.subCode ?? 0,
+      type: line.soldAsUnit === 'METER' ? 'REMANENT' : 'PIECE',
+      pieceLength: line.pieceLength ?? (line.soldAsUnit === 'METER' ? line.quantity : undefined),
+      colorName: line.colorName,
+      branchId: line.branchId ?? resolveBranchId(line.sourceBranch),
     });
     if (!printed) alert(t('errors.allowPopups'));
   };
@@ -1015,11 +1059,17 @@ const SalesView: React.FC = () => {
           ? t('sales.saleCreatedWithTasks', { branch, total: formatCurrency(saleTotal), count: cuttingTasksCreated })
           : t('sales.saleCreated', { branch, total: formatCurrency(saleTotal) })
       );
+      setCompletedSaleQrLabels(
+        cart.filter((line): line is InventorySaleLine => line.type === 'inventory' && Boolean(line.qrCodeDataUrl))
+      );
       setCart([]);
       setCombinedPrice('');
       setAmountPaid('0');
       setPaymentStatus('FULL');
       setPaymentChannel('CASH');
+      window.requestAnimationFrame(() => {
+        document.getElementById('cut-sale-qr')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } catch (err: any) {
       const status = err?.response?.status;
       const body = err?.response?.data;
@@ -1030,6 +1080,11 @@ const SalesView: React.FC = () => {
       setIsSubmitting(false);
     }
   };
+
+  const cartQrLines = cart.filter(
+    (line): line is InventorySaleLine => line.type === 'inventory' && Boolean(line.qrCodeDataUrl)
+  );
+  const visibleSaleQrLines = cartQrLines.length > 0 ? cartQrLines : completedSaleQrLabels;
 
   return (
     <div className="p-4">
@@ -1281,6 +1336,8 @@ const SalesView: React.FC = () => {
               {t('sales.addPieceScannedItem')}
             </button>
 
+          </SalesCollapsibleSection>
+
             {pieceCutSummary && (
               <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
                 <p className="text-sm font-semibold text-green-800">{t('sales.pieceSplitQrTitle')}</p>
@@ -1362,7 +1419,6 @@ const SalesView: React.FC = () => {
                 </div>
               </div>
             )}
-          </SalesCollapsibleSection>
 
           <SalesCollapsibleSection
             title={t('sales.rollScanTitle')}
@@ -1442,43 +1498,6 @@ const SalesView: React.FC = () => {
               {isCuttingRoll ? t('sales.cuttingRoll') : t('sales.cutRollAndAddToCart')}
             </button>
 
-            {cutSaleSummary && (
-              <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
-                <p className="text-sm font-semibold text-green-800">{t('sales.rollCutQrTitle')}</p>
-                <p className="mt-1 text-sm text-green-700">{t('sales.rollCutQrHint')}</p>
-                <div className="mt-4 grid gap-4 md:grid-cols-[220px_1fr]">
-                  <div className="rounded-2xl bg-gray-50 p-3">
-                    <img
-                      src={cutSaleSummary.qrCodeDataUrl}
-                      alt={t('itemConversion.qrAlt', { id: cutSaleSummary.pieceItemId })}
-                      className="h-44 w-44"
-                    />
-                  </div>
-                  <div className="text-sm">
-                    <div className="font-semibold text-black">{t('itemConversion.newQrItem')}</div>
-                    <div className="break-all text-gray-700">{cutSaleSummary.pieceItemId}</div>
-                    <div className="mt-3 font-semibold text-black">{t('itemConversion.linkedSourceLabel')}</div>
-                    <div className="break-all text-gray-700">{cutSaleSummary.rollSourceId}</div>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={printRollCutLabel}
-                        className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
-                      >
-                        {t('sales.printCutPieceLabel')}
-                      </button>
-                      <a
-                        className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
-                        href={cutSaleSummary.qrCodeDataUrl}
-                        download={`${cutSaleSummary.pieceItemId}-qr.png`}
-                      >
-                        {t('itemConversion.downloadQr')}
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </SalesCollapsibleSection>
 
           <SalesCollapsibleSection
@@ -1702,6 +1721,86 @@ const SalesView: React.FC = () => {
             </div>
           </div>
 
+          {(visibleSaleQrLines.length > 0 || cutSaleSummary) && (
+            <div id="cut-sale-qr" className="rounded-3xl border border-green-200 bg-white p-6 shadow-sm">
+              <p className="text-sm font-semibold text-green-800">{t('sales.rollCutQrTitle')}</p>
+              <p className="mt-1 text-sm text-green-700">{t('sales.rollCutQrHint')}</p>
+              <div className="mt-4 space-y-4">
+                {visibleSaleQrLines.length > 0
+                  ? visibleSaleQrLines.map((line) => (
+                      <div key={line.inventoryItemId} className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                        <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+                          <img
+                            src={line.qrCodeDataUrl}
+                            alt={t('itemConversion.qrAlt', { id: line.inventoryItemId })}
+                            className="h-36 w-36 rounded-xl bg-white p-2"
+                          />
+                          <div className="text-sm">
+                            <div className="font-semibold text-black">{t('itemConversion.newQrItem')}</div>
+                            <div className="break-all text-gray-700">{line.inventoryItemId}</div>
+                            {cutSaleSummary?.pieceItemId === line.inventoryItemId && (
+                              <>
+                                <div className="mt-3 font-semibold text-black">{t('itemConversion.linkedSourceLabel')}</div>
+                                <div className="break-all text-gray-700">{cutSaleSummary.rollSourceId}</div>
+                              </>
+                            )}
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => printCartPieceLabel(line)}
+                                className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                              >
+                                {t('sales.printCutPieceLabel')}
+                              </button>
+                              <a
+                                className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                                href={line.qrCodeDataUrl}
+                                download={`${line.inventoryItemId}-qr.png`}
+                              >
+                                {t('itemConversion.downloadQr')}
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  : cutSaleSummary && (
+                      <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                        <div className="grid gap-3 sm:grid-cols-[140px_1fr]">
+                          <img
+                            src={cutSaleSummary.qrCodeDataUrl}
+                            alt={t('itemConversion.qrAlt', { id: cutSaleSummary.pieceItemId })}
+                            className="h-36 w-36 rounded-xl bg-white p-2"
+                          />
+                          <div className="text-sm">
+                            <div className="font-semibold text-black">{t('itemConversion.newQrItem')}</div>
+                            <div className="break-all text-gray-700">{cutSaleSummary.pieceItemId}</div>
+                            <div className="mt-3 font-semibold text-black">{t('itemConversion.linkedSourceLabel')}</div>
+                            <div className="break-all text-gray-700">{cutSaleSummary.rollSourceId}</div>
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={printRollCutLabel}
+                                className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                              >
+                                {t('sales.printCutPieceLabel')}
+                              </button>
+                              <a
+                                className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                                href={cutSaleSummary.qrCodeDataUrl}
+                                download={`${cutSaleSummary.pieceItemId}-qr.png`}
+                              >
+                                {t('itemConversion.downloadQr')}
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
             <button
               type="button"
@@ -1756,6 +1855,22 @@ const SalesView: React.FC = () => {
                     Remove
                   </button>
                 </div>
+                {line.type === 'inventory' && line.qrCodeDataUrl && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <img
+                      src={line.qrCodeDataUrl}
+                      alt={t('itemConversion.qrAlt', { id: line.inventoryItemId })}
+                      className="h-20 w-20 rounded-xl bg-white p-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => printCartPieceLabel(line)}
+                      className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                    >
+                      {t('sales.printCutPieceLabel')}
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-sm text-gray-700">
                   <span>{t('common.lineTotal')}</span>
                   <span>{formatCurrency(lineTotal(line, index))}</span>
