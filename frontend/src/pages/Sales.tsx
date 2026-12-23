@@ -59,6 +59,9 @@ type InventorySaleLine = {
   packageSummary?: string;
   qrCodeValue?: string;
   qrCodeDataUrl?: string;
+  pieceLength?: number;
+  subCode?: number;
+  branchId?: string;
 };
 
 type PlainClothSaleLine = {
@@ -674,6 +677,9 @@ const SalesView: React.FC = () => {
           packageSummary,
           qrCodeValue,
           qrCodeDataUrl,
+          pieceLength: soldAsUnit === 'METER' ? quantity : Number(scanState.soldMeters) || Number(item.pieceLength) || undefined,
+          subCode: Number(item.subCode ?? item.costPrice ?? 0),
+          branchId: item.branchId,
         },
       ]);
       setScanState((current) => ({ ...current, inventoryItemId: '', soldMeters: 1 }));
@@ -796,6 +802,9 @@ const SalesView: React.FC = () => {
           colorName: rollCutSource.color?.name,
           qrCodeValue: result.pieceItemId,
           qrCodeDataUrl: result.qrCodeDataUrl,
+          pieceLength: result.pieceLength ?? meters,
+          subCode: itemSubCode(rollCutSource),
+          branchId: rollCutSource.branchId,
         },
       ]);
 
@@ -817,6 +826,9 @@ const SalesView: React.FC = () => {
           meters: meters.toFixed(2),
         })
       );
+      window.requestAnimationFrame(() => {
+        document.getElementById('cut-sale-qr')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } catch (error: any) {
       const status = error?.response?.status;
       const body = error?.response?.data;
@@ -843,6 +855,22 @@ const SalesView: React.FC = () => {
       pieceLength: cutSaleSummary.pieceLength,
       colorName: rollCutSource.color?.name,
       branchId: rollCutSource.branchId,
+    });
+    if (!printed) alert(t('errors.allowPopups'));
+  };
+
+  const printCartPieceLabel = (line: InventorySaleLine) => {
+    if (!line.qrCodeDataUrl) return;
+    const printed = printPieceInventoryLabel({
+      t,
+      itemId: line.inventoryItemId,
+      qrDataUrl: line.qrCodeDataUrl,
+      familyCode: line.code ?? 0,
+      subCode: line.subCode ?? 0,
+      type: line.soldAsUnit === 'METER' ? 'REMANENT' : 'PIECE',
+      pieceLength: line.pieceLength ?? (line.soldAsUnit === 'METER' ? line.quantity : undefined),
+      colorName: line.colorName,
+      branchId: line.branchId ?? resolveBranchId(line.sourceBranch),
     });
     if (!printed) alert(t('errors.allowPopups'));
   };
@@ -1446,7 +1474,7 @@ const SalesView: React.FC = () => {
           </SalesCollapsibleSection>
 
             {cutSaleSummary && (
-              <div className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
+              <div id="cut-sale-qr" className="mt-5 rounded-2xl border border-green-200 bg-white p-4">
                 <p className="text-sm font-semibold text-green-800">{t('sales.rollCutQrTitle')}</p>
                 <p className="mt-1 text-sm text-green-700">{t('sales.rollCutQrHint')}</p>
                 <div className="mt-4 grid gap-4 md:grid-cols-[220px_1fr]">
@@ -1758,6 +1786,22 @@ const SalesView: React.FC = () => {
                     Remove
                   </button>
                 </div>
+                {line.type === 'inventory' && line.qrCodeDataUrl && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <img
+                      src={line.qrCodeDataUrl}
+                      alt={t('itemConversion.qrAlt', { id: line.inventoryItemId })}
+                      className="h-20 w-20 rounded-xl bg-white p-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => printCartPieceLabel(line)}
+                      className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                    >
+                      {t('sales.printCutPieceLabel')}
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-sm text-gray-700">
                   <span>{t('common.lineTotal')}</span>
                   <span>{formatCurrency(lineTotal(line, index))}</span>
