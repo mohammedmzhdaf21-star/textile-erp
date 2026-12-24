@@ -15,7 +15,7 @@ export default function ItemPricing() {
   const { t } = useTranslation();
   const [priceItemId, setPriceItemId] = useState("");
   const [priceUnit, setPriceUnit] = useState<"METER" | "PIECE">("METER");
-  const [minimumPrice, setMinimumPrice] = useState("0");
+  const [minimumPrice, setMinimumPrice] = useState("");
   const [priceMessage, setPriceMessage] = useState<string | null>(null);
   const [itemPrices, setItemPrices] = useState<Record<string, ItemMinimumPrice>>({});
 
@@ -42,7 +42,7 @@ export default function ItemPricing() {
       const unit = item.type === "PIECE" ? "PIECE" : "METER";
       const existing = getCachedItemMinimumPrice(itemId);
       setPriceUnit(unit);
-      if (existing) setMinimumPrice(toPriceInput(existing.minimumPrice));
+      setMinimumPrice(existing ? toPriceInput(existing.minimumPrice) : "");
       setPriceMessage(
         t("dashboard.itemDetected", {
           type: item.type || "Item",
@@ -67,7 +67,7 @@ export default function ItemPricing() {
     const itemId = priceItemId.trim();
     const storedPrice = parsePriceInput(minimumPrice);
     if (!itemId) return alert(t("dashboard.enterItemId"));
-    if (!Number.isFinite(Number(minimumPrice)) || Number(minimumPrice) < 0) {
+    if (!minimumPrice.trim() || !Number.isFinite(Number(minimumPrice)) || Number(minimumPrice) < 0) {
       return alert(t("dashboard.enterValidMinimumPrice"));
     }
 

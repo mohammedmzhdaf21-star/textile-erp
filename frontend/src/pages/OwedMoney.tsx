@@ -140,7 +140,7 @@ const OwedMoney: React.FC = () => {
   const openPaymentModal = (sale: OwedRow) => {
     if (sale.outstandingAmount <= 0) return;
     setPaymentSale(sale);
-    setPaymentAmount(sale.outstandingAmount.toFixed(2));
+    setPaymentAmount('');
     setPaymentError(null);
   };
 

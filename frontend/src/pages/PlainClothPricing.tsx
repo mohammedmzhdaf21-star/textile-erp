@@ -36,7 +36,7 @@ export default function PlainClothPricing() {
   const [items, setItems] = useState<PlainClothType[]>([]);
   const [loading, setLoading] = useState(true);
   const [name, setName] = useState('');
-  const [pricePerMeter, setPricePerMeter] = useState('0');
+  const [pricePerMeter, setPricePerMeter] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +73,7 @@ export default function PlainClothPricing() {
 
   const resetForm = () => {
     setName('');
-    setPricePerMeter('0');
+    setPricePerMeter('');
     setEditingId(null);
   };
 
@@ -124,7 +124,7 @@ export default function PlainClothPricing() {
     const trimmedName = name.trim();
     const storedPrice = parsePriceInput(pricePerMeter);
     if (!trimmedName) return alert(t('plainClothPricing.enterName'));
-    if (!Number.isFinite(Number(pricePerMeter)) || Number(pricePerMeter) < 0) {
+    if (!pricePerMeter.trim() || !Number.isFinite(Number(pricePerMeter)) || Number(pricePerMeter) < 0) {
       return alert(t('plainClothPricing.enterValidPrice'));
     }
 

@@ -25,7 +25,7 @@ const Tasks: React.FC = () => {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const [requirement, setRequirement] = useState<'required' | 'optional'>('required');
-  const [minutes, setMinutes] = useState('30');
+  const [minutes, setMinutes] = useState('');
   const [timerDrafts, setTimerDrafts] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +162,7 @@ const Tasks: React.FC = () => {
       });
       setTitle('');
       setNote('');
+      setMinutes('');
       await load();
       showMessage(
         t('works.manager.added', {
