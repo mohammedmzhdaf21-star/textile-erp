@@ -779,7 +779,7 @@ const labelInnerHtml = (itemId: string, qrDataUrl: string) => {
   return `<div class="label"><div class="sticker"><div class="inner"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div></div></div>`;
 };
 
-/** Printed shelf tag: the QR image and the item code only, using the saved printer frame. */
+/** Printed shelf tag: the QR image and the item code only, using the locked shop frame. */
 export const buildInventoryLabelHtml = (
   itemId: string,
   qrDataUrl: string,

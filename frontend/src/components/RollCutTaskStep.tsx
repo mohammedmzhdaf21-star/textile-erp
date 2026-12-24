@@ -4,7 +4,6 @@ import QRCode from 'qrcode';
 import QrScanInput from './QrScanInput';
 import { cutTaskRollApi, workErrorMessage, type BranchWork } from '../lib/branchWorksApi';
 import { openPrintedLabel, preparePrintedLabel } from '../lib/inventoryCodes';
-import { openQrLabelFrameEditor } from '../lib/qrLabelFrame';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 
 type PieceResult = {
@@ -117,18 +116,6 @@ export default function RollCutTaskStep({
     }
   };
 
-  const editQrFrame = async () => {
-    if (!savedId) return;
-    setError(null);
-    try {
-      const qrDataUrl = await resolveQrDataUrl();
-      if (!qrDataUrl) return;
-      openQrLabelFrameEditor([{ itemId: savedId, qrDataUrl }]);
-    } catch {
-      setError(t('works.rollCut.printFailed'));
-    }
-  };
-
   return (
     <div className="mt-4 grid gap-3">
       <p className="whitespace-pre-wrap text-sm">{t('works.rollCut.steps')}</p>
@@ -183,13 +170,6 @@ export default function RollCutTaskStep({
               onClick={() => void printQr()}
             >
               {t('works.rollCut.printQr')}
-            </button>
-            <button
-              type="button"
-              className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold text-gray-800"
-              onClick={() => void editQrFrame()}
-            >
-              {t('inventory.editQrFrame')}
             </button>
           </div>
         </div>

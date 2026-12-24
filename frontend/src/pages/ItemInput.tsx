@@ -22,7 +22,6 @@ import {
   type BranchDestinationCode,
   type InventoryItemType,
 } from '../lib/inventoryCodes';
-import { openQrLabelFrameEditor } from '../lib/qrLabelFrame';
 import {
   buildPackageKey,
   emptyPackageComponent,
@@ -1130,15 +1129,6 @@ const ItemInputPage: React.FC = () => {
                       onClick={() => handlePrint(generatedItemId, qrDataUrl)}
                     >
                       Print hard copy
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-800"
-                      onClick={() =>
-                        openQrLabelFrameEditor([{ itemId: generatedItemId, qrDataUrl }])
-                      }
-                    >
-                      {t('inventory.editQrFrame')}
                     </button>
                     <a
                       className="rounded-xl border border-gray-300 px-4 py-2 text-center text-sm font-semibold text-gray-800"

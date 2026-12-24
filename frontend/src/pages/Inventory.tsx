@@ -27,7 +27,7 @@ import {
   preparePrintedLabel,
 } from '../lib/inventoryCodes';
 import { getColorLabel } from '../lib/colorLabels';
-import { openInventoryQrFrameEditor, printInventoryItemLabel } from '../lib/inventoryLabel';
+import { printInventoryItemLabel } from '../lib/inventoryLabel';
 import {
   formatInventoryPackageAmount,
   formatPackageStockSummary,
@@ -160,16 +160,6 @@ const InventoryView: React.FC = () => {
   const closeEditModal = () => {
     setEditItem(null);
     setEditForm(null);
-  };
-
-  const handleEditQrFrame = async (item?: InventoryItemView) => {
-    setActionError(null);
-    try {
-      await openInventoryQrFrameEditor(item);
-    } catch (editError) {
-      console.error('Failed to open QR label frame editor', editError);
-      setActionError(t('inventory.reprintQrFailed'));
-    }
   };
 
   const handleReprintQr = async (item: InventoryItemView) => {
@@ -563,13 +553,6 @@ const InventoryView: React.FC = () => {
           <p className="text-sm text-gray-500">{t('inventory.subtitle')}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-800"
-            onClick={() => void handleEditQrFrame()}
-          >
-            {t('inventory.editQrFrame')}
-          </button>
           <Link to="/item-input" className="btn-primary text-center">
             {t('nav.newItem')}
           </Link>
@@ -795,13 +778,6 @@ const InventoryView: React.FC = () => {
                                       ? t('common.loading')
                                       : t('inventory.reprintQr')}
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="rounded border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
-                                    onClick={() => void handleEditQrFrame(stockItem as InventoryItemView)}
-                                  >
-                                    {t('inventory.editQrFrame')}
-                                  </button>
                                 </div>
                               );
                             })()}
@@ -1009,13 +985,6 @@ const InventoryView: React.FC = () => {
                       >
                         {printingItemId === item.id ? t('common.loading') : t('inventory.reprintQr')}
                       </button>
-                      <button
-                        type="button"
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
-                        onClick={() => void handleEditQrFrame(item)}
-                      >
-                        {t('inventory.editQrFrame')}
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -1169,14 +1138,6 @@ const InventoryView: React.FC = () => {
                 onClick={() => void handleReprintQr(editItem)}
               >
                 {printingItemId === editItem.id ? t('common.loading') : t('inventory.reprintQr')}
-              </button>
-              <button
-                type="button"
-                className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
-                disabled={isSavingEdit}
-                onClick={() => void handleEditQrFrame(editItem)}
-              >
-                {t('inventory.editQrFrame')}
               </button>
               <button
                 type="button"

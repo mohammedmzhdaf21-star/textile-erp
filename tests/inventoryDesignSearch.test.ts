@@ -68,10 +68,13 @@ describe('inventory design search', () => {
     );
     assert.match(html, /<img src="data:image\/png;base64,abc"/);
     assert.match(html, /B001-003-A-55000-BLAR/);
-    assert.match(html, /@page \{ size: 40mm 40mm; margin: 0; \}/);
+    assert.match(html, /@page \{ size: 80mm 90mm; margin: 0; \}/);
     assert.match(html, /justify-content: center;/);
     assert.match(html, /align-items: center;/);
-    assert.match(html, /\.sticker \{[\s\S]*width: 40mm; height: 40mm; padding: 1mm;/);
+    assert.match(html, /\.sticker \{[\s\S]*width: 80mm; height: 90mm; padding: 0mm;/);
+    assert.match(html, /width: 70mm; height: 70mm;/);
+    assert.match(html, /font-size: 6mm;/);
+    assert.match(html, /transform: translate\(0.4mm, 0.7mm\);/);
 
     const edited = buildInventoryLabelHtml(
       'B001-003-A-55000-BLAR',
@@ -79,9 +82,9 @@ describe('inventory design search', () => {
       { ...DEFAULT_QR_LABEL_FRAME, widthMm: 38, heightMm: 42, qrSizeMm: 28, offsetXMm: 1.5 }
     );
     assert.match(edited, /@page \{ size: 38mm 42mm; margin: 0; \}/);
-    assert.match(edited, /\.sticker \{[\s\S]*width: 38mm; height: 42mm; padding: 1mm;/);
+    assert.match(edited, /\.sticker \{[\s\S]*width: 38mm; height: 42mm; padding: 0mm;/);
     assert.match(edited, /width: 28mm; height: 28mm;/);
-    assert.match(edited, /transform: translate\(1.5mm, 0mm\);/);
+    assert.match(edited, /transform: translate\(1.5mm, 0.7mm\);/);
     assert.equal(html.includes('window.open'), false);
     assert.equal(html.includes('A4'), false);
     assert.equal(html.includes('Family'), false);
@@ -96,7 +99,7 @@ describe('inventory design search', () => {
       'data:image/png;base64,abc',
       tall
     );
-    assert.match(tallHtml, /@page \{ size: 40mm 100mm; margin: 0; \}/);
-    assert.match(tallHtml, /\.sticker \{[\s\S]*width: 40mm; height: 100mm; padding: 1mm;/);
+    assert.match(tallHtml, /@page \{ size: 80mm 100mm; margin: 0; \}/);
+    assert.match(tallHtml, /\.sticker \{[\s\S]*width: 80mm; height: 100mm; padding: 0mm;/);
   });
 });
