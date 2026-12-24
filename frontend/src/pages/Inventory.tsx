@@ -24,6 +24,7 @@ import {
   type BranchDestinationCode,
   type InventoryItemType,
   type InventoryStockItem,
+  preparePrintedLabel,
 } from '../lib/inventoryCodes';
 import { getColorLabel } from '../lib/colorLabels';
 import { printInventoryItemLabel } from '../lib/inventoryLabel';
@@ -164,6 +165,7 @@ const InventoryView: React.FC = () => {
   const handleReprintQr = async (item: InventoryItemView) => {
     setPrintingItemId(item.id);
     setActionError(null);
+    preparePrintedLabel();
     try {
       const printed = await printInventoryItemLabel(item, t);
       if (!printed) {

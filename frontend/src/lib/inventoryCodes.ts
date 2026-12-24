@@ -784,7 +784,6 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
       @page { size: 40mm 40mm; margin: 0; }
       html, body {
         width: 40mm;
-        height: 40mm;
         margin: 0;
         padding: 0;
         background: #fff;
@@ -812,8 +811,10 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
         font-weight: 700;
         word-break: break-all;
       }
+      .label + .label { break-before: page; page-break-before: always; }
       @media print {
-        html, body, .label { width: 40mm; height: 40mm; }
+        html, body { width: 40mm; }
+        .label { width: 40mm; height: 40mm; }
       }
     </style>
   </head>
@@ -822,17 +823,82 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
       <div class="qr"><img src="${safeQr}" alt="${safeId}" /></div>
       <div class="id">${safeId}</div>
     </div>
-    <script>window.onload = () => { window.print(); };</script>
   </body>
 </html>`;
 };
 
-export function openPrintedLabel(itemId: string, qrDataUrl: string): boolean {
-  const popup = window.open('', '_blank', 'width=220,height=220');
-  if (!popup) return false;
-  popup.document.write(buildInventoryLabelHtml(itemId, qrDataUrl));
-  popup.document.close();
+export const buildInventoryLabelsHtml = (
+  labels: Array<{ itemId: string; qrDataUrl: string }>
+) => {
+  if (labels.length === 1) return buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl);
+  const first = buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl);
+  const extra = labels
+    .slice(1)
+    .map(({ itemId, qrDataUrl }) => {
+      const safeId = escapeLabelText(itemId);
+      const safeQr = escapeLabelText(qrDataUrl);
+      return `<div class="label"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div>`;
+    })
+    .join('');
+  return first.replace('</body>', `${extra}</body>`);
+};
+
+const LABEL_PRINT_FRAME_ID = 'textile-qr-label-print';
+
+const createLabelPrintFrame = () => {
+  document.getElementById(LABEL_PRINT_FRAME_ID)?.remove();
+  const iframe = document.createElement('iframe');
+  iframe.id = LABEL_PRINT_FRAME_ID;
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.width = '40mm';
+  iframe.style.height = '40mm';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+  return iframe;
+};
+
+/** Create the print frame during the tap so phones can open the Bluetooth printer list. */
+export function preparePrintedLabel(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(createLabelPrintFrame().contentWindow);
+}
+
+export function openPrintedLabels(
+  labels: Array<{ itemId: string; qrDataUrl: string }>
+): boolean {
+  if (typeof document === 'undefined' || labels.length === 0) return false;
+  const iframe =
+    (document.getElementById(LABEL_PRINT_FRAME_ID) as HTMLIFrameElement | null) ??
+    createLabelPrintFrame();
+  const frameWindow = iframe.contentWindow;
+  const frameDocument = iframe.contentDocument;
+  if (!frameWindow || !frameDocument) {
+    iframe.remove();
+    return false;
+  }
+
+  frameDocument.open();
+  frameDocument.write(buildInventoryLabelsHtml(labels));
+  frameDocument.close();
+
+  const printFrame = () => {
+    frameWindow.focus();
+    frameWindow.print();
+  };
+  window.setTimeout(printFrame, 80);
+  window.setTimeout(() => {
+    if (iframe.parentNode) iframe.remove();
+  }, 60_000);
   return true;
+}
+
+export function openPrintedLabel(itemId: string, qrDataUrl: string): boolean {
+  return openPrintedLabels([{ itemId, qrDataUrl }]);
 }
 
 export const printInventoryLabel = (input: {
