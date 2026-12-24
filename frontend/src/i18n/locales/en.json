@@ -167,6 +167,7 @@
     "itemInput": "Item Input",
     "newItem": "New Item",
     "employeeAccounts": "Employee Accounts",
+    "devices": "Devices",
     "branches": "Branches",
     "activityHistory": "Activity History",
     "attendance": "Attendance",
@@ -420,6 +421,21 @@
     "deleted": "Employee account deleted.",
     "deleteFailed": "Could not delete employee account."
   },
+  "devices": {
+    "title": "Devices",
+    "subtitle": "See which device is signed in on which account. Remove a device and that account must be approved again before it can enter.",
+    "adminOnly": "Only the system admin can open Devices.",
+    "empty": "No signed-in or approved devices right now.",
+    "deviceOnAccount": "Device: {{device}}",
+    "signedInNow": "Signed in now",
+    "approvedNotSignedIn": "Approved, not signed in",
+    "remove": "Remove",
+    "removeConfirm": "Remove {{device}} from {{name}}? They will be signed out and must be approved again to enter.",
+    "removed": "{{name}} was removed from that device.",
+    "removeFailed": "Could not remove that device.",
+    "loadFailed": "Could not load devices.",
+    "systemAdmin": "System admin"
+  },
   "sidebar": {
     "menu": "Menu",
     "hide": "Hide",
@@ -440,7 +456,6 @@
     "deviceSignInPending": "A sign-in request was sent to your administrator for this device.",
     "deviceSignInWaiting": "Waiting for administrator approval on this device. This page will sign you in automatically after approval.",
     "newEmployee": "New employee on this device?",
-    "demoCredentials": "DEMO CREDENTIALS",
     "admin": "Admin",
     "manager": "Manager",
     "employee": "Employee"

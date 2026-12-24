@@ -153,10 +153,12 @@ export const ADMIN_ONLY_ROUTES = new Set([
   '/plain-cloth',
   '/sales-commission',
   '/branches',
+  '/devices',
 ]);
 
 export const canAccessAdminRoute = (user: { role?: string } | null | undefined, route: string) => {
   if (!ADMIN_ONLY_ROUTES.has(route)) return true;
+  if (route === '/devices') return user?.role === 'ADMIN';
   return user?.role === 'ADMIN' || user?.role === 'MANAGER';
 };
 

@@ -10,7 +10,12 @@ import {
 import { getEmployeeAuthProfile } from './employees';
 import { DEFAULT_EMPLOYEE_SECTIONS } from './employeeSections';
 import { assertEmployeeRecordCanSignIn, checkEmployeeAccess } from './employeeAccess';
-import { ensureDeviceSignInApproved } from './deviceSignIn';
+import {
+  assertDeviceStillApproved,
+  ensureDeviceSignInApproved,
+  hashDeviceKey,
+  readDeviceId,
+} from './deviceSignIn';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MINUTES = 15;
@@ -185,6 +190,7 @@ export async function loginUser(
     data: {
       employeeId: employee.id,
       refreshTokenHash: hashRefreshToken(refreshToken),
+      deviceKey: deviceId?.trim() ? hashDeviceKey(deviceId) : null,
       userAgent: userAgent || null,
       ipAddress: ipAddress || null,
       expiresAt: new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000),
@@ -243,7 +249,7 @@ export async function logoutUser(refreshToken: string) {
   return { success: true };
 }
 
-export async function refreshAccessToken(refreshToken: string) {
+export async function refreshAccessToken(refreshToken: string, deviceId?: string) {
   let payload: JwtPayload;
   try {
     payload = verifyRefreshToken(refreshToken);
@@ -271,6 +277,16 @@ export async function refreshAccessToken(refreshToken: string) {
   const access = await checkEmployeeAccess(payload.userId);
   if (!access.ok) {
     throw new Error(access.error);
+  }
+
+  const deviceCheck = await assertDeviceStillApproved({
+    employeeId: access.employee.id,
+    role: access.employee.role,
+    deviceId: readDeviceId(deviceId),
+    deviceKey: session.deviceKey,
+  });
+  if (!deviceCheck.ok) {
+    throw new Error(deviceCheck.error);
   }
 
   const newAccessToken = generateAccessToken({

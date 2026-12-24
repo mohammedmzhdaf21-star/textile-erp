@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { canManageEmployeeAccounts, getCurrentUser } from "../lib/auth";
+import { getCurrentUser } from "../lib/auth";
 import { fetchUnreadNotificationCount } from "../lib/registrationApi";
 import {
   approveSignInRequest,
@@ -16,7 +16,7 @@ type SignInApprovalsPanelProps = {
 export default function SignInApprovalsPanel({ className = "" }: SignInApprovalsPanelProps) {
   const { t } = useTranslation();
   const user = getCurrentUser();
-  const canManage = canManageEmployeeAccounts(user);
+  const canManage = user?.role === "ADMIN";
 
   const [pendingSignIns, setPendingSignIns] = useState<DeviceSignInRequest[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);

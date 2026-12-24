@@ -562,6 +562,7 @@ model Session {
   employee         Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   refreshTokenHash String    @unique @db.VarChar(255)
+  deviceKey        String?   @db.VarChar(64)
   userAgent        String?   @db.VarChar(500)
   ipAddress        String?   @db.VarChar(45)
   expiresAt        DateTime
@@ -571,6 +572,7 @@ model Session {
   @@index([employeeId])
   @@index([refreshTokenHash])
   @@index([expiresAt])
+  @@index([deviceKey])
   @@map("sessions")
 }
 

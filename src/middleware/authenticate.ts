@@ -1,6 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, JwtPayload } from '../lib/jwt';
 import { checkEmployeeAccess } from '../lib/employeeAccess';
+import { prisma } from '../lib/prisma';
+import {
+  assertDeviceStillApproved,
+  readDeviceId,
+  roleRequiresDeviceSignInApproval,
+} from '../lib/deviceSignIn';
 
 // ============================================================
 // 🛡️ AUTHENTICATION MIDDLEWARE
@@ -57,6 +63,33 @@ export async function authenticate(
     const access = await checkEmployeeAccess(payload.userId);
     if (!access.ok) {
       res.status(access.status).json({ error: access.error });
+      return;
+    }
+
+    const deviceId = readDeviceId(req.get('x-device-id') || req.body?.deviceId);
+    let sessionDeviceKey: string | null = null;
+    if (!deviceId && roleRequiresDeviceSignInApproval(access.employee.role)) {
+      const session = await prisma.session.findFirst({
+        where: {
+          employeeId: access.employee.id,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          deviceKey: { not: null },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { deviceKey: true },
+      });
+      sessionDeviceKey = session?.deviceKey ?? null;
+    }
+
+    const deviceCheck = await assertDeviceStillApproved({
+      employeeId: access.employee.id,
+      role: access.employee.role,
+      deviceId,
+      deviceKey: sessionDeviceKey,
+    });
+    if (!deviceCheck.ok) {
+      res.status(401).json({ error: deviceCheck.error });
       return;
     }
 

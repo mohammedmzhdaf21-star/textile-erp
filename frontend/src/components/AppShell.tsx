@@ -86,6 +86,15 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
   }, [isOpen]);
 
   useEffect(() => {
+    const checkSession = () => {
+      void api.get('/auth/me').catch(() => undefined);
+    };
+    checkSession();
+    const intervalId = window.setInterval(checkSession, 5000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
     if (window.innerWidth < 1024) {
       setIsOpen(false);
     }
