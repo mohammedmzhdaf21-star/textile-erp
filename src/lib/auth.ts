@@ -283,6 +283,7 @@ export async function refreshAccessToken(refreshToken: string, deviceId?: string
     employeeId: access.employee.id,
     role: access.employee.role,
     deviceId: readDeviceId(deviceId),
+    deviceKey: session.deviceKey,
   });
   if (!deviceCheck.ok) {
     throw new Error(deviceCheck.error);

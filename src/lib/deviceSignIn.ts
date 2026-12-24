@@ -165,19 +165,23 @@ export async function assertDeviceStillApproved(input: {
   employeeId: string;
   role: string;
   deviceId?: string;
+  deviceKey?: string | null;
 }) {
   if (!roleRequiresDeviceSignInApproval(input.role)) {
     return { ok: true as const };
   }
 
-  if (!input.deviceId?.trim()) {
+  const deviceKey = input.deviceId?.trim()
+    ? hashDeviceKey(input.deviceId)
+    : input.deviceKey?.trim() || '';
+
+  if (!deviceKey) {
     return {
       ok: false as const,
       error: 'This device was removed. Sign in again and wait for approval.',
     };
   }
 
-  const deviceKey = hashDeviceKey(input.deviceId);
   const existing = await prisma.deviceSignInRequest.findUnique({
     where: {
       employeeId_deviceKey: {
