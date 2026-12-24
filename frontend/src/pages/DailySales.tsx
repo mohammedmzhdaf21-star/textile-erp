@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { useTranslation } from 'react-i18next';
-import { formatCurrency, formatSignedCurrency } from '../lib/currency';
+import { formatSignedCurrency } from '../lib/currency';
 import { resolveSalePaymentLabel } from '../lib/paymentMethod';
 import { resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
@@ -286,7 +286,7 @@ const toDate = formatDate(tomorrow);
                       </p>
                     </div>
                     <div className="rounded-full bg-magenta-500 px-4 py-2 text-sm font-semibold text-white">
-                      {formatCurrency(group.total)}
+                      {formatSignedCurrency(group.total)}
                     </div>
                   </div>
                   <div className="mt-5 space-y-3">

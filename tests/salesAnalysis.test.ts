@@ -66,4 +66,25 @@ describe('sales analysis', () => {
     assert.equal(tasks.byDesignColor[0].open, 1);
     assert.equal(tasks.byDesignColor[0].done, 1);
   });
+
+  it('subtracts an exchange refund from branch revenue', () => {
+    const report = splitSalesByBaghdadDay(
+      [
+        ...sales,
+        {
+          id: 'exchange-refund',
+          createdAt: '2026-11-07T10:00:00.000Z',
+          totalPrice: 0,
+          notes:
+            'EXCHANGE | Replacement 0.00 | Returned 175000.00 | Net -175000.00 | Refunded 175000.00 to customer.',
+          employeeName: 'Sara',
+          items: [],
+        },
+      ],
+      '2026-11-07'
+    );
+
+    assert.equal(report.daily.revenue, 25000 - 175000);
+    assert.equal(report.every.revenue, 33000 - 175000);
+  });
 });
