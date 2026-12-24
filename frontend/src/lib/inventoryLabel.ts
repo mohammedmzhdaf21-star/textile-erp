@@ -8,6 +8,7 @@ import {
   type InventoryStockItem,
 } from './inventoryCodes';
 import { formatInventoryPackageAmount } from './piecePackages';
+import { openQrLabelFrameEditor } from './qrLabelFrame';
 
 type PrintableInventoryItem = InventoryStockItem & {
   color?: { name?: string };
@@ -29,15 +30,28 @@ const buildAmountLabel = (item: PrintableInventoryItem, t: TFunction) => {
   return t('inventory.amountMetersShort', { meters: item.meters ?? 0 });
 };
 
-export async function printInventoryItemLabel(
-  item: PrintableInventoryItem,
-  t: TFunction
-): Promise<boolean> {
-  const qrDataUrl = await QRCode.toDataURL(item.id, {
+export async function buildInventoryItemQrDataUrl(itemId: string) {
+  return QRCode.toDataURL(itemId, {
     errorCorrectionLevel: 'M',
     margin: 1,
     width: 240,
   });
+}
+
+export async function openInventoryQrFrameEditor(item?: PrintableInventoryItem | null) {
+  if (!item) {
+    openQrLabelFrameEditor([]);
+    return;
+  }
+  const qrDataUrl = await buildInventoryItemQrDataUrl(item.id);
+  openQrLabelFrameEditor([{ itemId: item.id, qrDataUrl }]);
+}
+
+export async function printInventoryItemLabel(
+  item: PrintableInventoryItem,
+  t: TFunction
+): Promise<boolean> {
+  const qrDataUrl = await buildInventoryItemQrDataUrl(item.id);
 
   const branchCode = BRANCH_CODE_BY_ID[item.branchId];
   const branchLabel = branchCode

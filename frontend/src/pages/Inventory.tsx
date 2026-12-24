@@ -27,7 +27,7 @@ import {
   preparePrintedLabel,
 } from '../lib/inventoryCodes';
 import { getColorLabel } from '../lib/colorLabels';
-import { printInventoryItemLabel } from '../lib/inventoryLabel';
+import { openInventoryQrFrameEditor, printInventoryItemLabel } from '../lib/inventoryLabel';
 import {
   formatInventoryPackageAmount,
   formatPackageStockSummary,
@@ -160,6 +160,16 @@ const InventoryView: React.FC = () => {
   const closeEditModal = () => {
     setEditItem(null);
     setEditForm(null);
+  };
+
+  const handleEditQrFrame = async (item?: InventoryItemView) => {
+    setActionError(null);
+    try {
+      await openInventoryQrFrameEditor(item);
+    } catch (editError) {
+      console.error('Failed to open QR label frame editor', editError);
+      setActionError(t('inventory.reprintQrFailed'));
+    }
   };
 
   const handleReprintQr = async (item: InventoryItemView) => {
@@ -552,9 +562,18 @@ const InventoryView: React.FC = () => {
           <h2 className="text-2xl font-bold text-black">{t('inventory.title')}</h2>
           <p className="text-sm text-gray-500">{t('inventory.subtitle')}</p>
         </div>
-        <Link to="/item-input" className="btn-primary text-center">
-          {t('nav.newItem')}
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-800"
+            onClick={() => void handleEditQrFrame()}
+          >
+            {t('inventory.editQrFrame')}
+          </button>
+          <Link to="/item-input" className="btn-primary text-center">
+            {t('nav.newItem')}
+          </Link>
+        </div>
       </div>
 
       <section className="mb-6 rounded-3xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -765,16 +784,25 @@ const InventoryView: React.FC = () => {
                               const stockItem = findItemInFamilyStock(entry.itemId);
                               if (!stockItem) return null;
                               return (
-                                <button
-                                  type="button"
-                                  className="rounded border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                                  disabled={printingItemId === entry.itemId}
-                                  onClick={() => void handleReprintQr(stockItem as InventoryItemView)}
-                                >
-                                  {printingItemId === entry.itemId
-                                    ? t('common.loading')
-                                    : t('inventory.reprintQr')}
-                                </button>
+                                <div className="flex flex-wrap gap-1">
+                                  <button
+                                    type="button"
+                                    className="rounded border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                    disabled={printingItemId === entry.itemId}
+                                    onClick={() => void handleReprintQr(stockItem as InventoryItemView)}
+                                  >
+                                    {printingItemId === entry.itemId
+                                      ? t('common.loading')
+                                      : t('inventory.reprintQr')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="rounded border border-gray-300 px-2 py-0.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50"
+                                    onClick={() => void handleEditQrFrame(stockItem as InventoryItemView)}
+                                  >
+                                    {t('inventory.editQrFrame')}
+                                  </button>
+                                </div>
                               );
                             })()}
                           </div>
@@ -972,14 +1000,23 @@ const InventoryView: React.FC = () => {
                   <td className="px-4 py-2 text-sm text-gray-800">{amount}</td>
                   <td className="px-4 py-2 text-sm text-gray-800">{packagePieces}</td>
                   <td className="px-4 py-2">
-                    <button
-                      type="button"
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-                      disabled={printingItemId === item.id}
-                      onClick={() => void handleReprintQr(item)}
-                    >
-                      {printingItemId === item.id ? t('common.loading') : t('inventory.reprintQr')}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50"
+                        disabled={printingItemId === item.id}
+                        onClick={() => void handleReprintQr(item)}
+                      >
+                        {printingItemId === item.id ? t('common.loading') : t('inventory.reprintQr')}
+                      </button>
+                      <button
+                        type="button"
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
+                        onClick={() => void handleEditQrFrame(item)}
+                      >
+                        {t('inventory.editQrFrame')}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -1132,6 +1169,14 @@ const InventoryView: React.FC = () => {
                 onClick={() => void handleReprintQr(editItem)}
               >
                 {printingItemId === editItem.id ? t('common.loading') : t('inventory.reprintQr')}
+              </button>
+              <button
+                type="button"
+                className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                disabled={isSavingEdit}
+                onClick={() => void handleEditQrFrame(editItem)}
+              >
+                {t('inventory.editQrFrame')}
               </button>
               <button
                 type="button"
