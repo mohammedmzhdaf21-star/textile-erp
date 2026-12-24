@@ -8,7 +8,6 @@ import {
   type InventoryStockItem,
 } from './inventoryCodes';
 import { formatInventoryPackageAmount } from './piecePackages';
-import { openQrLabelFrameEditor } from './qrLabelFrame';
 
 type PrintableInventoryItem = InventoryStockItem & {
   color?: { name?: string };
@@ -36,15 +35,6 @@ export async function buildInventoryItemQrDataUrl(itemId: string) {
     margin: 1,
     width: 240,
   });
-}
-
-export async function openInventoryQrFrameEditor(item?: PrintableInventoryItem | null) {
-  if (!item) {
-    openQrLabelFrameEditor([]);
-    return;
-  }
-  const qrDataUrl = await buildInventoryItemQrDataUrl(item.id);
-  openQrLabelFrameEditor([{ itemId: item.id, qrDataUrl }]);
 }
 
 export async function printInventoryItemLabel(

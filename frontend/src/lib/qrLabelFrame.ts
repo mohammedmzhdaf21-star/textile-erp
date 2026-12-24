@@ -8,23 +8,16 @@ export type QrLabelFrame = {
   offsetYMm: number;
 };
 
-export type QrLabelPrintItem = {
-  itemId: string;
-  qrDataUrl: string;
-};
-
+/** Shop-wide sticker frame. Every printed QR uses these saved values. */
 export const DEFAULT_QR_LABEL_FRAME: QrLabelFrame = {
-  widthMm: 40,
-  heightMm: 40,
-  paddingMm: 1,
-  qrSizeMm: 31,
-  idFontMm: 1.7,
-  offsetXMm: 0,
-  offsetYMm: 0,
+  widthMm: 80,
+  heightMm: 90,
+  paddingMm: 0,
+  qrSizeMm: 70,
+  idFontMm: 6,
+  offsetXMm: 0.4,
+  offsetYMm: 0.7,
 };
-
-export const QR_LABEL_FRAME_STORAGE_KEY = 'textile-erp-qr-label-frame';
-export const QR_LABEL_FRAME_EDITOR_EVENT = 'textile-qr-label-frame-editor';
 
 const FRAME_LIMITS: Record<keyof QrLabelFrame, { min: number; max: number }> = {
   widthMm: { min: 20, max: 80 },
@@ -57,24 +50,7 @@ export const normalizeQrLabelFrame = (input?: Partial<QrLabelFrame> | null): QrL
   };
 };
 
-export const loadQrLabelFrame = (): QrLabelFrame => {
-  if (typeof localStorage === 'undefined') return { ...DEFAULT_QR_LABEL_FRAME };
-  try {
-    const raw = localStorage.getItem(QR_LABEL_FRAME_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_QR_LABEL_FRAME };
-    return normalizeQrLabelFrame(JSON.parse(raw) as Partial<QrLabelFrame>);
-  } catch {
-    return { ...DEFAULT_QR_LABEL_FRAME };
-  }
-};
-
-export const saveQrLabelFrame = (frame: QrLabelFrame) => {
-  const next = normalizeQrLabelFrame(frame);
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(QR_LABEL_FRAME_STORAGE_KEY, JSON.stringify(next));
-  }
-  return next;
-};
+export const loadQrLabelFrame = (): QrLabelFrame => ({ ...DEFAULT_QR_LABEL_FRAME });
 
 export const qrLabelFrameToCss = (frame: QrLabelFrame) => {
   const next = normalizeQrLabelFrame(frame);
@@ -86,12 +62,3 @@ export const qrLabelFrameToCss = (frame: QrLabelFrame) => {
     id: `font-size: ${next.idFontMm}mm; max-width: ${Math.max(next.widthMm - next.paddingMm * 2, 8)}mm;`,
   };
 };
-
-export function openQrLabelFrameEditor(labels: QrLabelPrintItem[] = []) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(
-    new CustomEvent(QR_LABEL_FRAME_EDITOR_EVENT, {
-      detail: { labels },
-    })
-  );
-}
