@@ -4,7 +4,7 @@ import api from '../lib/api';
 import { formatPackageComponentsSold } from '../lib/piecePackages';
 import { getColorLabel } from '../lib/colorLabels';
 import { useTranslation } from 'react-i18next';
-import { formatCurrency } from '../lib/currency';
+import { formatCurrency, formatSignedCurrency } from '../lib/currency';
 import TailorCallBar from '../components/TailorCallBar';
 import { isImmediatePaymentMethod, resolveSalePaymentLabel } from '../lib/paymentMethod';
 
@@ -36,8 +36,21 @@ type Sale = {
   discount: string;
   paymentMethod: string;
   notes?: string | null;
+  paidAmount?: number;
   createdAt: string;
   items: SaleItem[];
+};
+
+const saleCashImpact = (sale: Sale) => {
+  if (typeof sale.paidAmount === 'number' && Number.isFinite(sale.paidAmount)) {
+    return sale.paidAmount;
+  }
+  const notes = sale.notes || '';
+  const refundMatch = /Refunded\s+([0-9]+(?:\.[0-9]+)?)/i.exec(notes);
+  if (refundMatch) return -Number(refundMatch[1]);
+  const paidMatch = /Paid\s+(-?[0-9]+(?:\.[0-9]+)?)/i.exec(notes);
+  if (paidMatch) return Number(paidMatch[1]);
+  return Number(sale.totalPrice) || 0;
 };
 
 const SaleDetail: React.FC = () => {
@@ -156,10 +169,16 @@ const SaleDetail: React.FC = () => {
             );
           })()}
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-4">
             <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
               <div className="text-sm text-gray-500">{t('saleDetail.totalPrice')}</div>
               <div className="mt-2 text-2xl font-bold text-black">{formatCurrency(sale.totalPrice)}</div>
+            </div>
+            <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div className="text-sm text-gray-500">{t('common.cashImpact')}</div>
+              <div className={`mt-2 text-2xl font-bold ${saleCashImpact(sale) < 0 ? 'text-red-600' : 'text-black'}`}>
+                {formatSignedCurrency(saleCashImpact(sale))}
+              </div>
             </div>
             <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
               <div className="text-sm text-gray-500">{t('saleDetail.discount')}</div>

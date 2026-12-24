@@ -66,6 +66,17 @@ export const computeSaleBalance = (sale: SaleBalanceInput): SaleBalance => {
     }
   }
 
+  // Exchange refunds store totalPrice 0 and a negative paid amount in the notes.
+  // Keep that cash-out so daily net sales can subtract what was given back.
+  if (paymentSum === 0 && paidAmount < 0) {
+    return {
+      totalAmount,
+      paidAmount: Number((paidAmount - refundSum).toFixed(2)),
+      outstandingAmount: 0,
+      paymentStatus: 'PAID',
+    };
+  }
+
   paidAmount = Math.max(0, paidAmount - refundSum);
   paidAmount = Math.min(totalAmount, Math.max(0, paidAmount));
   const outstandingAmount = Math.max(0, Number((totalAmount - paidAmount).toFixed(2)));

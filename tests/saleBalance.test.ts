@@ -63,4 +63,17 @@ describe('computeSaleBalance', () => {
     assert.equal(balance.outstandingAmount, 0);
     assert.equal(balance.paidAmount, 0);
   });
+
+  it('keeps an exchange refund as a negative cash amount', () => {
+    const balance = computeSaleBalance({
+      totalPrice: 0,
+      paymentMethod: 'CASH',
+      notes:
+        'EXCHANGE | Replacement 0.00 | Returned 175000.00 | Net -175000.00 | Refunded 175000.00 to customer.',
+    });
+    assert.equal(balance.paymentStatus, 'PAID');
+    assert.equal(balance.outstandingAmount, 0);
+    assert.equal(balance.totalAmount, 0);
+    assert.equal(balance.paidAmount, -175000);
+  });
 });

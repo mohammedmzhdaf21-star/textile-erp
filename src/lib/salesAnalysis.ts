@@ -1,4 +1,5 @@
 import prisma from './prisma';
+import { parseInitialPaidFromNotes } from './saleBalance';
 
 export type AnalysisItem = {
   quantitySold: number;
@@ -12,6 +13,7 @@ export type AnalysisSale = {
   id: string;
   createdAt: string | Date;
   totalPrice: number;
+  notes?: string | null;
   employeeName?: string | null;
   items: AnalysisItem[];
 };
@@ -96,6 +98,12 @@ function lineRevenue(item: AnalysisItem) {
   return item.soldPrice * item.quantitySold - (item.lineDiscount ?? 0);
 }
 
+function saleRevenue(sale: AnalysisSale) {
+  const fromNotes = parseInitialPaidFromNotes(sale.notes);
+  if (fromNotes !== null && fromNotes < 0) return fromNotes;
+  return asNumber(sale.totalPrice);
+}
+
 function dayKey(value: string | Date) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Baghdad',
@@ -116,18 +124,18 @@ export function summarizeSales(sales: AnalysisSale[]): SalesBreakdown {
   let quantity = 0;
 
   for (const sale of sales) {
-    const saleRevenue = asNumber(sale.totalPrice);
-    revenue += saleRevenue;
+    const saleRevenueAmount = saleRevenue(sale);
+    revenue += saleRevenueAmount;
     const date = dayKey(sale.createdAt);
     const employee = sale.employeeName?.trim() || 'Unknown Employee';
 
     const day = byDay.get(date) ?? { revenue: 0, saleIds: new Set<string>() };
-    day.revenue += saleRevenue;
+    day.revenue += saleRevenueAmount;
     day.saleIds.add(sale.id);
     byDay.set(date, day);
 
     const person = byEmployee.get(employee) ?? { revenue: 0, saleIds: new Set<string>() };
-    person.revenue += saleRevenue;
+    person.revenue += saleRevenueAmount;
     person.saleIds.add(sale.id);
     byEmployee.set(employee, person);
 
@@ -254,6 +262,7 @@ export async function getBranchAnalysis(input: {
         id: true,
         createdAt: true,
         totalPrice: true,
+        notes: true,
         employee: { select: { name: true } },
         items: {
           select: {
@@ -286,6 +295,7 @@ export async function getBranchAnalysis(input: {
     id: sale.id,
     createdAt: sale.createdAt,
     totalPrice: asNumber(sale.totalPrice),
+    notes: sale.notes,
     employeeName: sale.employee?.name,
     items: sale.items.map((item) => ({
       quantitySold: asNumber(item.quantitySold),
