@@ -776,7 +776,7 @@ const escapeLabelText = (value: string) =>
 const labelInnerHtml = (itemId: string, qrDataUrl: string) => {
   const safeId = escapeLabelText(itemId);
   const safeQr = escapeLabelText(qrDataUrl);
-  return `<div class="label"><div class="inner"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div></div>`;
+  return `<div class="label"><div class="sticker"><div class="inner"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div></div></div>`;
 };
 
 /** Printed shelf tag: the QR image and the item code only, using the saved printer frame. */
@@ -794,13 +794,23 @@ export const buildInventoryLabelHtml = (
     <style>
       ${css.page}
       html, body {
-        width: ${frame.widthMm}mm;
+        width: 100%;
+        height: 100%;
         margin: 0;
         padding: 0;
         background: #fff;
       }
       body { font-family: Arial, sans-serif; color: #111; }
       .label {
+        box-sizing: border-box;
+        width: 100%;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .sticker {
         box-sizing: border-box;
         ${css.label}
         display: flex;
@@ -828,8 +838,9 @@ export const buildInventoryLabelHtml = (
       }
       .label + .label { break-before: page; page-break-before: always; }
       @media print {
-        html, body { width: ${frame.widthMm}mm; }
-        .label { width: ${frame.widthMm}mm; height: ${frame.heightMm}mm; }
+        html, body { width: 100%; height: 100%; }
+        .label { width: 100%; height: 100vh; }
+        .sticker { width: ${frame.widthMm}mm; height: ${frame.heightMm}mm; }
       }
     </style>
   </head>
@@ -855,16 +866,14 @@ export const buildInventoryLabelsHtml = (
 const LABEL_PRINT_FRAME_ID = 'textile-qr-label-print';
 
 const createLabelPrintFrame = () => {
-  const frame = loadQrLabelFrame();
   document.getElementById(LABEL_PRINT_FRAME_ID)?.remove();
   const iframe = document.createElement('iframe');
   iframe.id = LABEL_PRINT_FRAME_ID;
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
-  iframe.style.width = `${frame.widthMm}mm`;
-  iframe.style.height = `${frame.heightMm}mm`;
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
+  iframe.style.inset = '0';
+  iframe.style.width = '100%';
+  iframe.style.height = '100%';
   iframe.style.border = '0';
   iframe.style.opacity = '0';
   iframe.style.pointerEvents = 'none';

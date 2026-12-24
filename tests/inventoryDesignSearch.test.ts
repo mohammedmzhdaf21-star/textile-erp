@@ -69,7 +69,9 @@ describe('inventory design search', () => {
     assert.match(html, /<img src="data:image\/png;base64,abc"/);
     assert.match(html, /B001-003-A-55000-BLAR/);
     assert.match(html, /@page \{ size: 40mm 40mm; margin: 0; \}/);
-    assert.match(html, /width: 40mm; height: 40mm; padding: 1mm;/);
+    assert.match(html, /justify-content: center;/);
+    assert.match(html, /align-items: center;/);
+    assert.match(html, /\.sticker \{[\s\S]*width: 40mm; height: 40mm; padding: 1mm;/);
 
     const edited = buildInventoryLabelHtml(
       'B001-003-A-55000-BLAR',
@@ -77,7 +79,7 @@ describe('inventory design search', () => {
       { ...DEFAULT_QR_LABEL_FRAME, widthMm: 38, heightMm: 42, qrSizeMm: 28, offsetXMm: 1.5 }
     );
     assert.match(edited, /@page \{ size: 38mm 42mm; margin: 0; \}/);
-    assert.match(edited, /width: 38mm; height: 42mm; padding: 1mm;/);
+    assert.match(edited, /\.sticker \{[\s\S]*width: 38mm; height: 42mm; padding: 1mm;/);
     assert.match(edited, /width: 28mm; height: 28mm;/);
     assert.match(edited, /transform: translate\(1.5mm, 0mm\);/);
     assert.equal(html.includes('window.open'), false);
