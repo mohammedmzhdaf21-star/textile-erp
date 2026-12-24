@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api from '../lib/api';
 import { getCurrentUser } from '../lib/auth';
 import { useTranslation } from 'react-i18next';
-import { formatCurrency, parsePriceInput, toPriceInputNumber } from '../lib/currency';
+import { formatCurrency, parsePriceInput } from '../lib/currency';
 import { fetchPlainClothTypes, type PlainClothType } from '../lib/plainClothApi';
 import QrScanInput from '../components/QrScanInput';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
@@ -62,17 +62,22 @@ const soldAsUnitForItem = (item: InventoryLookupItem): 'METER' | 'PIECE' =>
 const amountLabelForUnit = (unit?: 'METER' | 'PIECE') =>
   unit === 'PIECE' ? 'Quantity (pieces)' : 'Meters';
 
+const readTypedNumber = (value: string | number) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
 const ExchangePage: React.FC = () => {
   const { t } = useTranslation();
   const branchOptions = useShopBranches();
   const [selectedBranch, setSelectedBranch] = useState<BranchCode>('F');
-  const [customerName, setCustomerName] = useState('Exchange Customer');
-  const [customerPhone, setCustomerPhone] = useState('0000000000');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
   const [returnedInventory, setReturnedInventory] = useState<ReturnedInventoryLine[]>([]);
   const [returnedPlain, setReturnedPlain] = useState<PlainReturnLine[]>([]);
   const [newSaleLines, setNewSaleLines] = useState<NewSaleLine[]>([]);
   const [paymentStatus, setPaymentStatus] = useState<'FULL' | 'PARTIAL'>('FULL');
-  const [amountPaid, setAmountPaid] = useState('0');
+  const [amountPaid, setAmountPaid] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -80,14 +85,14 @@ const ExchangePage: React.FC = () => {
   const [returnedScan, setReturnedScan] = useState({
     inventoryItemId: '',
     sourceBranch: selectedBranch,
-    amount: 0,
-    returnPrice: 0,
+    amount: '',
+    returnPrice: '',
   });
   const [newScan, setNewScan] = useState({
     inventoryItemId: '',
     sourceBranch: selectedBranch,
-    price: 15,
-    amount: 0,
+    price: '',
+    amount: '',
   });
   const [detectedReturnedItem, setDetectedReturnedItem] = useState<InventoryLookupItem | null>(null);
   const [detectedNewItem, setDetectedNewItem] = useState<InventoryLookupItem | null>(null);
@@ -95,14 +100,14 @@ const ExchangePage: React.FC = () => {
   const [newScanMessage, setNewScanMessage] = useState<string | null>(null);
   const [plainReturn, setPlainReturn] = useState({
     clothName: 'Plain Cloth',
-    meters: 1,
-    returnPricePerMeter: 10,
+    meters: '',
+    returnPricePerMeter: '',
     note: '',
   });
   const [plainSale, setPlainSale] = useState({
     clothName: '',
-    meters: 1,
-    pricePerMeter: 0,
+    meters: '',
+    pricePerMeter: '',
   });
   const [plainClothTypes, setPlainClothTypes] = useState<PlainClothType[]>([]);
 
@@ -115,18 +120,10 @@ const ExchangePage: React.FC = () => {
           setPlainReturn((current) => ({
             ...current,
             clothName: current.clothName === 'Plain Cloth' ? first.name : current.clothName || first.name,
-            returnPricePerMeter:
-              current.returnPricePerMeter > 0
-                ? current.returnPricePerMeter
-                : toPriceInputNumber(first.pricePerM),
           }));
           setPlainSale((current) => ({
             ...current,
             clothName: current.clothName === 'Plain Cloth' ? first.name : current.clothName || first.name,
-            pricePerMeter:
-              current.pricePerMeter > 0
-                ? current.pricePerMeter
-                : toPriceInputNumber(first.pricePerM),
           }));
         }
       })
@@ -134,22 +131,16 @@ const ExchangePage: React.FC = () => {
   }, []);
 
   const applyPlainClothToSale = (clothName: string) => {
-    const selected = plainClothTypes.find((item) => item.name === clothName);
     setPlainSale((current) => ({
       ...current,
       clothName,
-      pricePerMeter: selected ? toPriceInputNumber(selected.pricePerM) : current.pricePerMeter,
     }));
   };
 
   const applyPlainClothToReturn = (clothName: string) => {
-    const selected = plainClothTypes.find((item) => item.name === clothName);
     setPlainReturn((current) => ({
       ...current,
       clothName,
-      returnPricePerMeter: selected
-        ? toPriceInputNumber(selected.pricePerM)
-        : current.returnPricePerMeter,
     }));
   };
 
@@ -251,10 +242,10 @@ const ExchangePage: React.FC = () => {
     if (!inventoryItemId) {
       return alert(t('exchange.enterReturnedItemId'));
     }
-    if (returnedScan.amount <= 0) {
+    if (readTypedNumber(returnedScan.amount) <= 0) {
       return alert(t('exchange.enterReturnedAmount'));
     }
-    if (returnedScan.returnPrice < 0) {
+    if (returnedScan.returnPrice !== '' && readTypedNumber(returnedScan.returnPrice) < 0) {
       return alert(t('exchange.returnPriceNegative'));
     }
 
@@ -265,7 +256,8 @@ const ExchangePage: React.FC = () => {
           : await detectReturnedItem();
       if (!item) return;
       const soldAsUnit = soldAsUnitForItem(item);
-      const amount = soldAsUnit === 'PIECE' ? Math.floor(returnedScan.amount) : returnedScan.amount;
+      const typedAmount = readTypedNumber(returnedScan.amount);
+      const amount = soldAsUnit === 'PIECE' ? Math.floor(typedAmount) : typedAmount;
 
       if (amount <= 0) {
         return alert(t('exchange.enterQuantityOrMeters'));
@@ -278,15 +270,15 @@ const ExchangePage: React.FC = () => {
           itemType: item.type,
           soldAsUnit,
           amount,
-          returnPrice: returnedScan.returnPrice,
+          returnPrice: readTypedNumber(returnedScan.returnPrice),
           sourceBranch: returnedScan.sourceBranch,
         },
       ]);
       setReturnedScan((current) => ({
         ...current,
         inventoryItemId: '',
-        amount: 0,
-        returnPrice: 0,
+        amount: '',
+        returnPrice: '',
       }));
       setDetectedReturnedItem(null);
       setReturnedScanMessage(null);
@@ -307,7 +299,7 @@ const ExchangePage: React.FC = () => {
     if (!inventoryItemId) {
       return alert(t('exchange.enterNewSaleItemId'));
     }
-    if (newScan.amount <= 0 || newScan.price <= 0) {
+    if (readTypedNumber(newScan.amount) <= 0 || readTypedNumber(newScan.price) <= 0) {
       return alert(t('exchange.enterValidAmountPrice'));
     }
 
@@ -332,7 +324,8 @@ const ExchangePage: React.FC = () => {
         );
       }
       const soldAsUnit = soldAsUnitForItem(item);
-      const quantity = soldAsUnit === 'PIECE' ? Math.floor(newScan.amount) : newScan.amount;
+      const typedAmount = readTypedNumber(newScan.amount);
+      const quantity = soldAsUnit === 'PIECE' ? Math.floor(typedAmount) : typedAmount;
 
       if (quantity <= 0) {
         return alert(t('exchange.enterQuantityOrMeters'));
@@ -346,12 +339,12 @@ const ExchangePage: React.FC = () => {
           sourceBranch: newScan.sourceBranch,
           colorId: item.colorId,
           itemType: item.type,
-          price: newScan.price,
+          price: readTypedNumber(newScan.price),
           soldAsUnit,
           quantity,
         },
       ]);
-      setNewScan((current) => ({ ...current, inventoryItemId: '', amount: 0 }));
+      setNewScan((current) => ({ ...current, inventoryItemId: '', amount: '', price: '' }));
       setDetectedNewItem(null);
       setNewScanMessage(null);
     } catch (error: any) {
@@ -367,26 +360,26 @@ const ExchangePage: React.FC = () => {
   };
 
   const addPlainReturnLine = () => {
-    if (plainReturn.meters <= 0) {
+    if (readTypedNumber(plainReturn.meters) <= 0) {
       return alert(t('exchange.enterReturnedMeters'));
     }
-    if (plainReturn.returnPricePerMeter < 0) {
+    if (plainReturn.returnPricePerMeter !== '' && readTypedNumber(plainReturn.returnPricePerMeter) < 0) {
       return alert(t('exchange.returnedPlainPriceNegative'));
     }
     setReturnedPlain((current) => [
       ...current,
       {
         clothName: plainReturn.clothName,
-        meters: plainReturn.meters,
-        returnPricePerMeter: plainReturn.returnPricePerMeter,
+        meters: readTypedNumber(plainReturn.meters),
+        returnPricePerMeter: readTypedNumber(plainReturn.returnPricePerMeter),
         note: plainReturn.note,
       },
     ]);
-    setPlainReturn((current) => ({ ...current, meters: 1, returnPricePerMeter: 10, note: '' }));
+    setPlainReturn((current) => ({ ...current, meters: '', returnPricePerMeter: '', note: '' }));
   };
 
   const addPlainSaleLine = () => {
-    if (plainSale.meters <= 0 || plainSale.pricePerMeter <= 0) {
+    if (readTypedNumber(plainSale.meters) <= 0 || readTypedNumber(plainSale.pricePerMeter) <= 0) {
       return alert(t('exchange.enterValidPlainCloth'));
     }
     setNewSaleLines((current) => [
@@ -394,11 +387,11 @@ const ExchangePage: React.FC = () => {
       {
         type: 'plain',
         clothName: plainSale.clothName,
-        meters: plainSale.meters,
-        pricePerMeter: plainSale.pricePerMeter,
+        meters: readTypedNumber(plainSale.meters),
+        pricePerMeter: readTypedNumber(plainSale.pricePerMeter),
       },
     ]);
-    setPlainSale((current) => ({ ...current, meters: 1, pricePerMeter: 20 }));
+    setPlainSale((current) => ({ ...current, meters: '', pricePerMeter: '' }));
   };
 
   const removeReturnedInventory = (index: number) => {
@@ -505,7 +498,9 @@ const ExchangePage: React.FC = () => {
       setReturnedInventory([]);
       setReturnedPlain([]);
       setNewSaleLines([]);
-      setAmountPaid('0');
+      setCustomerName('');
+      setCustomerPhone('');
+      setAmountPaid('');
       setPaymentStatus('FULL');
     } catch (error: any) {
       const status = error?.response?.status;
@@ -600,7 +595,7 @@ const ExchangePage: React.FC = () => {
                   min={detectedNewItem && soldAsUnitForItem(detectedNewItem) === 'PIECE' ? '1' : '0.01'}
                   step={detectedNewItem && soldAsUnitForItem(detectedNewItem) === 'PIECE' ? '1' : '0.01'}
                   value={newScan.amount}
-                  onChange={(e) => setNewScan((current) => ({ ...current, amount: Number(e.target.value) }))}
+                  onChange={(e) => setNewScan((current) => ({ ...current, amount: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -611,7 +606,7 @@ const ExchangePage: React.FC = () => {
                   min="0.01"
                   step="0.01"
                   value={newScan.price}
-                  onChange={(e) => setNewScan((current) => ({ ...current, price: Number(e.target.value) }))}
+                  onChange={(e) => setNewScan((current) => ({ ...current, price: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -668,7 +663,7 @@ const ExchangePage: React.FC = () => {
                     min="0"
                     step="0.1"
                     value={plainSale.meters}
-                    onChange={(e) => setPlainSale((current) => ({ ...current, meters: Number(e.target.value) }))}
+                    onChange={(e) => setPlainSale((current) => ({ ...current, meters: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
                 </div>
@@ -679,7 +674,7 @@ const ExchangePage: React.FC = () => {
                     min="0"
                     step="0.1"
                     value={plainSale.pricePerMeter}
-                    onChange={(e) => setPlainSale((current) => ({ ...current, pricePerMeter: Number(e.target.value) }))}
+                    onChange={(e) => setPlainSale((current) => ({ ...current, pricePerMeter: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
                 </div>
@@ -755,7 +750,7 @@ const ExchangePage: React.FC = () => {
                   min={detectedReturnedItem && soldAsUnitForItem(detectedReturnedItem) === 'PIECE' ? '1' : '0.01'}
                   step={detectedReturnedItem && soldAsUnitForItem(detectedReturnedItem) === 'PIECE' ? '1' : '0.01'}
                   value={returnedScan.amount}
-                  onChange={(e) => setReturnedScan((current) => ({ ...current, amount: Number(e.target.value) }))}
+                  onChange={(e) => setReturnedScan((current) => ({ ...current, amount: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -766,7 +761,7 @@ const ExchangePage: React.FC = () => {
                   min="0"
                   step="0.01"
                   value={returnedScan.returnPrice}
-                  onChange={(e) => setReturnedScan((current) => ({ ...current, returnPrice: Number(e.target.value) }))}
+                  onChange={(e) => setReturnedScan((current) => ({ ...current, returnPrice: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -849,7 +844,7 @@ const ExchangePage: React.FC = () => {
                   min="0"
                   step="0.01"
                   value={plainReturn.meters}
-                  onChange={(e) => setPlainReturn((current) => ({ ...current, meters: Number(e.target.value) }))}
+                  onChange={(e) => setPlainReturn((current) => ({ ...current, meters: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>
@@ -860,7 +855,7 @@ const ExchangePage: React.FC = () => {
                   min="0"
                   step="0.01"
                   value={plainReturn.returnPricePerMeter}
-                  onChange={(e) => setPlainReturn((current) => ({ ...current, returnPricePerMeter: Number(e.target.value) }))}
+                  onChange={(e) => setPlainReturn((current) => ({ ...current, returnPricePerMeter: e.target.value }))}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
               </div>

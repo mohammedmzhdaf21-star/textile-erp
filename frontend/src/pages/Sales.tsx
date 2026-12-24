@@ -119,8 +119,10 @@ const soldAsUnitForItem = (item: InventoryLookupItem): 'METER' | 'PIECE' => {
 const buildInitialPackageSelection = (components: PackageComponent[]): PackageComponentSold[] =>
   components.map((component) => ({ name: component.name, quantity: 0 }));
 
-const plainClothLinePriceShorthand = (pricePerM: number, meters: number) =>
-  toPriceInputNumber(pricePerM * meters);
+const readTypedNumber = (value: string | number) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 const lineUnitPrice = (linePriceShorthand: number, quantity: number) => {
   if (quantity <= 0) return 0;
@@ -249,18 +251,18 @@ const SalesView: React.FC = () => {
   const [cart, setCart] = useState<SaleLine[]>([]);
   const [priceMode, setPriceMode] = useState<SalePriceMode>('each');
   const [combinedPrice, setCombinedPrice] = useState('');
-  const [customerName, setCustomerName] = useState('Walk-in');
-  const [customerPhone, setCustomerPhone] = useState('0000000000');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'FULL' | 'PARTIAL'>('FULL');
   const [paymentChannel, setPaymentChannel] = useState<SalePaymentChannel>('CASH');
-  const [amountPaid, setAmountPaid] = useState('0');
-  const [plainCloth, setPlainCloth] = useState({ clothName: '', meters: 1, linePrice: 0 });
+  const [amountPaid, setAmountPaid] = useState('');
+  const [plainCloth, setPlainCloth] = useState({ clothName: '', meters: '', linePrice: '' });
   const [plainClothTypes, setPlainClothTypes] = useState<PlainClothType[]>([]);
   const [scanState, setScanState] = useState({
     inventoryItemId: '',
     sourceBranch: branch,
-    soldMeters: 1,
-    linePrice: 15,
+    soldMeters: '',
+    linePrice: '',
   });
   const [detectedScanItem, setDetectedScanItem] = useState<InventoryLookupItem | null>(null);
   const [packageSaleMode, setPackageSaleMode] = useState<PackageSaleMode>('FULL');
@@ -269,7 +271,7 @@ const SalesView: React.FC = () => {
   const [minimumPriceMessage, setMinimumPriceMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [rollCutScan, setRollCutScan] = useState({ rollId: '', cutMeters: 2.25, price: 15 });
+  const [rollCutScan, setRollCutScan] = useState({ rollId: '', cutMeters: '', price: '' });
   const [rollCutSource, setRollCutSource] = useState<RollInventoryItem | null>(null);
   const [isCuttingRoll, setIsCuttingRoll] = useState(false);
   const [cutSaleSummary, setCutSaleSummary] = useState<RollCutSummary | null>(null);
@@ -293,10 +295,6 @@ const SalesView: React.FC = () => {
           setPlainCloth((current) => ({
             ...current,
             clothName: current.clothName || items[0].name,
-            linePrice:
-              current.linePrice > 0
-                ? current.linePrice
-                : plainClothLinePriceShorthand(items[0].pricePerM, current.meters || 1),
           }));
         }
       })
@@ -311,24 +309,12 @@ const SalesView: React.FC = () => {
       const sum = cart.reduce((total, line) => total + parsePriceInput(line.linePrice), 0);
       return sum > 0 ? String(toPriceInputNumber(sum)) : current;
     });
-    setPlainCloth((current) => {
-      const selected = plainClothTypes.find((item) => item.name === current.clothName);
-      if (!selected) return current;
-      return {
-        ...current,
-        linePrice: plainClothLinePriceShorthand(selected.pricePerM, current.meters || 1),
-      };
-    });
   };
 
   const applyPlainClothSelection = (clothName: string) => {
-    const selected = plainClothTypes.find((item) => item.name === clothName);
     setPlainCloth((current) => ({
       ...current,
       clothName,
-      linePrice: selected
-        ? plainClothLinePriceShorthand(selected.pricePerM, current.meters)
-        : current.linePrice,
     }));
   };
 
@@ -402,7 +388,9 @@ const SalesView: React.FC = () => {
 
   const addPlainClothLine = () => {
     if (!plainCloth.clothName.trim()) return alert(t('plainClothPricing.enterName'));
-    if (plainCloth.meters <= 0 || (priceMode === 'each' && plainCloth.linePrice <= 0)) {
+    const meters = readTypedNumber(plainCloth.meters);
+    const linePrice = readTypedNumber(plainCloth.linePrice);
+    if (meters <= 0 || (priceMode === 'each' && linePrice <= 0)) {
       return alert(
         priceMode === 'together' ? t('sales.enterPlainClothMeters') : t('sales.enterValidPlainCloth')
       );
@@ -412,10 +400,11 @@ const SalesView: React.FC = () => {
       {
         type: 'plain',
         clothName: plainCloth.clothName.trim(),
-        meters: plainCloth.meters,
-        linePrice: plainCloth.linePrice,
+        meters,
+        linePrice,
       },
     ]);
+    setPlainCloth((current) => ({ ...current, meters: '', linePrice: '' }));
     setExpandedSection(null);
   };
 
@@ -433,7 +422,6 @@ const SalesView: React.FC = () => {
     }
     setDetectedScanItem(item);
     if (item) {
-      const availableMeters = availableMetersForScanItem(item);
       const unit = soldAsUnitForItem(item);
       const components = parsePackageComponents(item.packageComponents);
       const ownPrice = getCachedItemMinimumPrice(item.id);
@@ -453,17 +441,6 @@ const SalesView: React.FC = () => {
           }
         : undefined;
       if (savedPrice) {
-        setScanState((current) => {
-          const meters = availableMeters > 0 ? availableMeters : Math.max(current.soldMeters || 1, 0.01);
-          return {
-            ...current,
-            soldMeters: meters,
-            linePrice: Math.max(
-              current.linePrice,
-              toPriceInputNumber(savedPrice.minimumPrice * (unit === 'PIECE' ? 1 : meters))
-            ),
-          };
-        });
         setMinimumPriceMessage(
           t('sales.minimumPriceFor', {
             id: item.id,
@@ -473,9 +450,6 @@ const SalesView: React.FC = () => {
         );
       } else {
         setMinimumPriceMessage(null);
-        if (availableMeters > 0) {
-          setScanState((current) => ({ ...current, soldMeters: availableMeters }));
-        }
       }
 
       if (item.isPiecePackage && components.length > 0) {
@@ -540,7 +514,7 @@ const SalesView: React.FC = () => {
     if (!inventoryItemId) {
       return alert(t('sales.enterItemId'));
     }
-    if (priceMode === 'each' && scanState.linePrice <= 0) {
+    if (priceMode === 'each' && readTypedNumber(scanState.linePrice) <= 0) {
       return alert(t('sales.enterValidPrice'));
     }
 
@@ -560,7 +534,7 @@ const SalesView: React.FC = () => {
 
       const components = parsePackageComponents(item.packageComponents);
       const isPiecePackage = Boolean(item.isPiecePackage && components.length > 0);
-      const linePrice = priceMode === 'together' ? 0 : scanState.linePrice;
+      const linePrice = priceMode === 'together' ? 0 : readTypedNumber(scanState.linePrice);
       let description = t('sales.descriptionInventory', { type: item.type, branch: scanState.sourceBranch });
       let packageSummary = '';
       let linePackageMode: PackageSaleMode | undefined;
@@ -575,7 +549,7 @@ const SalesView: React.FC = () => {
 
       if (isPiecePackage) {
         if (packageSaleMode === 'FULL') {
-          packagesSold = Math.floor(scanState.soldMeters);
+          packagesSold = Math.floor(readTypedNumber(scanState.soldMeters));
           if (packagesSold <= 0) return alert(t('sales.enterOnePackage'));
           quantity = packagesSold;
           soldAsUnit = 'PIECE';
@@ -688,7 +662,7 @@ const SalesView: React.FC = () => {
           branchId: item.branchId,
         },
       ]);
-      setScanState((current) => ({ ...current, inventoryItemId: '', soldMeters: 1 }));
+      setScanState((current) => ({ ...current, inventoryItemId: '', soldMeters: '', linePrice: '' }));
       setDetectedScanItem(null);
       setPackageSaleMode('FULL');
       setPackageComponentsSold([]);
@@ -733,10 +707,6 @@ const SalesView: React.FC = () => {
         return alert(t('sales.onlyRollItems'));
       }
       setRollCutSource(item);
-      setRollCutScan((current) => ({
-        ...current,
-        price: current.price > 0 ? current.price : 0,
-      }));
       setCutSaleSummary(null);
     } catch (error: any) {
       const status = error?.response?.status;
@@ -1064,7 +1034,9 @@ const SalesView: React.FC = () => {
       );
       setCart([]);
       setCombinedPrice('');
-      setAmountPaid('0');
+      setCustomerName('');
+      setCustomerPhone('');
+      setAmountPaid('');
       setPaymentStatus('FULL');
       setPaymentChannel('CASH');
       window.requestAnimationFrame(() => {
@@ -1215,7 +1187,7 @@ const SalesView: React.FC = () => {
                     step={detectedScanItem?.isPiecePackage ? '1' : '0.01'}
                     value={scanState.soldMeters}
                     onChange={(e) =>
-                      setScanState((s) => ({ ...s, soldMeters: Number(e.target.value) }))
+                      setScanState((s) => ({ ...s, soldMeters: e.target.value }))
                     }
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
@@ -1240,7 +1212,7 @@ const SalesView: React.FC = () => {
                     min="0.01"
                     step="0.01"
                     value={scanState.linePrice}
-                    onChange={(e) => setScanState((s) => ({ ...s, linePrice: Number(e.target.value) }))}
+                    onChange={(e) => setScanState((s) => ({ ...s, linePrice: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
                   <p className="mt-1 text-xs text-gray-500">{t('currency.thousandsHint')}</p>
@@ -1305,9 +1277,9 @@ const SalesView: React.FC = () => {
                           type="number"
                           min="0"
                           max={detectedPackageStock[component.name] ?? 0}
-                          value={component.quantity}
+                          value={component.quantity || ''}
                           onChange={(event) =>
-                            updatePackagePieceSold(component.name, Number(event.target.value))
+                            updatePackagePieceSold(component.name, readTypedNumber(event.target.value))
                           }
                           className="rounded-lg border border-gray-300 px-2 py-1 text-sm"
                         />
@@ -1463,7 +1435,7 @@ const SalesView: React.FC = () => {
                   step="0.01"
                   value={rollCutScan.cutMeters}
                   onChange={(e) =>
-                    setRollCutScan((current) => ({ ...current, cutMeters: Number(e.target.value) }))
+                    setRollCutScan((current) => ({ ...current, cutMeters: e.target.value }))
                   }
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
@@ -1477,7 +1449,7 @@ const SalesView: React.FC = () => {
                     step="0.01"
                     value={rollCutScan.price}
                     onChange={(e) =>
-                      setRollCutScan((current) => ({ ...current, price: Number(e.target.value) }))
+                      setRollCutScan((current) => ({ ...current, price: e.target.value }))
                     }
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
@@ -1543,18 +1515,7 @@ const SalesView: React.FC = () => {
                   step="0.1"
                   value={plainCloth.meters}
                   onChange={(e) => {
-                    const meters = Number(e.target.value);
-                    setPlainCloth((current) => {
-                      const selected = plainClothTypes.find((item) => item.name === current.clothName);
-                      return {
-                        ...current,
-                        meters,
-                        linePrice:
-                          priceMode === 'together' && selected
-                            ? plainClothLinePriceShorthand(selected.pricePerM, meters)
-                            : current.linePrice,
-                      };
-                    });
+                    setPlainCloth((current) => ({ ...current, meters: e.target.value }));
                   }}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
@@ -1567,7 +1528,7 @@ const SalesView: React.FC = () => {
                     min="0"
                     step="1"
                     value={plainCloth.linePrice}
-                    onChange={(e) => setPlainCloth((current) => ({ ...current, linePrice: Number(e.target.value) }))}
+                    onChange={(e) => setPlainCloth((current) => ({ ...current, linePrice: e.target.value }))}
                     className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   />
                   <p className="mt-1 text-xs text-gray-500">{t('currency.thousandsHint')}</p>

@@ -205,7 +205,7 @@ const TrusteeCommission: React.FC = () => {
   const [trusteeName, setTrusteeName] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const [assignedBranches, setAssignedBranches] = useState<BranchCode[]>([]);
-  const [percentage, setPercentage] = useState('0');
+  const [percentage, setPercentage] = useState('');
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [salesByBranch, setSalesByBranch] = useState<Record<string, Sale[]>>(emptySalesByBranch);
   const [loading, setLoading] = useState(false);
@@ -289,7 +289,7 @@ const TrusteeCommission: React.FC = () => {
     setTrusteeName('');
     setContactInfo('');
     setAssignedBranches([]);
-    setPercentage('0');
+    setPercentage('');
     setEditingRuleId(null);
   };
 
@@ -323,7 +323,7 @@ const TrusteeCommission: React.FC = () => {
     const parsedPercentage = Number(percentage);
     if (!trusteeName.trim()) return alert(t('trusteeCommission.enterTrusteeName'));
     if (assignedBranches.length === 0) return alert(t('trusteeCommission.chooseBranch'));
-    if (!Number.isFinite(parsedPercentage) || parsedPercentage < 0) {
+    if (!percentage.trim() || !Number.isFinite(parsedPercentage) || parsedPercentage < 0) {
       return alert(t('trusteeCommission.enterValidPercent'));
     }
 
