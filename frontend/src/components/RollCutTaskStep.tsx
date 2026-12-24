@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import QrScanInput from './QrScanInput';
 import { cutTaskRollApi, workErrorMessage, type BranchWork } from '../lib/branchWorksApi';
 import { openPrintedLabel, preparePrintedLabel } from '../lib/inventoryCodes';
+import { openQrLabelFrameEditor } from '../lib/qrLabelFrame';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 
 type PieceResult = {
@@ -94,16 +95,35 @@ export default function RollCutTaskStep({
 
   const savedId = result?.pieceItemId || work.rollCutPieceId;
 
+  const resolveQrDataUrl = async () => {
+    if (!savedId) return null;
+    return (
+      result?.qrCodeDataUrl ||
+      (await QRCode.toDataURL(savedId, { errorCorrectionLevel: 'M', margin: 1, width: 240 }))
+    );
+  };
+
   const printQr = async () => {
     if (!savedId) return;
     setError(null);
     preparePrintedLabel();
     try {
-      const qrDataUrl =
-        result?.qrCodeDataUrl ||
-        (await QRCode.toDataURL(savedId, { errorCorrectionLevel: 'M', margin: 1, width: 240 }));
+      const qrDataUrl = await resolveQrDataUrl();
+      if (!qrDataUrl) return;
       const opened = openPrintedLabel(savedId, qrDataUrl);
       if (!opened) setError(t('errors.allowPopups'));
+    } catch {
+      setError(t('works.rollCut.printFailed'));
+    }
+  };
+
+  const editQrFrame = async () => {
+    if (!savedId) return;
+    setError(null);
+    try {
+      const qrDataUrl = await resolveQrDataUrl();
+      if (!qrDataUrl) return;
+      openQrLabelFrameEditor([{ itemId: savedId, qrDataUrl }]);
     } catch {
       setError(t('works.rollCut.printFailed'));
     }
@@ -156,13 +176,22 @@ export default function RollCutTaskStep({
           {result.qrCodeDataUrl ? (
             <img src={result.qrCodeDataUrl} alt={savedId} className="mt-2 h-40 w-40 bg-white" />
           ) : null}
-          <button
-            type="button"
-            className="mt-3 rounded-xl bg-black px-3 py-3 text-sm font-semibold text-white"
-            onClick={() => void printQr()}
-          >
-            {t('works.rollCut.printQr')}
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-xl bg-black px-3 py-3 text-sm font-semibold text-white"
+              onClick={() => void printQr()}
+            >
+              {t('works.rollCut.printQr')}
+            </button>
+            <button
+              type="button"
+              className="rounded-xl border border-gray-300 px-3 py-3 text-sm font-semibold text-gray-800"
+              onClick={() => void editQrFrame()}
+            >
+              {t('inventory.editQrFrame')}
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

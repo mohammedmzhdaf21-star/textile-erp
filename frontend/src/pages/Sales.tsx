@@ -20,6 +20,7 @@ import { completeCuttingTasksAfterRollToPiece } from '../lib/cuttingTasks';
 import { getColorLabel } from '../lib/colorLabels';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 import { BRANCH_CODE_BY_ID, BRANCH_ID_BY_CODE, getSalesBranches, openPrintedLabels, resolveBranchId } from '../lib/inventoryCodes';
+import { openQrLabelFrameEditor } from '../lib/qrLabelFrame';
 import { useShopBranches } from '../lib/useShopBranches';
 import { printPieceInventoryLabel } from '../lib/pieceLabel';
 import {
@@ -893,6 +894,20 @@ const SalesView: React.FC = () => {
     if (!printed) alert(t('errors.allowPopups'));
   };
 
+  const editPieceCutFrames = () => {
+    if (!pieceCutSummary) return;
+    openQrLabelFrameEditor([
+      {
+        itemId: pieceCutSummary.remnantPieceItemId,
+        qrDataUrl: pieceCutSummary.remnantQrCodeDataUrl,
+      },
+      {
+        itemId: pieceCutSummary.soldPieceItemId,
+        qrDataUrl: pieceCutSummary.soldQrCodeDataUrl,
+      },
+    ]);
+  };
+
   const printBothPieceCutLabels = () => {
     if (!pieceCutSummary) return;
     const printed = openPrintedLabels([
@@ -1346,6 +1361,20 @@ const SalesView: React.FC = () => {
                           >
                             {t('sales.printStoreRemnantLabel')}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openQrLabelFrameEditor([
+                                {
+                                  itemId: pieceCutSummary.remnantPieceItemId,
+                                  qrDataUrl: pieceCutSummary.remnantQrCodeDataUrl,
+                                },
+                              ])
+                            }
+                            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                          >
+                            {t('inventory.editQrFrame')}
+                          </button>
                           <a
                             className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
                             href={pieceCutSummary.remnantQrCodeDataUrl}
@@ -1378,6 +1407,20 @@ const SalesView: React.FC = () => {
                           >
                             {t('sales.printCustomerLabel')}
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openQrLabelFrameEditor([
+                                {
+                                  itemId: pieceCutSummary.soldPieceItemId,
+                                  qrDataUrl: pieceCutSummary.soldQrCodeDataUrl,
+                                },
+                              ])
+                            }
+                            className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                          >
+                            {t('inventory.editQrFrame')}
+                          </button>
                           <a
                             className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
                             href={pieceCutSummary.soldQrCodeDataUrl}
@@ -1390,13 +1433,20 @@ const SalesView: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <div className="mt-4">
+                <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={printBothPieceCutLabels}
                     className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800"
                   >
                     {t('sales.printBothLabels')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={editPieceCutFrames}
+                    className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800"
+                  >
+                    {t('inventory.editQrFrame')}
                   </button>
                 </div>
               </div>
@@ -1723,6 +1773,17 @@ const SalesView: React.FC = () => {
                               >
                                 {t('sales.printCutPieceLabel')}
                               </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openQrLabelFrameEditor([
+                                    { itemId: line.inventoryItemId, qrDataUrl: line.qrCodeDataUrl! },
+                                  ])
+                                }
+                                className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                              >
+                                {t('inventory.editQrFrame')}
+                              </button>
                               <a
                                 className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
                                 href={line.qrCodeDataUrl}
@@ -1755,6 +1816,20 @@ const SalesView: React.FC = () => {
                                 className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
                               >
                                 {t('sales.printCutPieceLabel')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openQrLabelFrameEditor([
+                                    {
+                                      itemId: cutSaleSummary.pieceItemId,
+                                      qrDataUrl: cutSaleSummary.qrCodeDataUrl,
+                                    },
+                                  ])
+                                }
+                                className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                              >
+                                {t('inventory.editQrFrame')}
                               </button>
                               <a
                                 className="inline-flex rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
@@ -1839,6 +1914,17 @@ const SalesView: React.FC = () => {
                       className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
                     >
                       {t('sales.printCutPieceLabel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openQrLabelFrameEditor([
+                          { itemId: line.inventoryItemId, qrDataUrl: line.qrCodeDataUrl! },
+                        ])
+                      }
+                      className="rounded-xl border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+                    >
+                      {t('inventory.editQrFrame')}
                     </button>
                   </div>
                 )}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { aggregateFamilyStock, buildInventoryLabelHtml, parseInventoryItemId } from '../frontend/src/lib/inventoryCodes';
+import { DEFAULT_QR_LABEL_FRAME } from '../frontend/src/lib/qrLabelFrame';
 
 describe('inventory design search', () => {
   it('reads the design letters from a scanned id and leaves old ids without a design', () => {
@@ -68,7 +69,17 @@ describe('inventory design search', () => {
     assert.match(html, /<img src="data:image\/png;base64,abc"/);
     assert.match(html, /B001-003-A-55000-BLAR/);
     assert.match(html, /@page \{ size: 40mm 40mm; margin: 0; \}/);
-    assert.match(html, /\.label \{[\s\S]*width: 40mm;[\s\S]*height: 40mm;/);
+    assert.match(html, /width: 40mm; height: 40mm; padding: 1mm;/);
+
+    const edited = buildInventoryLabelHtml(
+      'B001-003-A-55000-BLAR',
+      'data:image/png;base64,abc',
+      { ...DEFAULT_QR_LABEL_FRAME, widthMm: 38, heightMm: 42, qrSizeMm: 28, offsetXMm: 1.5 }
+    );
+    assert.match(edited, /@page \{ size: 38mm 42mm; margin: 0; \}/);
+    assert.match(edited, /width: 38mm; height: 42mm; padding: 1mm;/);
+    assert.match(edited, /width: 28mm; height: 28mm;/);
+    assert.match(edited, /transform: translate\(1.5mm, 0mm\);/);
     assert.equal(html.includes('window.open'), false);
     assert.equal(html.includes('A4'), false);
     assert.equal(html.includes('Family'), false);

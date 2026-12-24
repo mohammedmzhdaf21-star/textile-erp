@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { ensureCommissionSettingsSynced } from '../lib/commissionSettingsApi';
 import api from '../lib/api';
 import { applyShopBranches } from '../lib/inventoryCodes';
+import QrLabelFrameEditor from './QrLabelFrameEditor';
 import Sidebar from './Sidebar';
 import SidebarToggle from './SidebarToggle';
 import TailorCallListener from './TailorCallListener';
@@ -123,6 +124,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
       ) : null}
       {isOpen ? null : <SidebarToggle isOpen={false} onToggle={openSidebar} />}
       <TailorCallListener />
+      <QrLabelFrameEditor />
       <main className={`app-shell__main ${isOpen ? 'app-shell__main--with-sidebar' : ''}`}>
         <div className="app-shell__content" data-branches={branchVersion}>{children}</div>
       </main>

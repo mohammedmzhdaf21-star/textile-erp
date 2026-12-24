@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import { buildPackageIdSuffix, type PackageComponent } from './piecePackages';
+import { loadQrLabelFrame, qrLabelFrameToCss, type QrLabelFrame } from './qrLabelFrame';
 
 export type InventoryItemType = 'ROLL' | 'PIECE' | 'REMANENT';
 
@@ -772,18 +773,28 @@ const escapeLabelText = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-/** Printed shelf tag: the QR image and the item code only, sized for a 40mm × 40mm printer label. */
-export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
+const labelInnerHtml = (itemId: string, qrDataUrl: string) => {
   const safeId = escapeLabelText(itemId);
   const safeQr = escapeLabelText(qrDataUrl);
+  return `<div class="label"><div class="inner"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div></div>`;
+};
+
+/** Printed shelf tag: the QR image and the item code only, using the saved printer frame. */
+export const buildInventoryLabelHtml = (
+  itemId: string,
+  qrDataUrl: string,
+  frame: QrLabelFrame = loadQrLabelFrame()
+) => {
+  const css = qrLabelFrameToCss(frame);
+  const safeId = escapeLabelText(itemId);
   return `<!DOCTYPE html>
 <html>
   <head>
     <title>${safeId}</title>
     <style>
-      @page { size: 40mm 40mm; margin: 0; }
+      ${css.page}
       html, body {
-        width: 40mm;
+        width: ${frame.widthMm}mm;
         margin: 0;
         padding: 0;
         background: #fff;
@@ -791,54 +802,52 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
       body { font-family: Arial, sans-serif; color: #111; }
       .label {
         box-sizing: border-box;
-        width: 40mm;
-        height: 40mm;
-        padding: 1mm;
+        ${css.label}
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         overflow: hidden;
       }
+      .inner {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        ${css.inner}
+      }
       .qr { display: flex; justify-content: center; }
-      .qr img { width: 31mm; height: 31mm; image-rendering: pixelated; }
+      .qr img { ${css.qr} image-rendering: pixelated; }
       .id {
         margin-top: 0.6mm;
-        max-width: 38mm;
+        ${css.id}
         text-align: center;
-        font-size: 1.7mm;
         line-height: 1.15;
         font-weight: 700;
         word-break: break-all;
       }
       .label + .label { break-before: page; page-break-before: always; }
       @media print {
-        html, body { width: 40mm; }
-        .label { width: 40mm; height: 40mm; }
+        html, body { width: ${frame.widthMm}mm; }
+        .label { width: ${frame.widthMm}mm; height: ${frame.heightMm}mm; }
       }
     </style>
   </head>
   <body>
-    <div class="label">
-      <div class="qr"><img src="${safeQr}" alt="${safeId}" /></div>
-      <div class="id">${safeId}</div>
-    </div>
+    ${labelInnerHtml(itemId, qrDataUrl)}
   </body>
 </html>`;
 };
 
 export const buildInventoryLabelsHtml = (
-  labels: Array<{ itemId: string; qrDataUrl: string }>
+  labels: Array<{ itemId: string; qrDataUrl: string }>,
+  frame: QrLabelFrame = loadQrLabelFrame()
 ) => {
-  if (labels.length === 1) return buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl);
-  const first = buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl);
+  if (labels.length === 1) return buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl, frame);
+  const first = buildInventoryLabelHtml(labels[0].itemId, labels[0].qrDataUrl, frame);
   const extra = labels
     .slice(1)
-    .map(({ itemId, qrDataUrl }) => {
-      const safeId = escapeLabelText(itemId);
-      const safeQr = escapeLabelText(qrDataUrl);
-      return `<div class="label"><div class="qr"><img src="${safeQr}" alt="${safeId}" /></div><div class="id">${safeId}</div></div>`;
-    })
+    .map(({ itemId, qrDataUrl }) => labelInnerHtml(itemId, qrDataUrl))
     .join('');
   return first.replace('</body>', `${extra}</body>`);
 };
@@ -846,13 +855,14 @@ export const buildInventoryLabelsHtml = (
 const LABEL_PRINT_FRAME_ID = 'textile-qr-label-print';
 
 const createLabelPrintFrame = () => {
+  const frame = loadQrLabelFrame();
   document.getElementById(LABEL_PRINT_FRAME_ID)?.remove();
   const iframe = document.createElement('iframe');
   iframe.id = LABEL_PRINT_FRAME_ID;
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
-  iframe.style.width = '40mm';
-  iframe.style.height = '40mm';
+  iframe.style.width = `${frame.widthMm}mm`;
+  iframe.style.height = `${frame.heightMm}mm`;
   iframe.style.right = '0';
   iframe.style.bottom = '0';
   iframe.style.border = '0';
