@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import QRCode from 'qrcode';
 import QrScanInput from './QrScanInput';
 import { cutTaskRollApi, workErrorMessage, type BranchWork } from '../lib/branchWorksApi';
-import { openPrintedLabel } from '../lib/inventoryCodes';
+import { openPrintedLabel, preparePrintedLabel } from '../lib/inventoryCodes';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
 
 type PieceResult = {
@@ -97,6 +97,7 @@ export default function RollCutTaskStep({
   const printQr = async () => {
     if (!savedId) return;
     setError(null);
+    preparePrintedLabel();
     try {
       const qrDataUrl =
         result?.qrCodeDataUrl ||

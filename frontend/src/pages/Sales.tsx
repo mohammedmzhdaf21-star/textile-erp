@@ -19,7 +19,7 @@ import {
 import { completeCuttingTasksAfterRollToPiece } from '../lib/cuttingTasks';
 import { getColorLabel } from '../lib/colorLabels';
 import { resolveInventoryItem } from '../lib/inventoryLookup';
-import { BRANCH_CODE_BY_ID, BRANCH_ID_BY_CODE, getSalesBranches, resolveBranchId } from '../lib/inventoryCodes';
+import { BRANCH_CODE_BY_ID, BRANCH_ID_BY_CODE, getSalesBranches, openPrintedLabels, resolveBranchId } from '../lib/inventoryCodes';
 import { useShopBranches } from '../lib/useShopBranches';
 import { printPieceInventoryLabel } from '../lib/pieceLabel';
 import {
@@ -894,8 +894,18 @@ const SalesView: React.FC = () => {
   };
 
   const printBothPieceCutLabels = () => {
-    printPieceStoreRemnantLabel();
-    printPieceCustomerLabel();
+    if (!pieceCutSummary) return;
+    const printed = openPrintedLabels([
+      {
+        itemId: pieceCutSummary.remnantPieceItemId,
+        qrDataUrl: pieceCutSummary.remnantQrCodeDataUrl,
+      },
+      {
+        itemId: pieceCutSummary.soldPieceItemId,
+        qrDataUrl: pieceCutSummary.soldQrCodeDataUrl,
+      },
+    ]);
+    if (!printed) alert(t('errors.allowPopups'));
   };
 
   const createSale = async () => {
