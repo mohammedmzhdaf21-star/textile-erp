@@ -1,4 +1,5 @@
 import axios, { AxiosError } from "axios";
+import { getDeviceId } from "./deviceId";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "/api";
 
@@ -14,6 +15,7 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  config.headers["X-Device-Id"] = getDeviceId();
   return config;
 });
 

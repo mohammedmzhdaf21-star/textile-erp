@@ -184,25 +184,6 @@ export default function Login() {
             </p>
           </div>
 
-          <div className="mt-6 pt-6 border-t border-gray-100">
-            <p className="text-xs text-gray-500 text-center mb-2 font-semibold">
-              {t("login.demoCredentials")}
-            </p>
-            <div className="grid grid-cols-1 gap-2 text-xs">
-              <div className="flex justify-between bg-gray-50 px-3 py-2 rounded">
-                <span className="text-gray-600">{t("common.admin")}</span>
-                <span className="text-black font-mono">admin@textile.com</span>
-              </div>
-              <div className="flex justify-between bg-gray-50 px-3 py-2 rounded">
-                <span className="text-gray-600">{t("common.manager")}</span>
-                <span className="text-black font-mono">manager@textile.com</span>
-              </div>
-              <div className="flex justify-between bg-gray-50 px-3 py-2 rounded">
-                <span className="text-gray-600">{t("common.employeeRole")}</span>
-                <span className="text-black font-mono">employee@textile.com</span>
-              </div>
-            </div>
-          </div>
         </div>
 
         <p className="text-center text-xs text-gray-400 mt-6">

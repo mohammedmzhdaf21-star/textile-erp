@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, JwtPayload } from '../lib/jwt';
 import { checkEmployeeAccess } from '../lib/employeeAccess';
+import { assertDeviceStillApproved, readDeviceId } from '../lib/deviceSignIn';
 
 // ============================================================
 // 🛡️ AUTHENTICATION MIDDLEWARE
@@ -57,6 +58,16 @@ export async function authenticate(
     const access = await checkEmployeeAccess(payload.userId);
     if (!access.ok) {
       res.status(access.status).json({ error: access.error });
+      return;
+    }
+
+    const deviceCheck = await assertDeviceStillApproved({
+      employeeId: access.employee.id,
+      role: access.employee.role,
+      deviceId: readDeviceId(req.get('x-device-id') || req.body?.deviceId),
+    });
+    if (!deviceCheck.ok) {
+      res.status(401).json({ error: deviceCheck.error });
       return;
     }
 

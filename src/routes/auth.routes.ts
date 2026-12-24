@@ -114,7 +114,11 @@ router.post('/refresh', async (req: Request, res: Response) => {
       });
     }
 
-    const result = await refreshAccessToken(refreshToken);
+    const deviceId =
+      typeof req.body?.deviceId === 'string'
+        ? req.body.deviceId
+        : req.get('x-device-id') || undefined;
+    const result = await refreshAccessToken(refreshToken, deviceId);
 
     return res.status(200).json({
       message: 'Token refreshed',

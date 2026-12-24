@@ -19,6 +19,7 @@ import DataAnalysis from './pages/DataAnalysis';
 import TrusteeCommission from './pages/TrusteeCommission';
 import SaleDetail from './pages/SaleDetail';
 import EmployeeAccounts from './pages/EmployeeAccounts';
+import DevicesPage from './pages/Devices';
 import BranchesPage from './pages/Branches';
 import ItemPricing from './pages/ItemPricing';
 import PlainClothPricing from './pages/PlainClothPricing';
@@ -263,6 +264,14 @@ function App() {
           element={
             <ProtectedLayout>
               <EmployeeAccounts />
+            </ProtectedLayout>
+          }
+        />
+        <Route
+          path="/devices"
+          element={
+            <ProtectedLayout>
+              <DevicesPage />
             </ProtectedLayout>
           }
         />

@@ -81,6 +81,7 @@ const navigation: Array<NavItem | NavGroup> = [
     ],
   },
   { to: '/employee-accounts', labelKey: 'nav.employeeAccounts', end: true, adminOnly: true },
+  { to: '/devices', labelKey: 'nav.devices', end: true, adminOnly: true },
   { to: '/branches', labelKey: 'nav.branches', end: true, adminOnly: true },
 ];
 
@@ -119,6 +120,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onNavigate, onClose, blockNav
   );
 
   const canSeeNavItem = (nav: NavItem) => {
+    if (nav.to === '/devices') return user?.role === 'ADMIN';
     if (nav.adminOnly && !canManageEmployeeAccounts(user)) return false;
     return canAccessRoute(user, nav.to);
   };
