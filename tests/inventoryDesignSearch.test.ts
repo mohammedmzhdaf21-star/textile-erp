@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { aggregateFamilyStock, buildInventoryLabelHtml, parseInventoryItemId } from '../frontend/src/lib/inventoryCodes';
-import { DEFAULT_QR_LABEL_FRAME } from '../frontend/src/lib/qrLabelFrame';
+import { DEFAULT_QR_LABEL_FRAME, normalizeQrLabelFrame } from '../frontend/src/lib/qrLabelFrame';
 
 describe('inventory design search', () => {
   it('reads the design letters from a scanned id and leaves old ids without a design', () => {
@@ -88,5 +88,15 @@ describe('inventory design search', () => {
     assert.equal(html.includes('Color'), false);
     assert.equal(html.includes('IQD'), false);
     assert.equal(html.includes('class="row"'), false);
+
+    const tall = normalizeQrLabelFrame({ ...DEFAULT_QR_LABEL_FRAME, heightMm: 100 });
+    assert.equal(tall.heightMm, 100);
+    const tallHtml = buildInventoryLabelHtml(
+      'B001-003-A-55000-BLAR',
+      'data:image/png;base64,abc',
+      tall
+    );
+    assert.match(tallHtml, /@page \{ size: 40mm 100mm; margin: 0; \}/);
+    assert.match(tallHtml, /\.sticker \{[\s\S]*width: 40mm; height: 100mm; padding: 1mm;/);
   });
 });

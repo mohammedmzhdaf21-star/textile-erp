@@ -28,7 +28,7 @@ export const QR_LABEL_FRAME_EDITOR_EVENT = 'textile-qr-label-frame-editor';
 
 const FRAME_LIMITS: Record<keyof QrLabelFrame, { min: number; max: number }> = {
   widthMm: { min: 20, max: 80 },
-  heightMm: { min: 20, max: 80 },
+  heightMm: { min: 20, max: 100 },
   paddingMm: { min: 0, max: 10 },
   qrSizeMm: { min: 10, max: 70 },
   idFontMm: { min: 1, max: 6 },
