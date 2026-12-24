@@ -70,6 +70,7 @@ function errorMessage(error: unknown, fallback: string) {
 const Tailors: React.FC = () => {
   const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState<TailorMeasurementDraft>(emptyDraft);
+  const [pieceCountDraft, setPieceCountDraft] = useState<Partial<Record<string, string>>>({});
   const [editing, setEditing] = useState<TailorMeasurement | null>(null);
   const [items, setItems] = useState<TailorMeasurement[]>([]);
   const [nextCode, setNextCode] = useState<number | null>(null);
@@ -118,8 +119,17 @@ const Tailors: React.FC = () => {
   function toggleGarment(id: TailorGarmentId) {
     setDraft((current) => {
       const garments = { ...current.garments };
-      if (garments[id]) delete garments[id];
-      else garments[id] = 1;
+      if (garments[id]) {
+        delete garments[id];
+        setPieceCountDraft((currentDraft) => {
+          const next = { ...currentDraft };
+          delete next[id];
+          return next;
+        });
+      } else {
+        garments[id] = 1;
+        setPieceCountDraft((currentDraft) => ({ ...currentDraft, [id]: '' }));
+      }
       return { ...current, garments };
     });
   }
@@ -159,6 +169,13 @@ const Tailors: React.FC = () => {
       garments: draftFromGarments(item.garments),
       sellerEmployeeId: item.sellerEmployeeId ?? '',
     });
+    setPieceCountDraft(
+      Object.fromEntries(
+        item.garments
+          .filter((garment) => garment.pieces)
+          .map((garment) => [garment.id, String(garment.pieces)])
+      )
+    );
     setMessage(null);
     setError(null);
   }
@@ -166,6 +183,7 @@ const Tailors: React.FC = () => {
   function cancelEdit() {
     setEditing(null);
     setDraft(emptyDraft());
+    setPieceCountDraft({});
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -416,10 +434,13 @@ const Tailors: React.FC = () => {
                         min={1}
                         max={20}
                         step={1}
-                        value={pieces}
+                        value={pieceCountDraft[id] ?? ''}
                         disabled={commissionLocked}
                         onChange={(event) => {
-                          const next = Number(event.target.value);
+                          const raw = event.target.value;
+                          setPieceCountDraft((current) => ({ ...current, [id]: raw }));
+                          if (raw === '') return;
+                          const next = Number(raw);
                           if (!Number.isInteger(next)) return;
                           setGarmentPieces(id, Math.min(20, Math.max(1, next)));
                         }}

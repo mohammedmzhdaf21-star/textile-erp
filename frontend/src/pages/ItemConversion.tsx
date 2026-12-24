@@ -83,10 +83,10 @@ const ItemConversion: React.FC = () => {
   const [transferSourceId, setTransferSourceId] = useState('');
   const [transferSource, setTransferSource] = useState<InventoryItem | null>(null);
   const [transferToBranch, setTransferToBranch] = useState<BranchCode>('C');
-  const [transferAmount, setTransferAmount] = useState('1');
+  const [transferAmount, setTransferAmount] = useState('');
   const [rollSourceId, setRollSourceId] = useState('');
   const [rollSource, setRollSource] = useState<InventoryItem | null>(null);
-  const [cutMeters, setCutMeters] = useState('2.25');
+  const [cutMeters, setCutMeters] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<ConversionSummary | null>(null);
@@ -107,7 +107,7 @@ const ItemConversion: React.FC = () => {
       setItem(item);
       const amount = itemAvailableAmount(item);
       if (setItem === setTransferSource) {
-        setTransferAmount(String(item.type === 'PIECE' ? Math.max(1, Math.min(item.quantity, 1)) : Math.min(amount, 1)));
+        setTransferAmount('');
         const currentBranch = BRANCH_CODE_BY_ID[item.branchId];
         if (currentBranch === transferToBranch) {
           setTransferToBranch(currentBranch === 'C' ? 'F' : 'C');

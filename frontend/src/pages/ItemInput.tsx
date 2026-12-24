@@ -71,12 +71,12 @@ const ItemInputPage: React.FC = () => {
   const [destination, setDestination] = useState<BranchDestinationCode>('A');
   const [colorId, setColorId] = useState<string>('');
   const [type, setType] = useState<InventoryItemType>('ROLL');
-  const [familyCode, setFamilyCode] = useState<number>(1);
+  const [familyCode, setFamilyCode] = useState('');
   const [designCode, setDesignCode] = useState('a');
-  const [subCode, setSubCode] = useState<number>(15);
-  const [meters, setMeters] = useState<number>(1);
-  const [quantity, setQuantity] = useState<number>(1);
-  const [pieceLength, setPieceLength] = useState<number>(1);
+  const [subCode, setSubCode] = useState('');
+  const [meters, setMeters] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [pieceLength, setPieceLength] = useState('');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadingDefaults, setLoadingDefaults] = useState(false);
@@ -105,6 +105,7 @@ const ItemInputPage: React.FC = () => {
 
   const branchId = BRANCH_ID_BY_CODE[destination];
   const selectedColor = colors.find((color) => color.id === colorId);
+  const familyCodeNumber = Number(familyCode) || 0;
   const currentUser = getCurrentUser();
   const canManageColors =
     currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
@@ -137,24 +138,24 @@ const ItemInputPage: React.FC = () => {
 
   const meteredInstanceKey = useMemo(() => {
     if (previewShape.type !== 'ROLL' && previewShape.type !== 'REMANENT') return '';
-    if (!branchId || !familyCode || !colorId || subCode < 0) return '';
+    if (!branchId || !familyCode || !colorId || subCode === '' || Number(subCode) < 0) return '';
     return resolveMeteredInstanceKey({
       type: previewShape.type,
       items: familyItems,
       branchId,
-      familyCode,
+      familyCode: familyCodeNumber,
       subCode: parsePriceInput(subCode),
       colorId,
       designCode,
     });
-  }, [branchId, colorId, designCode, familyCode, familyItems, previewShape.type, subCode]);
+  }, [branchId, colorId, designCode, familyCodeNumber, familyItems, previewShape.type, subCode]);
 
   const generatedItemId = useMemo(() => {
-    if (!branchId || !familyCode || !selectedColor || subCode < 0) return '';
+    if (!branchId || !familyCode || !selectedColor || subCode === '' || Number(subCode) < 0) return '';
     if (isPiecePackage && normalizedPackageComponents.length === 0) return '';
     return buildInventoryItemId({
       branchId,
-      familyCode,
+      familyCode: familyCodeNumber,
       subCode: parsePriceInput(subCode),
       designCode,
       colorName: selectedColor.name,
@@ -169,7 +170,7 @@ const ItemInputPage: React.FC = () => {
   }, [
     branchId,
     colorId,
-    familyCode,
+    familyCodeNumber,
     isPiecePackage,
     meteredInstanceKey,
     normalizedPackageComponents,
@@ -217,7 +218,7 @@ const ItemInputPage: React.FC = () => {
     const itemPrice = normalizeStoredAmount(Number(item.subCode ?? item.costPrice ?? 0));
     const sameBase =
       item.branchId === branchId &&
-      item.code === familyCode &&
+      item.code === familyCodeNumber &&
       normalizeDesignCode(item.designCode ?? '') === normalizeDesignCode(designCode) &&
       Math.abs(itemPrice - parsePriceInput(subCode)) < 0.001 &&
       item.colorId === colorId &&
@@ -235,7 +236,7 @@ const ItemInputPage: React.FC = () => {
       return (
         sameBase &&
         !item.isPiecePackage &&
-        Math.abs(Number(item.pieceLength ?? 0) - pieceLength) < 0.001
+        Math.abs(Number(item.pieceLength ?? 0) - Number(pieceLength)) < 0.001
       );
     }
 
@@ -318,10 +319,10 @@ const ItemInputPage: React.FC = () => {
   useEffect(() => {
     if (designTouched.current) return;
     const used = familyItems
-      .filter((item) => item.code === familyCode)
+      .filter((item) => item.code === familyCodeNumber)
       .map((item) => item.designCode ?? '');
     setDesignCode(nextDesignCode(used));
-  }, [familyCode, familyItems]);
+  }, [familyCode, familyCodeNumber, familyItems]);
 
   useEffect(() => {
     if (!generatedItemId) {
@@ -361,7 +362,7 @@ const ItemInputPage: React.FC = () => {
       );
       if (requestId !== familyCodeRequestId.current) return;
       designTouched.current = false;
-      setFamilyCode(maxFamilyCode + 1);
+      setFamilyCode(String(maxFamilyCode + 1));
     } catch (error) {
       if (requestId !== familyCodeRequestId.current) return;
       console.error('Failed to load next family code', error);
@@ -437,20 +438,20 @@ const ItemInputPage: React.FC = () => {
     if (!currentUser) {
       return alert(t('itemInput.mustBeLoggedIn'));
     }
-    if (!branchId || !colorId || !familyCode || subCode < 0) {
+    if (!branchId || !colorId || !familyCode || subCode === '' || Number(subCode) < 0) {
       return alert(t('itemInput.chooseRequiredFields'));
     }
     if (!isDesignCode(designCode)) {
       return alert(t('itemInput.enterDesignCode'));
     }
-    if ((type === 'ROLL' || type === 'REMANENT') && meters <= 0) {
+    if ((type === 'ROLL' || type === 'REMANENT') && Number(meters) <= 0) {
       return alert(t('itemInput.enterPositiveMeters'));
     }
     if (type === 'PIECE' && isPiecePackage) {
       const packageError = validatePackageComponents(packageComponents);
       if (packageError) return alert(packageError);
-      if (quantity <= 0) return alert(t('itemInput.enterValidPackages'));
-    } else if (type === 'PIECE' && (quantity <= 0 || pieceLength <= 0)) {
+      if (Number(quantity) <= 0) return alert(t('itemInput.enterValidPackages'));
+    } else if (type === 'PIECE' && (Number(quantity) <= 0 || Number(pieceLength) <= 0)) {
       return alert(t('itemInput.enterValidPieceFields'));
     }
     if (duplicateExists) {
@@ -494,7 +495,7 @@ const ItemInputPage: React.FC = () => {
         type: effectiveType,
         items: freshItems,
         branchId,
-        familyCode,
+        familyCode: familyCodeNumber,
         subCode: storedSubCode,
         colorId,
         designCode,
@@ -504,7 +505,7 @@ const ItemInputPage: React.FC = () => {
     if (selectedColor) {
       id = buildInventoryItemId({
         branchId,
-        familyCode,
+        familyCode: familyCodeNumber,
         subCode: storedSubCode,
         designCode,
         colorName: selectedColor.name,
@@ -524,7 +525,7 @@ const ItemInputPage: React.FC = () => {
     const payload: Record<string, unknown> = {
       id,
       branchId,
-      code: familyCode,
+      code: familyCodeNumber,
       designCode: normalizeDesignCode(designCode),
       subCode: storedSubCode,
       colorId,
@@ -579,9 +580,10 @@ const ItemInputPage: React.FC = () => {
       setQrDataUrl(savedQrDataUrl);
       setCreatedPictureDataUrl(pictureDataUrl);
       setCreatedDescription(description.trim());
-      setMeters(1);
-      setQuantity(1);
-      setPieceLength(1);
+      setMeters('');
+      setQuantity('');
+      setPieceLength('');
+      setSubCode('');
       setDescription('');
       setIsPiecePackage(false);
       setPackageComponents([emptyPackageComponent(), emptyPackageComponent()]);
@@ -604,7 +606,7 @@ const ItemInputPage: React.FC = () => {
     const printed = printInventoryLabel({
       itemId,
       qrDataUrl: dataUrl,
-      familyCode,
+      familyCode: familyCodeNumber,
       subCode: parsePriceInput(subCode),
       type,
       typeLabel: getItemTypeLabel(t, previewShape.type),
@@ -652,7 +654,7 @@ const ItemInputPage: React.FC = () => {
                   value={familyCode}
                   onChange={(e) => {
                     designTouched.current = false;
-                    setFamilyCode(Number(e.target.value));
+                    setFamilyCode(e.target.value);
                   }}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                 />
@@ -687,7 +689,7 @@ const ItemInputPage: React.FC = () => {
                           designTouched.current = true;
                           setDesignCode(normalizeDesignCode(item.designCode));
                         }
-                        setSubCode(toPriceInputNumber(item.subCode ?? item.costPrice ?? 0));
+                        setSubCode(String(toPriceInputNumber(item.subCode ?? item.costPrice ?? 0)));
                         setColorId(item.colorId);
                         setType(item.type);
                         setDestination(BRANCH_CODE_BY_ID[item.branchId] ?? 'A');
@@ -702,7 +704,7 @@ const ItemInputPage: React.FC = () => {
                             );
                           } else {
                             setIsPiecePackage(false);
-                            setPieceLength(Number(item.pieceLength ?? 1));
+                            setPieceLength(String(item.pieceLength ?? ''));
                           }
                         } else {
                           setIsPiecePackage(false);
@@ -753,7 +755,7 @@ const ItemInputPage: React.FC = () => {
                 onClick={() => {
                   designTouched.current = true;
                   const used = familyItems
-                    .filter((item) => item.code === familyCode)
+                    .filter((item) => item.code === familyCodeNumber)
                     .map((item) => item.designCode ?? '');
                   setDesignCode(nextDesignCode(used));
                 }}
@@ -852,7 +854,7 @@ const ItemInputPage: React.FC = () => {
                 min="0"
                 step="0.01"
                 value={subCode}
-                onChange={(e) => setSubCode(Number(e.target.value))}
+                onChange={(e) => setSubCode(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
               />
               <p className="mt-1 text-xs text-gray-500">{t('itemInput.baselineHint')} {t('currency.thousandsHint')}</p>
@@ -976,7 +978,7 @@ const ItemInputPage: React.FC = () => {
                   type="number"
                   min="1"
                   value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
+                  onChange={(e) => setQuantity(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   placeholder={t('itemInput.numberOfPackages')}
                 />
@@ -986,7 +988,7 @@ const ItemInputPage: React.FC = () => {
                     type="number"
                     min="1"
                     value={quantity}
-                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    onChange={(e) => setQuantity(e.target.value)}
                     className="rounded-xl border border-gray-300 px-3 py-2 text-sm"
                     placeholder={t('itemInput.piecesPlaceholder')}
                   />
@@ -995,7 +997,7 @@ const ItemInputPage: React.FC = () => {
                     min="0.1"
                     step="0.1"
                     value={pieceLength}
-                    onChange={(e) => setPieceLength(Number(e.target.value))}
+                    onChange={(e) => setPieceLength(e.target.value)}
                     className="rounded-xl border border-gray-300 px-3 py-2 text-sm"
                     placeholder={t('itemInput.lengthEachPlaceholder')}
                   />
@@ -1006,7 +1008,7 @@ const ItemInputPage: React.FC = () => {
                   min="0.01"
                   step="0.01"
                   value={meters}
-                  onChange={(e) => setMeters(Number(e.target.value))}
+                  onChange={(e) => setMeters(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
                   placeholder={type === 'ROLL' ? t('itemInput.metersInRoll') : t('itemInput.remnantMeters')}
                 />
