@@ -67,6 +67,8 @@ describe('inventory design search', () => {
     );
     assert.match(html, /<img src="data:image\/png;base64,abc"/);
     assert.match(html, /B001-003-A-55000-BLAR/);
+    assert.match(html, /@page \{ size: 40mm 40mm; margin: 0; \}/);
+    assert.match(html, /\.label \{[\s\S]*width: 40mm;[\s\S]*height: 40mm;/);
     assert.equal(html.includes('Family'), false);
     assert.equal(html.includes('Color'), false);
     assert.equal(html.includes('IQD'), false);

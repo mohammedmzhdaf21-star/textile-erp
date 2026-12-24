@@ -772,7 +772,7 @@ const escapeLabelText = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-/** Printed shelf tag: the QR image and the item code only. */
+/** Printed shelf tag: the QR image and the item code only, sized for a 40mm × 40mm printer label. */
 export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
   const safeId = escapeLabelText(itemId);
   const safeQr = escapeLabelText(qrDataUrl);
@@ -781,12 +781,40 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
   <head>
     <title>${safeId}</title>
     <style>
-      body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
-      .label { border: 2px solid #111; border-radius: 16px; padding: 16px; max-width: 280px; }
+      @page { size: 40mm 40mm; margin: 0; }
+      html, body {
+        width: 40mm;
+        height: 40mm;
+        margin: 0;
+        padding: 0;
+        background: #fff;
+      }
+      body { font-family: Arial, sans-serif; color: #111; }
+      .label {
+        box-sizing: border-box;
+        width: 40mm;
+        height: 40mm;
+        padding: 1mm;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
       .qr { display: flex; justify-content: center; }
-      .qr img { width: 240px; height: 240px; }
-      .id { margin-top: 12px; text-align: center; font-size: 14px; font-weight: 700; word-break: break-all; }
-      @media print { body { margin: 0; } .label { border: none; } }
+      .qr img { width: 31mm; height: 31mm; image-rendering: pixelated; }
+      .id {
+        margin-top: 0.6mm;
+        max-width: 38mm;
+        text-align: center;
+        font-size: 1.7mm;
+        line-height: 1.15;
+        font-weight: 700;
+        word-break: break-all;
+      }
+      @media print {
+        html, body, .label { width: 40mm; height: 40mm; }
+      }
     </style>
   </head>
   <body>
@@ -800,7 +828,7 @@ export const buildInventoryLabelHtml = (itemId: string, qrDataUrl: string) => {
 };
 
 export function openPrintedLabel(itemId: string, qrDataUrl: string): boolean {
-  const popup = window.open('', '_blank', 'width=420,height=560');
+  const popup = window.open('', '_blank', 'width=220,height=220');
   if (!popup) return false;
   popup.document.write(buildInventoryLabelHtml(itemId, qrDataUrl));
   popup.document.close();
