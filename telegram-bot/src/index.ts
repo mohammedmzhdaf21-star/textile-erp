@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TelegramApi } from './api.js';
+import { TelegramApi, TelegramApiError } from './api.js';
 import { resolveAttendanceChatId } from './attendance.js';
 import { startAttendanceScheduler } from './attendanceScheduler.js';
 import { StandaloneTelegramBot } from './bot.js';
@@ -29,7 +29,7 @@ import {
 import { ensurePointMembersGrandfathered } from './pointMembers.js';
 import { clearAttendancePointSessions } from './sessions.js';
 import { getAttendanceGroupStorePath, getStorePath, readLinkedGroup } from './store.js';
-import type { TelegramUpdate } from './types.js';
+import type { TelegramUpdate, TelegramUser } from './types.js';
 
 const botRootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pollHeartbeatPath = path.join(botRootDir, 'data', 'poll-heartbeat.json');
@@ -55,6 +55,33 @@ function writePollHeartbeat(label: string, extra: Record<string, unknown> = {}) 
     fs.renameSync(tmp, pollHeartbeatPath);
   } catch (error) {
     console.error('[heartbeat] write failed', error);
+  }
+}
+
+/** Drop stamps left by the previous process so the watchdog judges only this one. */
+function resetPollHeartbeat() {
+  try {
+    fs.mkdirSync(path.dirname(pollHeartbeatPath), { recursive: true });
+    const tmp = `${pollHeartbeatPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify({ updatedAt: new Date().toISOString() })}\n`, 'utf8');
+    fs.renameSync(tmp, pollHeartbeatPath);
+  } catch (error) {
+    console.error('[heartbeat] reset failed', error);
+  }
+}
+
+/** Keep retrying startup getMe through Telegram outages instead of crash-looping. */
+async function getMeWithRetry(label: string, api: TelegramApi): Promise<TelegramUser> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await api.getMe();
+    } catch (error) {
+      const code = error instanceof TelegramApiError ? error.errorCode : null;
+      if (code === 401 || code === 404) throw error;
+      const waitMs = Math.min(30_000, 2_000 * attempt);
+      console.error(`[${label}] getMe failed (attempt ${attempt}), retrying in ${waitMs / 1000}s:`, error);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
   }
 }
 
@@ -84,6 +111,9 @@ async function pollBot(
       }
     });
   };
+
+  // Seed this poller so a poller that never succeeds is still visible to the watchdog.
+  writePollHeartbeat(label, { updates: 0, offset: null, pid: process.pid, starting: true });
 
   for (;;) {
     try {
@@ -147,6 +177,7 @@ async function main() {
     process.exit(1);
   }
 
+  resetPollHeartbeat();
   const mainApi = new TelegramApi(mainToken);
   // Ensure polling mode (a leftover webhook or sibling getUpdates causes silent 409s).
   try {
@@ -154,7 +185,7 @@ async function main() {
   } catch (error) {
     console.error('[main] deleteWebhook failed (continuing):', error);
   }
-  const mainMe = await mainApi.getMe();
+  const mainMe = await getMeWithRetry('main', mainApi);
   if (!mainMe.is_bot || !mainMe.username) {
     throw new Error('Main bot token is valid but did not return a bot username');
   }
@@ -254,13 +285,14 @@ async function main() {
 
   const controlToken = loadEnvKey('TELEGRAM_CONTROL_BOT_TOKEN');
   if (controlToken) {
+    writePollHeartbeat('control', { updates: 0, offset: null, pid: process.pid, starting: true });
     const controlApi = new TelegramApi(controlToken);
     try {
       await controlApi.deleteWebhook(false);
     } catch (error) {
       console.error('[control] deleteWebhook failed (continuing):', error);
     }
-    const controlMe = await controlApi.getMe();
+    const controlMe = await getMeWithRetry('control', controlApi);
     if (!controlMe.is_bot || !controlMe.username) {
       throw new Error('Control bot token is valid but did not return a bot username');
     }
@@ -289,6 +321,11 @@ async function main() {
 
   await Promise.all(pollers);
 }
+
+// A stray rejected promise from one handler or scheduler must not stop both pollers.
+process.on('unhandledRejection', (error) => {
+  console.error('[process] unhandled rejection', error);
+});
 
 main().catch((error) => {
   console.error(error);

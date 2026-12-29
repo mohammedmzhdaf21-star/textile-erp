@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/lib/ngrok-env.sh"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/textile-systemd.sh"
 
 BOT_ENV="$ROOT/telegram-bot/.env"
 LOG_FILE="$ROOT/deploy/ensure-camera-https.log"
@@ -17,6 +19,8 @@ SESSION="cf-camera-tunnel"
 CAMERA_PORT="${CAMERA_PORT:-3099}"
 LOCAL_ORIGIN="http://127.0.0.1:${CAMERA_PORT}"
 SKIP_BOT_RESTART="${CAMERA_HTTPS_SKIP_BOT_RESTART:-0}"
+SYSTEMD_HOST=0
+textile_systemd_host "$ROOT" && SYSTEMD_HOST=1
 
 # Load non-secret ERP URL hints without echoing secrets.
 if [[ -f "$ROOT/.env" ]]; then
@@ -44,7 +48,13 @@ log() {
 }
 
 pm2_cmd() {
-  command -v pm2 >/dev/null 2>&1 && pm2 "$@" || npx pm2 "$@"
+  # On the systemd host a second PM2 supervisor fights textile-bots for the same tunnels.
+  [[ "$SYSTEMD_HOST" == "1" ]] && return 1
+  if command -v pm2 >/dev/null 2>&1; then
+    pm2 "$@" 9>&-
+  else
+    npx pm2 "$@" 9>&-
+  fi
 }
 
 http_code() {
@@ -73,18 +83,18 @@ camera_url_usable_for_webview() {
     return 1
   fi
   # Cloudflare Tunnel error pages, including 1033, must never stay as the Mini App URL.
-  if printf '%s' "$body" | grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error'; then
+  if grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error' <<<"$body"; then
     return 1
   fi
   # ngrok free browser warning / interstitial
-  if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|ngrok-free|Visit Site|browser-warning|ERR_NGROK'; then
+  if grep -qiE 'assets\.ngrok\.com|ngrok-free|Visit Site|browser-warning|ERR_NGROK' <<<"$body"; then
     # Our real page also may mention ngrok in comments rarely — require strong markers.
-    if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit|ngrok-free\.dev interstitial|browser warning'; then
+    if grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit|ngrok-free\.dev interstitial|browser warning' <<<"$body"; then
       return 1
     fi
   fi
   # Real Mini App always has our Kurdish camera title / getUserMedia bootstrapping.
-  if printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|سێڵفی ئامادەبوون|telegram-web-app\.js'; then
+  if grep -qE 'getUserMedia|وێنەی کامێرا|سێڵفی ئامادەبوون|telegram-web-app\.js' <<<"$body"; then
     return 0
   fi
   return 1
@@ -148,13 +158,17 @@ if re.search(r"^\s*CAMERA_PORT\s*=", text, re.M):
     text = re.sub(r"^\s*CAMERA_PORT\s*=.*$", f"CAMERA_PORT={port}", text, count=1, flags=re.M)
 else:
     text = text.rstrip() + f"\nCAMERA_PORT={port}\n"
-path.write_text(text)
+tmp = path.with_name(path.name + ".tmp")
+tmp.write_text(text)
+os.chmod(tmp, path.stat().st_mode & 0o777)
+os.replace(tmp, path)
 PY
   printf '%s\n' "$url" >"$STATE_FILE"
 }
 
 pm2_restart_bot() {
-  if [[ "$SKIP_BOT_RESTART" == "1" ]]; then
+  # The bot re-reads CAMERA_WEBAPP_URL from disk on every camera button.
+  if [[ "$SKIP_BOT_RESTART" == "1" || "$SYSTEMD_HOST" == "1" ]]; then
     log "ensure-camera-https: skip bot restart (CAMERA_HTTPS_SKIP_BOT_RESTART=1)"
     return 0
   fi
@@ -164,6 +178,14 @@ pm2_restart_bot() {
 ensure_ngrok_pm2() {
   chmod +x "$ROOT/scripts/install-ngrok.sh" "$ROOT/scripts/run-ngrok-camera.sh" 2>/dev/null || true
   bash "$ROOT/scripts/install-ngrok.sh" >>"$LOG_FILE" 2>&1 || true
+  if [[ "$SYSTEMD_HOST" == "1" ]]; then
+    if ! pgrep -f "ngrok http ${CAMERA_PORT}" >/dev/null 2>&1; then
+      log "ensure-camera-https: starting ngrok camera tunnel"
+      textile_detached textile-ngrok-camera "$ROOT/deploy/vultr/logs/ngrok.out.log" \
+        /bin/bash "$ROOT/scripts/run-ngrok-camera.sh" || true
+    fi
+    return 0
+  fi
   if pm2_cmd describe textile-ngrok-camera >/dev/null 2>&1; then
     local status
     status="$(pm2_cmd jlist 2>/dev/null | python3 -c 'import json,sys
@@ -199,6 +221,9 @@ stop_quick_tunnel() {
     tmux -f /exec-daemon/tmux.portal.conf kill-session -t "=$SESSION" 2>/dev/null || true
     tmux -f /exec-daemon/tmux.portal.conf kill-session -t "=cf-quick-tunnel" 2>/dev/null || true
   fi
+  if [[ "$SYSTEMD_HOST" == "1" ]]; then
+    systemctl stop textile-camera-tunnel.service >/dev/null 2>&1 || true
+  fi
   pkill -f "cloudflared tunnel --url http://127.0.0.1:(3000|${CAMERA_PORT})" 2>/dev/null || true
   sleep 1
 }
@@ -210,6 +235,12 @@ _start_quick_tunnel_once() {
   if command -v tmux >/dev/null 2>&1 && [[ -f /exec-daemon/tmux.portal.conf ]]; then
     tmux -f /exec-daemon/tmux.portal.conf new-session -d -s "$SESSION" -c "$ROOT" -- \
       bash -lc "\"$CF_BIN\" tunnel --url ${LOCAL_ORIGIN} --protocol http2 --no-autoupdate 2>&1 | tee \"$QUICK_LOG\""
+  elif [[ "$SYSTEMD_HOST" == "1" ]] && command -v systemd-run >/dev/null 2>&1; then
+    # Own unit: a textile-bots restart must not take the public camera URL down with it.
+    if ! textile_detached textile-camera-tunnel "$QUICK_LOG" \
+      "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 --no-autoupdate; then
+      nohup "$CF_BIN" tunnel --url "$LOCAL_ORIGIN" --protocol http2 --no-autoupdate >"$QUICK_LOG" 2>&1 9>&- &
+    fi
   else
     # Auto-update exits the quick tunnel and leaves CAMERA_WEBAPP_URL pointing at a dead host.
     # Close the repair lock fd so cloudflared cannot hold it after this script exits.
@@ -273,12 +304,27 @@ NGROK_AUTH_SET=0
 
 if [[ "$NGROK_AUTH_SET" -eq 1 && -n "$NGROK_DOMAIN" ]]; then
   TARGET="$(ngrok_public_url "$NGROK_DOMAIN")"
+  # Keep a working quick tunnel instead of probing ngrok on every repair pass.
+  if [[ "$SYSTEMD_HOST" == "1" ]]; then
+    CURRENT="$(read_camera_url || true)"
+    if [[ "$CURRENT" == *.trycloudflare.com ]] && camera_url_usable_for_webview "$CURRENT"; then
+      log "ensure-camera-https: current CAMERA_WEBAPP_URL still WebView-healthy ($CURRENT)"
+      printf '%s\n' "$CURRENT" >"$STATE_FILE"
+      exit 0
+    fi
+  fi
   log "ensure-camera-https: ngrok configured — ensuring tunnel for $TARGET"
   ensure_ngrok_pm2
   CODE="$(http_code "${TARGET}/")"
   if [[ "$CODE" != "200" ]]; then
     log "ensure-camera-https: ngrok URL unhealthy (HTTP $CODE) — restarting textile-ngrok-camera"
-    pm2_cmd restart textile-ngrok-camera --update-env >>"$LOG_FILE" 2>&1 || true
+    if [[ "$SYSTEMD_HOST" == "1" ]]; then
+      pkill -f "ngrok http ${CAMERA_PORT}" 2>/dev/null || true
+      sleep 2
+      ensure_ngrok_pm2
+    else
+      pm2_cmd restart textile-ngrok-camera --update-env >>"$LOG_FILE" 2>&1 || true
+    fi
     for _ in $(seq 1 45); do
       CODE="$(http_code "${TARGET}/")"
       [[ "$CODE" == "200" ]] && break
@@ -307,7 +353,7 @@ fi
 # 2) Named Cloudflare ERP domain when healthy.
 NAMED_CAM="${NAMED_BASE%/}/telegram-camera/"
 NAMED_CODE="$(http_code "$NAMED_CAM")"
-if [[ "$NAMED_CODE" == "200" ]]; then
+if [[ "$NAMED_CODE" == "200" ]] && camera_url_usable_for_webview "$NAMED_CAM"; then
   TARGET="${NAMED_BASE%/}/telegram-camera"
   CURRENT="$(read_camera_url || true)"
   if [[ "$CURRENT" != "$TARGET" ]]; then
@@ -333,11 +379,20 @@ fi
 
 CURRENT="$(read_camera_url || true)"
 if [[ -n "$CURRENT" ]]; then
-  CUR_CODE="$(http_code "${CURRENT%/}/")"
-  if [[ "$CUR_CODE" == "200" ]] && camera_url_usable_for_webview "$CURRENT"; then
-    log "ensure-camera-https: current CAMERA_WEBAPP_URL still WebView-healthy ($CURRENT)"
-    printf '%s\n' "$CURRENT" >"$STATE_FILE"
-    exit 0
+  # Recreating the tunnel invalidates every camera button already sent, so retry first.
+  for try in 1 2 3; do
+    CUR_CODE="$(http_code "${CURRENT%/}/")"
+    if [[ "$CUR_CODE" == "200" ]] && camera_url_usable_for_webview "$CURRENT"; then
+      log "ensure-camera-https: current CAMERA_WEBAPP_URL still WebView-healthy ($CURRENT)"
+      printf '%s\n' "$CURRENT" >"$STATE_FILE"
+      exit 0
+    fi
+    [[ "$try" -lt 3 ]] && sleep 5
+  done
+  LOCAL_CODE="$(http_code "${LOCAL_ORIGIN}/")"
+  if [[ "$LOCAL_CODE" != "200" ]]; then
+    log "ensure-camera-https: local camera went down (HTTP $LOCAL_CODE) — keeping current tunnel"
+    exit 1
   fi
   log "ensure-camera-https: current CAMERA_WEBAPP_URL not usable in Telegram WebView (HTTP $CUR_CODE) — recreating quick tunnel"
 fi

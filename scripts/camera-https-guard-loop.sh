@@ -46,10 +46,10 @@ camera_url_usable_for_webview() {
   body="$(head -c 800 "$tmp" 2>/dev/null || true)"
   rm -f "$tmp"
   [[ "$code" == "200" ]] || return 1
-  if printf '%s' "$body" | grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit'; then
+  if grep -qiE 'assets\.ngrok\.com|Visit Site|You are about to visit' <<<"$body"; then
     return 1
   fi
-  printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js'
+  grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js' <<<"$body"
 }
 
 write_state() {

@@ -14,6 +14,10 @@ fi
 if [[ ! -d node_modules ]]; then
   npm install
 fi
+# tsx is the runtime launcher; install it locally so boot never depends on npx.
+if [[ ! -x "$ROOT/node_modules/.bin/tsx" ]]; then
+  npm install --omit=dev --no-audit --no-fund || true
+fi
 
 # Heal camera HTTPS before listen so we never boot with a stale dead URL when repairable.
 # Best-effort: bot still starts if tunnel is temporarily rate-limited.

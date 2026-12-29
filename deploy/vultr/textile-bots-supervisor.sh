@@ -11,6 +11,9 @@ CAMERA_PORT="${CAMERA_PORT:-3099}"
 
 mkdir -p "$LOG_DIR" "$BOT_DIR/data"
 LOG="$LOG_DIR/supervisor.log"
+LOG_MAX_BYTES="${TEXTILE_LOG_MAX_BYTES:-52428800}"
+# shellcheck disable=SC1091
+source "$ROOT/scripts/lib/textile-systemd.sh"
 
 ts() { date -u +'%Y-%m-%dT%H:%M:%SZ'; }
 log() {
@@ -23,7 +26,14 @@ log() {
 bot_pids() {
   # Match the node process only — never bash/ssh lines that merely mention the path
   # (broad `pgrep -f tsx src/index.ts` false-positives skip start_bot after deploys).
-  local pids
+  local pids pid
+  # The process this supervisor started counts even while it is still booting.
+  pid="$(cat "$LOG_DIR/bot.pid" 2>/dev/null || true)"
+  if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]] &&
+    tr '\0' ' ' <"/proc/$pid/cmdline" | grep -E 'run-bot\.sh|src/index\.ts' >/dev/null; then
+    echo "$pid"
+    return 0
+  fi
   pids="$(pgrep -f "node ${BOT_DIR}/node_modules/.bin/tsx src/index.ts" 2>/dev/null || true)"
   if [[ -z "$pids" ]]; then
     pids="$(pgrep -f "node .*/tsx.*src/index.ts" 2>/dev/null || true)"
@@ -49,6 +59,10 @@ start_bot() {
 start_ngrok() {
   log "starting ngrok camera tunnel → :${CAMERA_PORT}"
   cd "$ROOT" || return 1
+  if textile_systemd_host "$ROOT" && command -v systemd-run >/dev/null 2>&1 &&
+    textile_detached textile-ngrok-camera "$LOG_DIR/ngrok.out.log" /bin/bash "$ROOT/scripts/run-ngrok-camera.sh"; then
+    return 0
+  fi
   nohup bash "$ROOT/scripts/run-ngrok-camera.sh" >>"$LOG_DIR/ngrok.out.log" 2>&1 &
   echo $! >"$LOG_DIR/ngrok.pid"
 }
@@ -99,10 +113,10 @@ camera_url_webview_ok() {
   body="$(head -c 1200 "$tmp" 2>/dev/null || true)"
   rm -f "$tmp"
   [[ "$code" == "200" ]] || return 1
-  if printf '%s' "$body" | grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error|Visit Site|You are about to visit|ERR_NGROK'; then
+  if grep -qiE 'error code: 1033|Error 1033|Cloudflare Tunnel error|Visit Site|You are about to visit|ERR_NGROK' <<<"$body"; then
     return 1
   fi
-  printf '%s' "$body" | grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js'
+  grep -qE 'getUserMedia|وێنەی کامێرا|telegram-web-app\.js' <<<"$body"
 }
 
 repair_camera_https() {
@@ -116,8 +130,25 @@ repair_camera_https() {
   if pgrep -f "${ROOT}/scripts/ensure-camera-https.sh" >/dev/null 2>&1; then
     return 0
   fi
+  # Confirm a second failure before repairing, so one blip cannot rotate the URL.
+  sleep 5
+  if [[ -n "${url:-}" ]] && camera_url_webview_ok "$url"; then
+    return 0
+  fi
   log "camera public URL not usable in Telegram WebView (${url:-missing}) — repairing HTTPS tunnel"
-  CAMERA_HTTPS_SKIP_BOT_RESTART=1 nohup bash "$ROOT/scripts/ensure-camera-https.sh" >>"$ROOT/deploy/ensure-camera-https.log" 2>&1 &
+  textile_start_camera_repair "$ROOT"
+}
+
+# Keep one previous copy of oversized logs so they cannot fill the disk.
+rotate_logs() {
+  local f size
+  for f in "$LOG_DIR"/*.log "$ROOT"/deploy/*.log; do
+    [[ -f "$f" ]] || continue
+    size="$(stat -c %s "$f" 2>/dev/null || echo 0)"
+    if (( size > LOG_MAX_BYTES )); then
+      cp "$f" "$f.1" && : >"$f"
+    fi
+  done
 }
 
 ensure_once() {
@@ -141,6 +172,7 @@ ensure_once() {
   fi
 
   repair_camera_https || true
+  rotate_logs || true
 
   if [[ -z "$(watchdog_pids)" ]]; then
     start_watchdog

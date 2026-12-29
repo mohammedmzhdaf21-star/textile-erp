@@ -28,3 +28,8 @@ deploy/camera-webapp-url.state
 deploy/ngrok-camera.log
 deploy/setup-ngrok.log
 deploy/bin/
+deploy/bot-poll-watchdog.log
+deploy/bot-watchdog-restarts.state
+deploy/pm2-resurrect-on-boot.log
+deploy/vultr/logs/
+deploy/*.log.1

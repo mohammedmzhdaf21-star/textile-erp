@@ -41,11 +41,15 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
   it('systemd watchdog gives a just-restarted unit time to write a new heartbeat', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'watchdog-'));
     try {
-      for (const dir of ['scripts', 'bin', 'telegram-bot/data']) {
+      for (const dir of ['scripts/lib', 'bin', 'telegram-bot/data']) {
         fs.mkdirSync(path.join(root, dir), { recursive: true });
       }
       const script = path.join(root, 'scripts', 'bot-poll-watchdog.sh');
       fs.writeFileSync(script, watchdogSrc);
+      fs.copyFileSync(
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/lib/textile-systemd.sh'),
+        path.join(root, 'scripts/lib/textile-systemd.sh')
+      );
       const old = new Date(Date.now() - 3_600_000).toISOString();
       fs.writeFileSync(
         path.join(root, 'telegram-bot/data/poll-heartbeat.json'),
@@ -74,6 +78,10 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
       };
       assert.equal(run(1), false);
       assert.equal(run(8), true);
+      // After one restart the grace period doubles, so a failing boot backs off.
+      fs.rmSync(calls);
+      assert.equal(run(8), false);
+      assert.equal(run(14), true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -91,7 +99,12 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
     assert.match(watchdogSrc, /iPhone; CPU iPhone OS 15_7/);
     assert.match(watchdogSrc, /ensure-camera-https\.sh/);
     assert.match(supervisorSrc, /camera public URL not usable in Telegram WebView/);
-    assert.match(supervisorSrc, /ensure-camera-https\.sh/);
+    assert.match(supervisorSrc, /textile_start_camera_repair/);
+    assert.match(ensureSrc, /textile_detached textile-camera-tunnel/);
+    for (const src of [watchdogSrc, supervisorSrc, ensureSrc]) {
+      // printf | grep -q under pipefail intermittently reports a healthy page as broken.
+      assert.doesNotMatch(src, /printf '%s' "\$body" \| grep -q/);
+    }
     assert.match(ensureSrc, /--no-autoupdate/);
     assert.match(ensureSrc, /tee -a "\$LOG_FILE" >&2/);
     assert.match(ensureSrc, /refusing to write a non-https CAMERA_WEBAPP_URL/);
