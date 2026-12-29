@@ -82,7 +82,7 @@ module.exports = {
       restart_delay: 5000,
       min_uptime: '10s',
       env: {
-        BOT_POLL_STALE_SEC: '180',
+        BOT_POLL_STALE_SEC: '300',
         BOT_POLL_WATCHDOG_INTERVAL_SEC: '60',
       },
     },

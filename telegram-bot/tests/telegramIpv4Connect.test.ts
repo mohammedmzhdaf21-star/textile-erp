@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +36,47 @@ describe('Telegram IPv4 / Happy Eyeballs connect', () => {
       watchdogSrc,
       /if \[\[ ! -x "\$PM2" \]\]; then\n  log "ERROR: pm2 missing/
     );
+  });
+
+  it('systemd watchdog gives a just-restarted unit time to write a new heartbeat', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'watchdog-'));
+    try {
+      for (const dir of ['scripts', 'bin', 'telegram-bot/data']) {
+        fs.mkdirSync(path.join(root, dir), { recursive: true });
+      }
+      const script = path.join(root, 'scripts', 'bot-poll-watchdog.sh');
+      fs.writeFileSync(script, watchdogSrc);
+      const old = new Date(Date.now() - 3_600_000).toISOString();
+      fs.writeFileSync(
+        path.join(root, 'telegram-bot/data/poll-heartbeat.json'),
+        JSON.stringify({ updatedAt: old, main: { at: old }, control: { at: old } })
+      );
+      const calls = path.join(root, 'calls');
+      fs.writeFileSync(
+        path.join(root, 'bin/systemctl'),
+        `#!/usr/bin/env bash\nif [[ "$1" == show ]]; then echo "$STARTED_US"; fi\nif [[ "$1" == restart ]]; then echo restart >> "${calls}"; fi\nexit 0\n`,
+        { mode: 0o755 }
+      );
+      fs.writeFileSync(path.join(root, 'bin/curl'), '#!/usr/bin/env bash\nprintf 000\n', {
+        mode: 0o755,
+      });
+      const run = (upSec: number) => {
+        const nowUs = Math.round(Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1e6);
+        execFileSync('bash', [script], {
+          env: {
+            ...process.env,
+            PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
+            BOT_POLL_STALE_SEC: '5',
+            STARTED_US: String(Math.max(1, nowUs - upSec * 1e6)),
+          },
+        });
+        return fs.existsSync(calls);
+      };
+      assert.equal(run(1), false);
+      assert.equal(run(8), true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('repairs the public camera URL when the Telegram WebView page is down', () => {

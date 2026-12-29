@@ -7,7 +7,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PM2="${ROOT}/node_modules/.bin/pm2"
 LOG="${ROOT}/deploy/bot-poll-watchdog.log"
 HEARTBEAT="${ROOT}/telegram-bot/data/poll-heartbeat.json"
-STALE_SEC="${BOT_POLL_STALE_SEC:-180}"
+# A Telegram 502 followed by one 90s long-poll abort can exceed 180s on a healthy process.
+STALE_SEC="${BOT_POLL_STALE_SEC:-300}"
 
 mkdir -p "$(dirname "$LOG")"
 ts() { date -u +'%Y-%m-%dT%H:%M:%SZ'; }
@@ -42,6 +43,19 @@ except Exception:
 
 systemd_unit_active() {
   systemctl is-active --quiet textile-bots 2>/dev/null
+}
+
+# Seconds since textile-bots last became active. The heartbeat file outlives the
+# process, so a freshly started unit still shows the previous process's stamp.
+systemd_unit_uptime() {
+  local started_us now_us
+  started_us="$(systemctl show textile-bots -p ActiveEnterTimestampMonotonic --value 2>/dev/null || true)"
+  if [[ ! "$started_us" =~ ^[0-9]+$ ]] || (( started_us == 0 )); then
+    echo 0
+    return 0
+  fi
+  now_us="$(awk '{printf "%.0f", $1 * 1000000}' /proc/uptime)"
+  echo $(( (now_us - started_us) / 1000000 ))
 }
 
 restart_systemd_bots() {
@@ -128,7 +142,12 @@ if [[ ! -x "$PM2" ]]; then
   if systemd_unit_active && [[ -f "$HEARTBEAT" ]]; then
     age="$(heartbeat_age)"
     if [[ "$age" =~ ^[0-9]+$ ]] && (( age > STALE_SEC )); then
-      restart_systemd_bots "poll heartbeat stale age=${age}s"
+      up_sec="$(systemd_unit_uptime)"
+      # Give the new process STALE_SEC to write its own heartbeat; otherwise
+      # every restart immediately triggers the next one.
+      if (( up_sec > STALE_SEC )); then
+        restart_systemd_bots "poll heartbeat stale age=${age}s unit_up=${up_sec}s"
+      fi
     fi
   elif systemd_unit_active; then
     log "systemd textile-bots active but no heartbeat yet"
@@ -188,8 +207,11 @@ fi
 if [[ -f "$HEARTBEAT" ]]; then
   age="$(heartbeat_age)"
   if [[ "$age" =~ ^[0-9]+$ ]] && (( age > STALE_SEC )); then
-    log "poll heartbeat stale age=${age}s (limit=${STALE_SEC}s) — restart textile-telegram-bot"
-    "$PM2" restart textile-telegram-bot --update-env >>"$LOG" 2>&1 || true
+    up_sec="$(bot_uptime_sec)"
+    if [[ "$up_sec" =~ ^[0-9]+$ ]] && (( up_sec > STALE_SEC )); then
+      log "poll heartbeat stale age=${age}s (limit=${STALE_SEC}s) — restart textile-telegram-bot"
+      "$PM2" restart textile-telegram-bot --update-env >>"$LOG" 2>&1 || true
+    fi
   fi
 else
   up_sec="$(bot_uptime_sec)"
